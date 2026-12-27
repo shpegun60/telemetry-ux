@@ -17,7 +17,7 @@ Item {
     property TelemetryLog log: null
     property string source: ""
     // The runs are listed by their sessions, and one of several is shown.
-    property bool sessions: false
+    readonly property bool sessions: traces.wholeRuns !== true
     readonly property bool part: sessions && !traces.allRuns && traces.run.sessions > 1
 
     readonly property ValuesSaver saver: traces.traces.saver

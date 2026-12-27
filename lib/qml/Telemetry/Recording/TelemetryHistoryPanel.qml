@@ -78,7 +78,6 @@ ThemedPane {
         plot: plot
         log: now.recorder && now.recorder.session ? now.recorder.session.log : null
         source: own.titled ? panel.title : qsTr("History")
-        sessions: !own.whole
         onSaid: (words, link, leads, failed) => note.say(words, link, leads, failed)
     }
     // What the panel's own last action did, until its × or the next.
@@ -279,7 +278,6 @@ ThemedPane {
         visible: false
         history: panel.traces
         recordingDetail: panel.recordingDetail
-        sessions: !own.whole
         brief: own.narrow
         dayInView: own.dayInView
         onShowInFolderRequested: localPath => {

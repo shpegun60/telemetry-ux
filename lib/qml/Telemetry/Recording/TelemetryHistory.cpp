@@ -159,6 +159,7 @@ qint64 TelemetryHistory::session() const
 TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces(nullptr, parent)
 {
 	setWholeRuns();
+	setProgramWords();
 	again_.setSingleShot(true);
 	again_.setInterval(500);
 	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);

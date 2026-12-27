@@ -165,6 +165,7 @@ public:
 	bool begin(const QString& folder, const QString& name)
 	{
 		RecordedSession session;
+		const bool sameConnection = std::exchange(recordedNative_, native_) == native_;
 		session.nativeSession = QString::number(native_);
 		session.admission = QString::number(admission_);
 		session.fingerprint.resize(8);
@@ -174,7 +175,8 @@ public:
 		session.fields = fields_;
 		if (owner_.store_.progress().state == RecordingStore::State::Recording) {
 			session.key = session_ + 1;
-			session.reason = std::exchange(listed_, false) ? QStringLiteral("values") : QStringLiteral("connection");
+			// Others may have been chosen while the device was away: it is the connection all the same.
+			session.reason = std::exchange(listed_, false) && sameConnection ? QStringLiteral("values") : QStringLiteral("connection");
 			if (!owner_.store_.beginSession(std::move(session)))
 				return false;
 			++session_;
@@ -293,7 +295,7 @@ private:
 	qint64 origin_ = 0;
 	QString device_, address_;
 	quint64 fingerprint_ = 0, admission_ = 0;
-	quint32 native_ = 0;
+	quint32 native_ = 0, recordedNative_ = 0; // of the values asked for now, and of the session begun last
 	Run recorded_;
 	qint64 session_ = 0, sequence_ = 0, startedUtcMs_ = 0;
 	// What was given to the store and is not in the file yet, by its number: when it was read.

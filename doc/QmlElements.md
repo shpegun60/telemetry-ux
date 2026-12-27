@@ -687,7 +687,7 @@ own: two of one history have their runs, values and zoom apart.
 | Of `TelemetryHistoryPlot` | |
 | --- | --- |
 | `history`, `paths` | whose runs, and what is drawn of one where it has it. The rest is the plot's, as above |
-| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed. A run is one entry and is drawn whole, however often its connection was lost: the time without one is a pause. `title` of an entry is for a list |
+| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed. A run is one entry and is drawn whole, however often its connection was lost: the time without one is a pause. Other `paths` of the recorder while it records are none: the line goes on. `title` of an entry is for a list |
 | `selectRun(index)`, `selectAllRuns()` | another, or every run on one axis; it stays until another is chosen |
 | `values` | what the run has |
 | `problem` | why it cannot be read |

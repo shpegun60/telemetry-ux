@@ -231,6 +231,40 @@ HistorySeries series(QSqlQuery& query)
         fail(QStringLiteral("Invalid recording field metadata."));
     return result;
 }
+// How far apart the readings are at one end of a session: from the end of a cycle to that of the one beside
+// it. Where a device pushes, one cycle has all of them: the longest time between two of the last. 0 for a single one.
+qint64 stepOf(QSqlDatabase& db, qint64 run, qint64 session, bool newest)
+{
+    auto rows = sql(db, QStringLiteral("SELECT end_ns,cycle FROM batches WHERE run=? AND session=? ORDER BY end_ns %1 LIMIT 300")
+        .arg(newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session});
+    if (!rows.next()) return 0;
+    const auto first = rows.value(0).toLongLong(), cycle = rows.value(1).toLongLong();
+    qint64 longest = 0;
+    for (auto at = first; rows.next();) {
+        const auto ns = rows.value(0).toLongLong();
+        if (rows.value(1).toLongLong() != cycle) return newest ? first - ns : ns - first;
+        longest = std::max(longest, std::abs(ns - at));
+        at = ns;
+    }
+    return longest;
+}
+// Which sessions are no break of their run (HistoryRun::goesOnFrom).
+void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QString>& connections, QVector<HistoryRun>& runs)
+{
+    constexpr qint64 alwaysNear = 1'000'000'000;
+    const auto others = [&](qsizetype at) { return runs[at].reason == u"values" || runs[at].reason == u"watchlist"; };
+    for (qsizetype i = 0; i < runs.size(); ++i) {
+        if (!runs[i].hasSamples || !others(i)) continue;
+        // One without a reading, changed again before any came, is passed over.
+        auto before = i + 1;
+        while (before < runs.size() && keys[before] == keys[i] && !runs[before].hasSamples && others(before)) ++before;
+        if (before == runs.size() || keys[before] != keys[i] || !runs[before].hasSamples || connections[before] != connections[i]) continue;
+        const auto away = runs[i].firstSampleNs - runs[before].lastSampleNs;
+        if (away <= alwaysNear ||
+            2 * away <= 5 * std::max(stepOf(db, keys[i], runs[before].session, true), stepOf(db, keys[i], runs[i].session, false)))
+            runs[i].goesOnFrom = runs[before].session;
+    }
+}
 // Every run and session, newest first, as the Catalog's series are ordered. Their times come
 // from the ends of batch_end: every completed request left at least one sample. The runs'
 // integers come back beside them.
@@ -246,7 +280,7 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
     for (auto why = sql(db, QStringLiteral("SELECT run,session,reason FROM events WHERE kind='session'")); why.next();)
         reasons.insert({why.value(0).toLongLong(), why.value(1).toLongLong()}, why.value(2).toString().left(64));
     QVector<qint64> keys;
-    QString connection; // of the session listed last, the later one
+    QVector<QString> connections;
     while (rows.next() && !cancelled.load(std::memory_order_relaxed)) {
         if (result.runs.size() == request.maximumSessions) { result.sessionsTruncated = true; break; }
         HistoryRun run;
@@ -263,11 +297,12 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         run.reason = reasons.value({rows.value(7).toLongLong(), run.session});
         const auto own = rows.value(11).toString();
         if (!keys.isEmpty() && keys.back() == rows.value(7).toLongLong())
-            result.runs.back().maybeAnother = rows.value(10).toBool() && own != connection;
-        connection = own;
+            result.runs.back().maybeAnother = rows.value(10).toBool() && own != connections.back();
+        connections.push_back(own);
         result.runs.push_back(std::move(run));
         keys.push_back(rows.value(7).toLongLong());
     }
+    goingOn(db, keys, connections, result.runs);
     return keys;
 }
 // The unit and the range of a Catalog row (seriesSql(true)).

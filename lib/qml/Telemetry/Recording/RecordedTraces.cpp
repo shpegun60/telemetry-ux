@@ -147,6 +147,11 @@ std::vector<TraceReading> clipped(std::vector<TraceReading> rows, qint64 from, q
                rows.end());
     return rows;
 }
+// A session that began because other values were chosen, by a program or in the Watchlist.
+bool otherValues(const QString& reason)
+{
+    return reason == QStringLiteral("values") || reason == QStringLiteral("watchlist");
+}
 // "Today", "Yesterday", "14 Nov", "14 Nov 2025"; lower case for inside a sentence.
 QString dayWords(const QDate& date, bool sentence)
 {
@@ -374,7 +379,7 @@ QString RecordedTraces::unreadable(QString why) const
     while (why.endsWith(u'.') || why.endsWith(u' '))
         why.chop(1);
     // A program's own window: what it is and what to do, for the reasons that are known.
-    if (wholeRuns_) {
+    if (programWords_) {
         if (why == QStringLiteral("this file is not a recording") || why == QStringLiteral("Unsupported history database application/version"))
             return tr("This file is not a recording.");
         if (recordingNewerWords().startsWith(why))
@@ -387,8 +392,8 @@ QString RecordedTraces::unreadable(QString why) const
 
 QString RecordedTraces::full(const QString& path) const
 {
-    return wholeRuns_ ? tr("%1 values are drawn, the most there can be. Take one off to draw %2.").arg(limit).arg(path)
-                      : tr("The Trend holds %1 curves. Remove one to add %2.").arg(limit).arg(path);
+    return programWords_ ? tr("%1 values are drawn, the most there can be. Take one off to draw %2.").arg(limit).arg(path)
+                         : tr("The Trend holds %1 curves. Remove one to add %2.").arg(limit).arg(path);
 }
 
 QString RecordedTraces::nameOf(const QString& database) const
@@ -468,7 +473,7 @@ void RecordedTraces::readCatalog()
 void RecordedTraces::catalogArrived(HistoryResult result)
 {
     // A recording of the older form is not read: its own words say why.
-    if (result.oldPaths && !wholeRuns_) {
+    if (result.oldPaths && !programWords_) {
         setProblem(result.error);
         return;
     }
@@ -678,6 +683,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.state = run.state;
         row.reason = run.reason;
         row.maybeAnother = run.maybeAnother;
+        row.goesOnFrom = run.goesOnFrom;
         row.runUtcMs = run.utcMs;
         row.originNs = run.monotonicOriginNs;
         row.sessionUtcMs = run.sessionUtcMs;
@@ -692,6 +698,15 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.any = extent.second > 0;
         row.firstNs = extent.first;
         row.lastNs = extent.second;
+    }
+    // Of sessions that brought nothing the first says what ended the readings before them.
+    for (std::size_t i = 0; i < runs_.size() && wholeRuns_; ++i) {
+        auto& row = runs_[i];
+        for (auto before = i + 1; row.sessionLastNs > 0 && before < runs_.size() && runs_[before].runId == row.runId && runs_[before].sessionLastNs <= 0; ++before) {
+            if (!otherValues(runs_[before].reason))
+                row.reason = runs_[before].reason;
+            row.maybeAnother = row.maybeAnother || runs_[before].maybeAnother;
+        }
     }
 }
 
@@ -842,7 +857,7 @@ QStringList RecordedTraces::takeOldest(const QString& shown)
 void RecordedTraces::valuesArrived(const QString& key, qint64 through, HistoryResult result)
 {
     if (!result.error.isEmpty()) {
-        setProblem(result.oldPaths && !wholeRuns_ ? result.error : unreadable(result.error));
+        setProblem(result.oldPaths && !programWords_ ? result.error : unreadable(result.error));
         failed_ = key;
         return;
     }
@@ -1069,6 +1084,8 @@ QString RecordedTraces::whyOf(const QString& reason, bool* wrong)
         *wrong = stopped;
     if (reason == QStringLiteral("connection"))
         return tr("no connection");
+    if (otherValues(reason))
+        return tr("other values were chosen");
     if (!stopped)
         return {};
     const auto what = QStringView(reason).mid(8);
@@ -1103,7 +1120,7 @@ QVariantList RecordedTraces::listWhole() const
             if (session.sessionLastNs <= 0)
                 continue;
             const auto from = utc(session.sessionLastNs), to = later ? utc(later->sessionFirstNs) : 0;
-            if (later && to > from) {
+            if (later && to > from && later->goesOnFrom != session.session) {
                 bool wrong = false;
                 const auto why = whyOf(later->reason, &wrong);
                 wrongs += wrong;
@@ -1686,7 +1703,8 @@ void RecordedTraces::setRunGaps()
     std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return std::pair(a.first, a.second) < std::pair(b.first, b.second); });
     std::deque<WatchTraces::Pause> gaps;
     for (std::size_t i = 0; i < spans.size(); ++i) {
-        if (i > 0 && spans[i].first > spans[i - 1].second) {
+        const bool goesOn = i > 0 && spans[i].row->runId == spans[i - 1].row->runId && spans[i].row->goesOnFrom == spans[i - 1].row->session;
+        if (i > 0 && !(wholeRuns_ && goesOn) && spans[i].first > spans[i - 1].second) {
             WatchTraces::Pause gap{spans[i - 1].second, spans[i].first, WatchTraces::PauseReason::NotRecorded, {}, false};
             // Between two sessions of a run the file says why; between two runs nobody recorded.
             if (wholeRuns_ && spans[i].row->runId == spans[i - 1].row->runId) {
@@ -1720,9 +1738,10 @@ void RecordedTraces::applyPending()
         // The old Trend: series by Field id, visible ones plotted in order,
         // a palette colour kept as the palette's.
         const auto* row = chosen();
+        const auto session = wholeRuns_ && saved.session > 0 ? saved.session : row->session;
         for (const auto& old : saved.fields) {
             for (const auto& series : std::as_const(catalog_)) {
-                if (series.runId != row->runId || series.session != row->session || series.field != old.field)
+                if (series.runId != row->runId || series.session != session || series.field != old.field)
                     continue;
                 const auto path = pathOf(series);
                 if (!traces_.plot(path).isEmpty())
@@ -2252,7 +2271,8 @@ void RecordedTraces::publishJoined(const QString& path)
     std::vector<TraceReading> joined;
     std::vector<WatchTraces::Thinned> thinned;
     bool ordered = true;
-    for (const auto* part : parts) {
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const auto* part = parts[i];
         auto rows = mergedOf(*part);
         if (rows.empty())
             continue;
@@ -2263,8 +2283,10 @@ void RecordedTraces::publishJoined(const QString& path)
         ordered = ordered && (joined.empty() || rows.front().ns > joined.back().ns);
         joined.insert(joined.end(), rows.begin(), rows.end());
         // The line ends with its run, a whole run's with each session but its last; the one
-        // still written goes on.
-        if (only_.isEmpty() ? !written(part->series) : part != parts.back())
+        // still written goes on, and one that only other values were chosen after.
+        const auto* next = wholeRuns_ && i + 1 < parts.size() ? runOf(parts[i + 1]->series.runId, parts[i + 1]->series.session) : nullptr;
+        const bool goesOn = next && next->runId == part->series.runId && next->goesOnFrom == part->series.session;
+        if (!goesOn && (only_.isEmpty() ? !written(part->series) : part != parts.back()))
             joined.push_back({joined.back().ns + 1, std::numeric_limits<double>::quiet_NaN()});
     }
     if (!ordered)
@@ -2580,7 +2602,7 @@ void RecordedTraces::updateEmptyView()
 QString RecordedTraces::add(const QString& path)
 {
     if (restoring())
-        return wholeRuns_ ? tr("The recording is being read. Try again in a moment.") : tr("The saved Trend is being read. Try again in a moment.");
+        return programWords_ ? tr("The recording is being read. Try again in a moment.") : tr("The saved Trend is being read. Try again in a moment.");
     if (waiting())
         return tr("The values of this run are being read. Try again in a moment.");
     if (!seriesOf(path))
@@ -2648,9 +2670,19 @@ QVariantList RecordedTraces::valuesOf(int runIndex) const
         return out;
     }
     const auto suffix = shown ? QString() : suffixOf(row);
+    // A whole run's in all of its sessions, each once.
+    QHash<QString, qsizetype> at;
     for (const auto& series : catalog_)
-        if (series.runId == row.runId && series.session == row.session) {
+        if (series.runId == row.runId && (wholeRuns_ || series.session == row.session)) {
             const auto path = pathOf(series);
+            if (const auto found = at.constFind(path); found != at.cend()) {
+                if (auto entry = out[*found].toMap(); series.hasSamples && !entry.value(QStringLiteral("hasSamples")).toBool()) {
+                    entry.insert(QStringLiteral("hasSamples"), true);
+                    out[*found] = entry;
+                }
+                continue;
+            }
+            at.insert(path, out.size());
             const auto key = shown ? path : overlayKey(path, suffix);
             out.push_back(QVariantMap{{QStringLiteral("path"), path},
                                       {QStringLiteral("states"), states(series)},
@@ -2677,7 +2709,7 @@ QString RecordedTraces::addFromRun(int runIndex, const QString& path)
     }
     bool recorded = false;
     for (const auto& series : std::as_const(catalog_))
-        recorded = recorded || (series.runId == row.runId && series.session == row.session && pathOf(series) == path);
+        recorded = recorded || (series.runId == row.runId && (wholeRuns_ || series.session == row.session) && pathOf(series) == path);
     if (!recorded)
         return tr("%1 was not recorded in that run.").arg(path);
     const auto key = overlayKey(path, suffixOf(row));

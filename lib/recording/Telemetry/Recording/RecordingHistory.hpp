@@ -90,6 +90,9 @@ struct HistoryRun {
     // It is of another connection than the session before it, and the device says no ID: nobody can
     // tell whether it is the same one. May still change.
     bool maybeAnother = false;
+    // The session it goes on from without a break: other values were chosen to be recorded, and the
+    // first reading of them came within about two of the ones before. 0 for any other. May still change.
+    qint64 goesOnFrom = 0;
     bool operator==(const HistoryRun&) const = default;
 };
 struct HistoryPoint {

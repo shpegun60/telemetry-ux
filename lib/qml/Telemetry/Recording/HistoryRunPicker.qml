@@ -16,8 +16,8 @@ Button {
     required property var history
     // The recording's counts while it is written, from the host.
     property string recordingDetail: ""
-    // The rows are the sessions of the runs, as the client has them: the title says how one ended.
-    property bool sessions: true
+    // The rows are the sessions of the runs: the title says how one ended.
+    readonly property bool sessions: history.wholeRuns !== true
     // "at 19 Dec": the day in view, where it is another than the run began; and in a narrow place
     // the run by its day alone beside it.
     property string dayInView: ""

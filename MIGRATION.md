@@ -30,7 +30,11 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A device that says no ID** is taken for the one from before a break at the same address and with the same description, as before, and it is said
   now where the break is, in the list and on the plot: "no connection; the device says no ID, so it may be another one since". At another address it is
   another run; the description alone decided that. `HistoryRun::maybeAnother` has it from the file, of older recordings too.
-- In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began.
+- **Other values to record are no break of a run.** `paths` changed while it records made a break "without a reason" of the time to the next reading, and broke
+  the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings it is a break, and says "other values were chosen".
+  *+ Value* has every value the run ever recorded, those that are not recorded any more too.
+- In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began,
+  and `goesOnFrom` that it is no break. `HistoryRequest::Mode::Values` with session 0 lists every path of a run.
 - **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is a window for a recording: its runs to
   choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows
   said beforehand, and in words whether the program records, what stopped it and what to do. From 280 px on.
@@ -44,7 +48,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - `TelemetryHistory.size` says how large the file is, `TelemetryHistoryTraces.missing` that there is none. `RecordedTraces` says what of a recording can be
   saved, with its rows (`savings`, `countSavings()`), and saves it (`saveReadings()`).
 - What cannot be read is said by what it is: "This file is not a recording.", "A newer program recorded this file, …", in `problem` of a
-  `TelemetryHistoryPlot` too, where SQLite's or the library's words stood. `RecordedTraces` as the client uses it keeps its own.
+  `TelemetryHistoryPlot` too, where SQLite's or the library's words stood. A `RecordedTraces` of a program's own keeps the words of its `words()`; `setProgramWords()` gives it these, and
+  `setWholeRuns()` one entry for a run (`wholeRuns`).
 - For a `TracePlot` of a program's own there is, each off by itself: bands that are seen however short they are and say why nothing was recorded (`gapLineColor`
   and `gapWrongColor` of its `view`, `WatchTraces::Pause::why`), days under the graph that are links (`length`, `view.dated`), saving that the host
   offers (`savings`, `savingRequested`), a way out beside a message (`messageLink`), and a line of the host's own under the first (`below`).

@@ -50,11 +50,13 @@ using namespace telemetry::recording;
 // one run. From run start has no meaning there: the axis is the time of day.
 // "From another run..." does not apply (every run is there already).
 //
-// Whole runs (setWholeRuns, TelemetryHistoryPlot's): the connection lost and back makes a new
+// Whole runs (setWholeRuns): the connection lost and back makes a new
 // session of the same run, and to who looks at a run it is one run. runs then has an entry for
 // each run and not for each session, and one run is shown as every run is: each session's part
 // of a value read by itself, on the run's own time, the line broken and a pause between two.
-// A session that begins joins what is shown; nothing is read anew and the zoom stays.
+// Where only the values that are recorded were changed the line goes on, and there is no pause
+// (HistoryRun::goesOnFrom). A session that begins joins what is shown; nothing is read anew and
+// the zoom stays.
 //
 // Every run and session of the file is listed, however many values each has. The first read
 // brings the values of the newest ones with them, up to recording::recordingValues; those of
@@ -83,6 +85,8 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)
     Q_PROPERTY(int runIndex READ runIndex NOTIFY runsChanged)
     Q_PROPERTY(QVariantMap run READ run NOTIFY runsChanged)
+    // Whether runs has an entry for each run, or one for each of its sessions. May still change.
+    Q_PROPERTY(bool wholeRuns READ wholeRuns CONSTANT)
     // Every run of the file is shown on one axis (selectAllRuns); run is then
     // allRunsEntry.
     Q_PROPERTY(bool allRuns READ allRuns NOTIFY runsChanged)
@@ -144,6 +148,7 @@ public:
     QVariantList runs() const { return runsCache_; }
     int runIndex() const;
     QVariantMap run() const;
+    bool wholeRuns() const { return wholeRuns_; }
     bool allRuns() const { return byParts_ && only_.isEmpty(); }
     QVariantMap allRunsEntry() const { return allRunsCache_; }
     QVariantList values() const { return valuesCache_; }
@@ -219,6 +224,9 @@ protected:
     // A run is one entry of runs() and is shown whole, however many sessions it has. Before
     // anything is opened. May still change.
     void setWholeRuns() { wholeRuns_ = true; }
+    // What cannot be read and what finds no place is said as to who uses a program, not in words().
+    // Before anything is opened. May still change.
+    void setProgramWords() { programWords_ = true; }
     // The run this program goes on with when its device is back: open in the file, and not one that
     // ended unexpectedly. May still change.
     // stopped: why it is not written though the device is there, "the disk is full".
@@ -270,6 +278,7 @@ private:
         qint64 sessionFirstNs = 0, sessionLastNs = 0; // the session's own, 0 without one
         QString reason; // why the session began, as the file has it
         bool maybeAnother = false; // as HistoryRun has it
+        qint64 goesOnFrom = 0; // as HistoryRun has it
         bool any = false;
         int sessions = 1;
     };
@@ -515,7 +524,7 @@ private:
     bool catalogLimited_ = false, emptyView_ = false, fromStart_ = true;
     // Shown part by part, a session each: every run, or the run only_ alone (wholeRuns_).
     bool byParts_ = false, shownAllRuns_ = false, joinQueued_ = false;
-    bool wholeRuns_ = false;
+    bool wholeRuns_ = false, programWords_ = false;
     QString only_;
     std::vector<int> firstRows_; // wholeRuns_: the row of each run's newest session, runs()'s order
     QSet<QString> joins_;

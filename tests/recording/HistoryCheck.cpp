@@ -689,6 +689,15 @@ void runsApart(const QString& root)
         std::all_of(session.seriesList.begin(),session.seriesList.end(),[&](const auto& s){return s.runId==ids[0]&&s.session==2;}));
     values.maximumSeries=49;session=read(reader,values);CHECK(session.truncated&&session.seriesList.size()==49);
     values.session=3;CHECK(!read(reader,values).error.isEmpty());
+    // Every value the run ever had, once: 50 as the second session has them, and the ten it had no more.
+    values.session=0;values.maximumSeries=recordingValues;session=read(reader,values);
+    CHECK(session.error.isEmpty()&&!session.truncated&&session.runs.isEmpty()&&session.seriesList.size()==60);
+    for(int i=0;i<session.seriesList.size();++i) {
+        const auto& s=session.seriesList[i];
+        CHECK(s.path==QStringLiteral("load/V%1").arg(i,3,10,u'0')&&s.runId==ids[0]&&s.session==(i<50?2:1)&&s.field==i+1&&s.hasSamples==(i==39));
+    }
+    values.maximumSeries=59;session=read(reader,values);CHECK(session.truncated&&session.seriesList.size()==59);
+    values.runId=QUuid::createUuid().toString(QUuid::WithoutBraces);CHECK(!read(reader,values).error.isEmpty());
     // A path in every run that has it, the newest first.
     auto paths=ask(HistoryRequest::Mode::Catalog,recordingValues);paths.paths={QStringLiteral("load/V039"),QStringLiteral("load/V055"),QStringLiteral("load/None")};
     const auto parts=read(reader,paths);
@@ -721,6 +730,60 @@ void runsApart(const QString& root)
     CHECK(waitFor([&]{return done==3;})&&late.cancelled&&late.seriesList.isEmpty()&&late.runs.isEmpty()&&late.sessionsListed==0);
     paths.paths=QStringList(65,QStringLiteral("load/V039"));CHECK(reader.query(paths)==0);
     paths.paths={QString()};CHECK(reader.query(paths)==0);
+}
+// Others are recorded from now on, and it goes on: such a session is no break of its run. It is one where
+// nothing was read for longer than about two readings, and where the connection was another one.
+void otherValues(const QString& root)
+{
+    auto c=context(root,QStringLiteral("devices/source_1/recordings/other-values.sqlite"));
+    constexpr double second=1e9;
+    struct Part{qint64 from;const char* reason;const char* native;std::vector<double> cycles;qint64 goesOnFrom;bool pushed=false;};
+    // The seconds each cycle ended at, of two requests each; a device that pushes has one cycle for all.
+    const std::array<Part,13> parts{{{1,"admission","1",{10,20,30},0},
+        {2,"watchlist","1",{42},1},                  // a reading every ten seconds, and this one after twelve
+        {3,"values","1",{52,62},2},                  // the session before had one: this one says how often
+        {4,"watchlist","1",{102,112},0},             // forty seconds of nothing
+        {5,"connection","2",{113,123},0},            // at once, but the connection was lost
+        {6,"values","3",{124,134},0},                // others were chosen while it was
+        {7,"watchlist","3",{},0},                    // changed again before a reading came
+        {8,"watchlist","3",{146},6},
+        {9,"connection","4",{},0},{10,"values","4",{150,150.1},0},
+        {11,"watchlist","4",{150.9},10},             // never less than a second
+        {12,"values","4",{152.1,155.1,158.1},11,true},{13,"watchlist","4",{164.1,167.1},12,true}}};
+    c.initialSession.nativeSession=QStringLiteral("1");
+    RecordingStore store;
+    CHECK(store.start(c)&&waitFor([&]{return store.progress().state==RecordingStore::State::Recording;}));
+    qint64 sequence=0,cycle=0;
+    for(const auto& part:parts) {
+        auto next=session(part.from);next.reason=QLatin1String(part.reason);next.nativeSession=QLatin1String(part.native);
+        if(part.from>1)CHECK(store.beginSession(next));
+        for(const auto at:part.cycles) {
+            cycle+=!part.pushed;
+            for(int portion=0;portion<(part.pushed?1:2);++portion) {
+                auto one=frame(++sequence,1);one.session=part.from;one.cycle=cycle;one.portion=portion;
+                one.completedNs=qint64((at-0.05*(part.pushed?0:1-portion))*second);one.startedNs=one.completedNs-1000;
+                CHECK(store.submit(one)==RecordingStore::Submission::Queued);
+            }
+        }
+    }
+    CHECK(store.stop()&&waitFor([&]{return store.progress().state==RecordingStore::State::Finished;}));
+    // The next run of the file begins with a list that was changed: it goes on from nothing.
+    c.runId=QUuid::createUuid().toString(QUuid::WithoutBraces);c.startedUtcMs+=170000;c.monotonicOriginNs=c.initialSession.monotonicNs=qint64(170*second);
+    c.initialSession.reason=QStringLiteral("watchlist");
+    RecordingStore later;
+    CHECK(later.start(c)&&waitFor([&]{return later.progress().state==RecordingStore::State::Recording;}));
+    auto one=frame(1,1);one.completedNs=qint64(170.5*second);one.startedNs=one.completedNs-1;CHECK(later.submit(one)==RecordingStore::Submission::Queued);
+    CHECK(later.stop()&&waitFor([&]{return later.progress().state==RecordingStore::State::Finished;}));
+    RecordingHistory reader;
+    auto q=request(c);q.mode=HistoryRequest::Mode::Catalog;
+    const auto all=read(reader,q);
+    CHECK(all.error.isEmpty()&&all.runs.size()==qsizetype(parts.size())+1&&all.runs.front().goesOnFrom==0);
+    for(const auto& run:all.runs)
+        if(run.runId!=c.runId) {
+            const auto& part=parts[size_t(run.session-1)];
+            if(run.goesOnFrom!=part.goesOnFrom)std::printf("session %lld goes on from %lld, not from %lld\n",run.session,run.goesOnFrom,part.goesOnFrom);
+            CHECK(run.goesOnFrom==part.goesOnFrom);
+        }
 }
 // A folder deep in the file system records and reads back like any other.
 // Its root alone passes MAX_PATH (260), so the database, its lock and every
@@ -1114,7 +1177,7 @@ int main(int argc,char** argv)
     const auto parameters=context(root.path());fixture(parameters);
     const auto databasePath=QDir(parameters.folder).filePath(parameters.file);const auto before=digest(databasePath);
     ranges(parameters);catalogue(parameters);cursor(parameters);refusals(parameters);CHECK(digest(databasePath)==before);live(root.path());declared(root.path());categorical(root.path());categoricalBoundaries(root.path());
-    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());runsApart(root.path());deepFolder(root.path());
+    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());runsApart(root.path());otherValues(root.path());deepFolder(root.path());
     reuse(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
     QCoreApplication::processEvents();CHECK(warnings==0);
     std::printf("history-reader: %d checks, %d failures, %d Qt warnings\n",checks,failures,warnings);return failures?1:0;
