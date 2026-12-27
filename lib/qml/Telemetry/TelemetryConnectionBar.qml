@@ -75,9 +75,9 @@ ThemedPane {
         readonly property var ports: serial ? link.ports ?? [] : []
         // A driver may be slow to say which ports there are. A link that does not say so knows them.
         readonly property bool portsKnown: !serial || link.portsKnown !== false
-        // The links whose port somebody has chosen or cleared, now or at an earlier start: none is offered there.
-        property var settled: []
         readonly property bool connected: !!bar.session && bar.session.connected
+        // It says its name a moment after it is there: ConnectionSession.IdentityState.Reading.
+        readonly property bool naming: connected && bar.session.connection.identityState === 1
         // Files and no values: a connection too, and it is ended the same way.
         readonly property bool held: connected || (!!bar.session && (bar.session.trying || bar.session.connection.filesOnly))
         readonly property bool refused: !!bar.session && bar.session.refused
@@ -156,7 +156,7 @@ ThemedPane {
             way = Math.max(nearest, keeper.link ? ways.indexOf(keeper.link) + 1 : 0)
             if (first || writer !== keeper) {
                 writer = keeper
-                written = JSON.stringify([way, keeper.host, keeper.port].concat(ways.map(link => [link.portName ?? "", link.baudRate ?? 0])))
+                written = JSON.stringify([way, keeper.host, keeper.port].concat(ways.map(link => [onlyOffered(link) ? "" : link.portName ?? "", link.baudRate ?? 0])))
             }
             if (name.length > 0) {
                 if (Memory.take(name, keeper))
@@ -198,9 +198,11 @@ ThemedPane {
                 const link = ways[at]
                 if (link.portName === undefined || link.baudRate === undefined)
                     continue
-                if ((stored("serialPort" + (at + 1), null) ?? null) !== null)
+                const was = stored("serialPort" + (at + 1), null) ?? null
+                if (was !== null) {
                     settle(link)
-                link.portName = String(stored("serialPort" + (at + 1), link.portName))
+                    link.portName = String(was)
+                }
                 link.baudRate = Number(stored("baudRate" + (at + 1), link.baudRate))
             }
             choose()
@@ -244,9 +246,16 @@ ThemedPane {
             else
                 link.refreshPorts()
         }
+        // Somebody has chosen or cleared the link's port, now or at an earlier start: none is
+        // offered there.
         function settle(link) {
-            if (!settled.includes(link))
-                settled = settled.concat([link])
+            Memory.note(link, "")
+        }
+        // A port that nobody has typed, picked or connected with yet. It is not kept, or
+        // autoConnect would open next time what stands at that port then.
+        function onlyOffered(link) {
+            const offered = Memory.noted(link) ?? ""
+            return offered.length > 0 && link.portName === offered
         }
         // A person's choice, typed or taken from the list; "" is one too.
         function choosePort(name) {
@@ -255,9 +264,9 @@ ThemedPane {
         }
         function offerPort() {
             const likely = serial ? link.likelyPort ?? "" : ""
-            if (!begun || held || likely.length === 0 || link.portName.length > 0 || settled.includes(link))
+            if (!begun || held || likely.length === 0 || link.portName.length > 0 || Memory.noted(link) !== undefined)
                 return
-            settle(link)
+            Memory.note(link, likely)
             link.portName = likely
         }
         function type(property, value) {
@@ -274,10 +283,22 @@ ThemedPane {
             settings.setValue("port", keeper.port)
             if (!serial)
                 return
-            // One that nobody has chosen yet is not kept as one that was cleared.
-            if (settled.includes(link) || link.portName.length > 0)
-                settings.setValue("serialPort" + way, link.portName)
+            // One that nobody has chosen yet is not kept as one that was cleared, and what is
+            // there from a program that began elsewhere is not this one's.
+            const key = "serialPort" + way
+            if (Memory.noted(link) === "" || link.portName.length > 0 && !onlyOffered(link))
+                settings.setValue(key, link.portName)
+            else if ((settings.value(key, null) ?? null) !== null)
+                settings.setValue(key, null)
             settings.setValue("baudRate" + way, link.baudRate)
+        }
+        // A person connects, not autoConnect: that is a choice of the port that stands there. And
+        // a field that was emptied says again what is used.
+        function press() {
+            if (keeper && serial && link.portName.length > 0)
+                settle(link)
+            show()
+            connect()
         }
         function connect() {
             if (!keeper || held)
@@ -358,7 +379,7 @@ ThemedPane {
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             onTextEdited: if (bar.session) bar.session.host = text
             onEditingFinished: own.keep()
-            onAccepted: own.connect()
+            onAccepted: own.press()
             Accessible.name: qsTr("Address of the device")
         }
         TextField {
@@ -372,7 +393,7 @@ ThemedPane {
             inputMethodHints: Qt.ImhDigitsOnly
             onTextEdited: if (bar.session) bar.session.port = Number(text)
             onEditingFinished: own.keep()
-            onAccepted: own.connect()
+            onAccepted: own.press()
             Accessible.name: qsTr("Port of the device")
         }
         ChoiceField {
@@ -387,6 +408,7 @@ ThemedPane {
             placeholderText: qsTr("Choose a port")
             listName: qsTr("Ports on this computer")
             noChoices: own.portsKnown ? qsTr("No serial port on this computer") : qsTr("Looking for ports…")
+            same: own.same
             choices: Array.from(own.ports, (name, at) => ({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "" }))
             inputMethodHints: Qt.ImhNoPredictiveText
             onListOpening: own.look()
@@ -396,7 +418,7 @@ ThemedPane {
                 own.keep()
             }
             onEditingFinished: own.keep()
-            onAccepted: own.connect()
+            onAccepted: own.press()
             Accessible.name: qsTr("Serial port")
             Accessible.description: words
             HoverHandler { id: overPort }
@@ -420,7 +442,9 @@ ThemedPane {
                 own.keep()
             }
             onEditingFinished: own.keep()
-            onAccepted: own.connect()
+            onAccepted: own.press()
+            // Emptied and left, it says again what is used.
+            onActiveFocusChanged: if (!activeFocus) own.show()
             Accessible.name: qsTr("Baud rate")
         }
         Label {
@@ -443,7 +467,7 @@ ThemedPane {
             // Connected again a refused device is refused again: the one thing to press is Save.
             highlighted: !own.held && !own.refused
             text: words[!own.held ? 0 : bar.session.trying ? 1 : 2]
-            onClicked: own.held ? bar.session.close() : own.connect()
+            onClicked: own.held ? bar.session.close() : own.press()
         }
         Label {
             id: standing
@@ -452,7 +476,7 @@ ThemedPane {
             height: Type.controlHeight
             text: !bar.session ? ""
                 : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
-                                                                      : qsTr("Connected to a device without a name"))
+                                   : own.naming ? qsTr("Connected") : qsTr("Connected, without a name"))
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
                 : own.held ? qsTr("Connected, without values")
                 : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")

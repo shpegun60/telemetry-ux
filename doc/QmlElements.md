@@ -176,7 +176,8 @@ ChoiceField {
 }
 ```
 
-An editable `ComboBox` completes what is typed from its list: COM1 becomes the COM10 that happens to be there.
+An editable `ComboBox` completes what is typed from its list: COM1 becomes the COM10 that happens to be there. The list opens at the row of
+what stands in the field, "com6" at COM6; `same: (one, other) => ...` says it where two texts are one value in another way.
 
 | | |
 | --- | --- |
@@ -235,7 +236,7 @@ Where the device is, the button, how the connection stands and why there is no d
 | `content` | what is written inside it, after the state |
 
 - **The only port on USB is put into the empty field**, for it is likely the device: once, and never over what a person or the
-  program said. Nothing connects by it.
+  program said. Nothing connects by it, and it is not remembered until a person has typed it, picked it or connected with it.
 - **It remembers what a person chose**, and that wins over the address the program begins with, until the program itself names
   another one: change the `port` in the code, and the next start begins there. With `autoConnect` the session
   connects there at the next start. The settings are the program's own: `QCoreApplication::setOrganizationName()` and

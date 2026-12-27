@@ -5,7 +5,24 @@
 #include <Telemetry/TelemetryLink.hpp>
 #include <integration/qt/TcpTransport.hpp>
 #include <QtCore/QStringList>
+#include <QtQml/QQmlProperty>
 #include <memory>
+
+// Everything a label has said, in its order, however short a time.
+class Heard : public QObject {
+	Q_OBJECT
+public:
+	explicit Heard(QObject* label) : label_(label)
+	{
+		QQmlProperty(label, QStringLiteral("text")).connectNotifySignal(this, SLOT(hear()));
+	}
+	QStringList words;
+public Q_SLOTS:
+	void hear() { words << label_->property("text").toString(); }
+
+private:
+	QObject* label_;
+};
 
 // A serial link as the bar sees one, with a device on TCP behind it.
 class Uart : public telemetry::ux::TelemetryLink {

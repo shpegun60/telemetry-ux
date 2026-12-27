@@ -17,6 +17,7 @@
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
+#include <QtGui/QAccessible>
 #include <QtGui/QGuiApplication>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -28,8 +29,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <tuple>
+#include <vector>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -287,10 +290,14 @@ void network()
 	shown.type("connectionAddress", QStringLiteral("127.0.0.1"));
 	shown.type("connectionPort", QString::number(device.listener.port()));
 	CHECK(shown.session->port() == int(device.listener.port()) && !shown.session->connecting());
+	// A device says its name a moment after it is there: until then the bar does not say it has none.
+	Heard state(shown.item("connectionState"));
 	QTest::keyClick(shown.window, Qt::Key_Return);
 	CHECK(shown.text("connectionButton") == QStringLiteral("Cancel"));
 	CHECK(await([&] { return shown.session->connected(); }));
 	CHECK(await([&] { return shown.text("connectionState") == QStringLiteral("Connected to Bench"); }));
+	std::printf("  the bar says: %s\n", qPrintable(state.words.join(QStringLiteral(" | "))));
+	CHECK(state.words == QStringList({QStringLiteral("Connecting…"), QStringLiteral("Connected"), QStringLiteral("Connected to Bench")}));
 	CHECK(shown.text("connectionButton") == QStringLiteral("Disconnect") && !shown.item("connectionMissing"));
 	// The keyboard is on the button now, for the fields are shut.
 	CHECK(!shown.item("connectionAddress")->isEnabled() && shown.item("connectionButton")->hasActiveFocus());
@@ -586,6 +593,230 @@ void offered()
 	}
 }
 
+// A port that was only offered is nobody's choice, and not kept as one: with autoConnect the
+// next start would open whatever stands at that port then. Typed, picked or connected with, it is.
+void kept()
+{
+	Device device;
+	Uart::behind = device.listener.port();
+	Uart::there = {QStringLiteral("COM6"), QStringLiteral("COM3")};
+	Uart::said = {QStringLiteral("STLink"), QString{}};
+	UsbUart::likely = QStringLiteral("COM6");
+	const auto six = QStringLiteral("COM6");
+	const auto one = QStringLiteral("TelemetryConnectionBar { session: dev; network: false; Layout.fillWidth: true; links: [%1] }");
+	const auto alone = one.arg(QStringLiteral("UsbUart { objectName: \"uart\" }"));
+	// Two bars of one session, as on two pages.
+	const auto twice = QStringLiteral("UsbUart { id: port; objectName: \"uart\" }\n%1\n%1").arg(one.arg(QStringLiteral("port")));
+	const auto beside = QString(alone).replace(QStringLiteral("network: false;"), QString{});
+	const auto tab = [](const Shown& shown, int times) {
+		for (; times > 0; --times)
+			QTest::keyClick(shown.window, Qt::Key_Tab);
+	};
+	struct Way {
+		const char* what;
+		QString bar;
+		std::function<void(Shown&)> does;
+		bool chosen = false;
+	};
+	const std::vector<Way> ways{
+	    {"does nothing", alone, [](Shown&) {}},
+	    {"tabs through", alone, [&](Shown& shown) {
+		     shown.item("connectionSerialPort")->forceActiveFocus(Qt::TabFocusReason);
+		     tab(shown, 3);
+	     }},
+	    {"tabs through two bars", twice, [&](Shown& shown) {
+		     shown.item("connectionSerialPort")->forceActiveFocus(Qt::TabFocusReason);
+		     tab(shown, 6);
+	     }},
+	    {"changes the baud rate", alone, [&](Shown& shown) {
+		     shown.type("connectionBaudRate", QStringLiteral("9600"));
+		     tab(shown, 1);
+	     }},
+	    {"picks a baud rate", alone, [](Shown& shown) {
+		     shown.click("connectionBaudRate");
+		     QTest::keyClick(shown.window, Qt::Key_Down);
+		     checks::calm(shown.window);
+		     QTest::keyClick(shown.window, Qt::Key_Return);
+	     }},
+	    {"clicks in and out", alone, [](Shown& shown) {
+		     shown.click("connectionSerialPort");
+		     shown.click("connectionBaudRate");
+	     }},
+	    {"looks at the list", alone, [&](Shown& shown) {
+		     shown.click("connectionSerialPortChoices");
+		     checks::calm(shown.window);
+		     QTest::keyClick(shown.window, Qt::Key_Escape);
+		     tab(shown, 3);
+	     }},
+	    {"takes the serial port as the way", beside, [&](Shown& shown) {
+		     CHECK(await([&] { return !shown.session->trying(); }, 30000));
+		     shown.item("connectionWay")->forceActiveFocus(Qt::TabFocusReason);
+		     QTest::keyClick(shown.window, Qt::Key_Down);
+		     checks::calm(shown.window);
+	     }},
+	    {"types it", alone, [&](Shown& shown) {
+		     shown.type("connectionSerialPort", six);
+		     tab(shown, 1);
+	     }, true},
+	    {"picks it", alone, [](Shown& shown) {
+		     shown.click("connectionSerialPortChoices");
+		     checks::calm(shown.window);
+		     QTest::keyClick(shown.window, Qt::Key_Return);
+	     }, true},
+	    {"connects by the button", alone, [](Shown& shown) {
+		     shown.click("connectionButton");
+		     CHECK(await([&] { return shown.session->connected(); }));
+		     shown.close();
+	     }, true},
+	    {"connects by Return", alone, [](Shown& shown) {
+		     shown.click("connectionSerialPort");
+		     QTest::keyClick(shown.window, Qt::Key_Return);
+		     CHECK(await([&] { return shown.session->connected(); }));
+		     shown.close();
+	     }, true},
+	};
+	const auto automatic = QStringLiteral("autoConnect: true; port: %1").arg(nobody());
+	const auto offeredIn = [&](const Shown& shown) {
+		auto* uart = shown.root->findChild<UsbUart*>(QStringLiteral("uart"));
+		return await([&] { return uart->portName() == six; }, 30000);
+	};
+	unsigned wrong = 0;
+	const auto next = [&](const char* what, const QString& bar, bool chosen) {
+		Shown shown(bar, automatic + QStringLiteral("; reconnectInterval: 200"));
+		// One that was chosen connects by itself; another is offered once more, and that is all.
+		const bool connects = await([&] { return shown.session->connected(); }, chosen ? 6000 : 600);
+		if (!connects && !chosen) {
+			wrong += !offeredIn(shown);
+			QTest::qWait(400);
+		}
+		const bool still = connects || shown.session->connected() || shown.session->trying();
+		std::printf("  who %s: at the next start %s\n", what, still ? "connected by itself" : "not connected");
+		wrong += still != chosen;
+		shown.close();
+	};
+	for (const auto& way : ways) {
+		QSettings().clear();
+		{
+			Shown shown(way.bar, automatic);
+			if (way.bar != beside)
+				CHECK(offeredIn(shown));
+			way.does(shown);
+		}
+		next(way.what, way.bar, way.chosen);
+	}
+	{
+		// The port of a program that began at another address is not this one's either, once
+		// something else of this one's is kept.
+		QSettings().clear();
+		QSettings().setValue(QStringLiteral("Connection/program"), QStringLiteral("another"));
+		QSettings().setValue(QStringLiteral("Connection/serialPort1"), QStringLiteral("COM3"));
+		{
+			Shown shown(alone, automatic);
+			CHECK(offeredIn(shown));
+			shown.type("connectionBaudRate", QStringLiteral("9600"));
+			tab(shown, 1);
+		}
+		next("changes the baud rate after another program", alone, false);
+	}
+	CHECK(wrong == 0);
+}
+
+// What the field with a list does beside typing: its row, its words for a screen reader, its end.
+void field()
+{
+	Device device;
+	Uart::behind = device.listener.port();
+	UsbUart::likely.clear();
+	const auto plug = [](const QStringList& ports) {
+		Uart::there = ports;
+		Uart::said = QStringList(ports.size(), QString{});
+	};
+	plug({QStringLiteral("COM3"), QStringLiteral("COM10"), QStringLiteral("COM12")});
+	Shown shown(QStringLiteral("TelemetryConnectionBar { session: dev; category: \"\"; network: false; Layout.fillWidth: true; links: [UsbUart { objectName: \"uart\" }] }"));
+	auto* uart = shown.root->findChild<UsbUart*>(QStringLiteral("uart"));
+	auto* port = shown.item("connectionSerialPort");
+	auto* baud = shown.item("connectionBaudRate");
+	const auto key = [&](Qt::Key which) {
+		QTest::keyClick(shown.window, which);
+		checks::calm(shown.window);
+	};
+	const auto open = [&] { return port->property("listOpen").toBool(); };
+	const auto marked = [&] {
+		auto* rows = shown.item("connectionSerialPortRows");
+		const auto at = rows ? rows->property("currentIndex").toInt() : -1;
+		return at >= 0 && at < Uart::there.size() ? Uart::there[at] : QString{};
+	};
+	unsigned wrong = 0;
+	const auto look = [&](bool right, const char* what, const QString& got) {
+		std::printf("  %s %s: %s\n", right ? "ok  " : "FAIL", what, qPrintable(got));
+		wrong += !right;
+	};
+	// Another port comes, and goes, while the list is open.
+	shown.click("connectionSerialPort");
+	key(Qt::Key_Down);
+	key(Qt::Key_Down);
+	CHECK(open() && marked() == QStringLiteral("COM10"));
+	plug({QStringLiteral("COM6"), QStringLiteral("COM3"), QStringLiteral("COM10"), QStringLiteral("COM12")});
+	uart->refreshPorts();
+	checks::calm(shown.window);
+	look(marked() == QStringLiteral("COM10"), "a port came, the row stays", marked());
+	key(Qt::Key_Return);
+	look(uart->portName() == QStringLiteral("COM10"), "and Return takes it", uart->portName());
+	uart->setPortName(QStringLiteral("COM10"));
+	key(Qt::Key_Down);
+	key(Qt::Key_Down);
+	CHECK(open() && marked() == QStringLiteral("COM12"));
+	plug({QStringLiteral("COM6"), QStringLiteral("COM10")});
+	uart->refreshPorts();
+	checks::calm(shown.window);
+	look(marked() == QStringLiteral("COM10"), "its row is gone, the field's is marked", marked());
+	key(Qt::Key_Escape);
+	// The same port, typed in another way.
+#ifdef Q_OS_WIN
+	const auto typed = QStringLiteral("com6");
+#else
+	const auto typed = QStringLiteral("/dev/COM6");
+#endif
+	plug({QStringLiteral("COM3"), QStringLiteral("COM6")});
+	uart->refreshPorts();
+	shown.type("connectionSerialPort", typed);
+	key(Qt::Key_Down);
+	look(marked() == QStringLiteral("COM6"), "the row of what is typed in another way", marked());
+	key(Qt::Key_Return);
+	look(uart->portName() == QStringLiteral("COM6"), "and Return takes it", uart->portName());
+	uart->setPortName(QStringLiteral("COM6"));
+	// What a screen reader asks for.
+	for (auto* each : {port, baud}) {
+		auto* access = QAccessible::queryAccessibleInterface(each);
+		CHECK(access);
+		const auto words = access->textInterface() ? access->textInterface()->text(0, access->textInterface()->characterCount()) : QStringLiteral("no text");
+		look(words == said(each) && !access->text(QAccessible::Name).isEmpty(), "a screen reader is told what stands in the field", words);
+	}
+	// Without a baud rate: the one that is used stands there again.
+	shown.click("connectionBaudRate");
+	QTest::keySequence(shown.window, QKeySequence::SelectAll);
+	key(Qt::Key_Delete);
+	CHECK(said(baud).isEmpty());
+	key(Qt::Key_Return);
+	look(!shown.session->trying() && !shown.session->connected(), "Return without a baud rate connects nothing", said(baud));
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.session->connected(); }));
+	look(said(baud) == QString::number(uart->baudRate()), "the baud rate in use stands in the field", said(baud));
+	shown.close();
+	// The connection comes while the list is open.
+	shown.click("connectionSerialPort");
+	key(Qt::Key_Down);
+	CHECK(open());
+	CHECK(shown.session->open() && await([&] { return shown.session->connected(); }));
+	checks::calm(shown.window);
+	look(!open(), "the list closes once connected", open() ? QStringLiteral("open") : QStringLiteral("closed"));
+	key(Qt::Key_Up);
+	key(Qt::Key_Return);
+	look(uart->portName() == QStringLiteral("COM6") && said(port) == QStringLiteral("COM6"), "and the port is the one of the connection", said(port));
+	shown.close();
+	CHECK(wrong == 0);
+}
+
 // The window never waits for a driver: while the ports are on screen they are looked for
 // by the call that returns at once, and until they are known none is said to be missing.
 void looking()
@@ -854,7 +1085,7 @@ void shared()
 // Every word whole and nothing over anything else, from a phone's width to a wall's.
 void widths()
 {
-	Device device("Thermostat");
+	Device device("Thermostat"), nameless("");
 	Uart::there = {QStringLiteral("COM16")};
 	Uart::said = {QStringLiteral("STMicroelectronics STLink Virtual COM Port")};
 	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
@@ -924,13 +1155,18 @@ void widths()
 		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing"); }));
 		look(shown, "connected");
 		shown.close();
+		shown.session->setPort(int(nameless.listener.port()));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing") && shown.text("connectionState").contains(QStringLiteral("without a name")); }));
+		look(shown, "nameless");
+		shown.close();
 		shown.session->setPort(nobody());
 		shown.click("connectionButton");
 		CHECK(await([&] { return shown.item("connectionProblem") != nullptr; }, 30000));
 		look(shown, "problem");
 	}
 	std::printf("  %u pictures of the bar\n", looked);
-	CHECK(looked == 65);
+	CHECK(looked == 78);
 }
 
 // The colours of a window that is not TelemetryWindow, and a link the program has by itself.
@@ -1148,6 +1384,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"looking", looking}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }

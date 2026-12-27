@@ -24,6 +24,8 @@ TextField {
     // What the list is, for a screen reader: "Ports on this computer".
     property string listName: ""
     property real listWidth: field.width
+    // Whether two texts are one value: the list opens at the row of what was typed.
+    property var same: (one, other) => one.toUpperCase() === other.toUpperCase()
     readonly property alias listOpen: list.opened
     // The list is about to be shown: the moment to look for what belongs in it.
     signal listOpening()
@@ -40,14 +42,12 @@ TextField {
         field.text = value
         field.picked(value)
     }
-    function indexOfText() {
-        return field.choices.findIndex(choice => choice.value === field.text)
-    }
 
     selectByMouse: true
     rightPadding: chevron.width + Type.tight
     Keys.onDownPressed: field.openList()
-    Accessible.role: Accessible.ComboBox
+    // No Accessible.role: as a ComboBox the field would not say its text.
+    onEnabledChanged: if (!enabled) list.close()
 
     Basic.AbstractButton {
         id: chevron
@@ -78,7 +78,7 @@ TextField {
         padding: Type.tight
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        onOpened: rows.currentIndex = Math.max(0, field.indexOfText())
+        onOpened: rows.mark(field.text)
         background: Rectangle { color: Theme.surface; border.color: Theme.outline; radius: Type.radius }
         contentItem: ListView {
             id: rows
@@ -89,8 +89,18 @@ TextField {
             model: field.choices
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-            // The list may be made anew while it is open: the row stays.
-            onModelChanged: if (list.opened) currentIndex = Math.max(0, field.indexOfText())
+            // The list may be made anew while it is open: the row stays, wherever its value
+            // is now. The view itself goes to the first one then, before it says so.
+            property var known: null
+            property string marked: ""
+            function mark(value) {
+                const row = text => field.choices.findIndex(choice => field.same(choice.value, text))
+                known = field.choices
+                currentIndex = Math.max(0, row(value) >= 0 ? row(value) : row(field.text))
+                marked = known[currentIndex]?.value ?? ""
+            }
+            onCurrentIndexChanged: if (known === field.choices) marked = known[currentIndex]?.value ?? ""
+            onModelChanged: if (list.opened) mark(marked)
             // A key held down since before is not a choice.
             function chosen(event) {
                 const row = field.choices[currentIndex]

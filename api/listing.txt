@@ -1518,13 +1518,13 @@ qml Telemetry.UX CapabilityView.qml required property var decoded
 qml Telemetry.UX Chevron.qml property bool mirrored
 qml Telemetry.UX Chevron.qml property bool open
 qml Telemetry.UX Chevron.qml property color color
-qml Telemetry.UX ChoiceField.qml function indexOfText()
 qml Telemetry.UX ChoiceField.qml function openList()
 qml Telemetry.UX ChoiceField.qml function pick(value)
 qml Telemetry.UX ChoiceField.qml property real listWidth
 qml Telemetry.UX ChoiceField.qml property string listName
 qml Telemetry.UX ChoiceField.qml property string noChoices
 qml Telemetry.UX ChoiceField.qml property var choices
+qml Telemetry.UX ChoiceField.qml property var same
 qml Telemetry.UX ChoiceField.qml readonly property alias listOpen
 qml Telemetry.UX ChoiceField.qml signal listOpening()
 qml Telemetry.UX ChoiceField.qml signal picked(string value)

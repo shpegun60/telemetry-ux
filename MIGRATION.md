@@ -12,7 +12,7 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 ## Since 1.9.0, not released yet
 
-Compatible: an application changes nothing.
+Compatible: an application changes nothing, but one that takes the first of `SerialLink.ports` as the device's looks at their new order.
 
 - **A window with a serial port no longer stands still** while the port opens, which a driver can take seconds for, nor while the computer's ports are
   listed. A driver that never answers is given up after 8 seconds. `SerialLink.refreshPorts()` has the ports in the next line as before and waits 0.1 s for
@@ -20,8 +20,13 @@ Compatible: an application changes nothing.
 - **A serial port that does not work says why, to a person**: "COM6 is in use by another program. Close it there, then connect again." where "Cannot open serial
   port: Access is denied" or "Serial Descriptor discovery timed out" stood. A device pulled out is said at once.
 - **The bar takes what is typed as it is.** COM1 became the COM10 that happened to be there, and 10000 baud 1000000: the lists completed it.
-- **The bar puts the only port on USB into its empty field**, once: it is likely the device. Connecting stays the person's.
+- **The bar puts the only port on USB into its empty field**, once: it is likely the device. Connecting stays the person's, and until somebody has
+  typed it, picked it or connected with it the bar does not keep it: with `autoConnect` too the next start does not connect there.
+- **A baud rate that was deleted stands in the bar again** once the field is left or *Connect* is pressed: it connected with it while the field was empty.
+- **The bar no longer says "Connected to a device without a name" for a moment at every connection**, before the device has said its name: it says
+  "Connected" until then. One that has none is "Connected, without a name", which fits a bar of 280 pixels.
 - **`SerialLink.ports` has those on USB first, then COM9 before COM10**; it was COM10 before COM9. A program that takes the first one has another one perhaps.
+  `portDescriptions` has the maker's name in front where the description itself does not say it.
 - **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for
   nothing, `portsKnown`, and `likelyPort`, the only one on USB. *They may still change.*
 
