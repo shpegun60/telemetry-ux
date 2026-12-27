@@ -44,6 +44,7 @@ TelemetryWindow {
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
 | [`TelemetryLogPanel`](#the-log-and-what-is-wrong-now) | what happened: the connection, every write and call, lines of the program's own |
 | [`TelemetryProblem`, `TelemetryProblemsPanel`, `TelemetryProblemsButton`](#what-is-wrong-now) | what is wrong now, since when, and what mends it |
+| [`TelemetrySession.files`](#the-devices-files) | the device's files: seen, opened, saved |
 | [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
 | [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
 | [`TelemetryArrayPanel`](#telemetryarraypanel) | any array of the device as a picture, chosen by the person |
@@ -52,8 +53,8 @@ TelemetryWindow {
 Every panel of [`Telemetry.UX`](../lib/qml/Telemetry/UX/README.md) comes with the same
 import. Those that show the device's values and calls take `provider: dev.provider`: `EndpointTreePanel`,
 `EndpointPanel`, `WatchlistPanel`, `BatchPanel` and `TracePlot`. The three for the device's files -
-`DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer` - take models that a program makes in C++, and no
-session ([Device files](../lib/qml/Telemetry/UX/README.md#device-files)). The Watchlist comes folded, showing only
+`DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer` - take the models of [`dev.files`](#the-devices-files), or such as a program makes in
+C++ ([Device files](../lib/qml/Telemetry/UX/README.md#device-files)). The Watchlist comes folded, showing only
 its title; one that has the room to itself says so, so that its rows are shown:
 
 ```qml
@@ -119,6 +120,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `allowChanges` | whether this program may change a device at all; off by default. The elements and the panels ask it; C++ through `connection` has to ask it itself |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `log` | what happened and what is wrong, from the session's first moment: [the log](#the-log-and-what-is-wrong-now). **May still change** |
+| `files` | the device's files: opened on this computer, saved where the program says: [the device's files](#the-devices-files). **May still change** |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `arrayPaths` | the paths of the device's arrays of numbers, those inside a struct and the rows of a matrix too, in the Device tree's order; the first 1,024 of more. **May still change** |
 | `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved`, `saveDescription()` | for a program that works with [only one firmware](#only-one-firmware) |
@@ -468,6 +470,57 @@ In C++ the same is `session->log()->problems()->raise("pump.dry", telemetry::ux:
 `resolve("pump.dry")` when it is over. A program that has its connection and provider in C++ makes a `TelemetryLog` and gives them to `follow()`.
 One without a window at all has `LogModel` and `ProblemsModel` with `TelemetryUX::core`, and `SessionProblems` with `TelemetryUX::reading`
 ([the layers](Layers.md)).
+
+## The device's files
+
+```qml
+Button { text: "Save the events"; onClicked: dev.files.download("/logs/events.csv", "D:/bench/today.csv") }
+Label { text: dev.files.problem }        // "No device is connected."
+```
+
+**All of it may still change**, new in 1.9.0. There is no panel of a program's own for it yet; those there are take its models:
+
+```qml
+DeviceFilesPanel { files: dev.files.list; transfers: dev.files.transfers }
+```
+
+As long as nothing of it is used, nothing is asked of the device and no folder is made.
+
+| Of `TelemetryFiles` | |
+| --- | --- |
+| `download(path, file)` | saves a file of the device as `file`, a whole path or a file dialog's URL. What is there is replaced |
+| `downloadInto(paths, folder)` | several, with the device's own folders in it. Those that are there already are asked about |
+| `open(path)`, `openBeside(path)`, `replaceCopy(path)` | reads a file into its copy on this computer, and shows it from there in `opened`; beside the copy; in its place |
+| `available`, `problem` | there are files to be had; why not, or why the last call did nothing |
+| `finished(path, problem)` | how one ended that was begun; `problem` is empty when it went well. The [log](#the-log-and-what-is-wrong-now) says it too, and a failure is a problem with *Try again* |
+| `folder` | where the copies are kept, each device's in a folder with its name and its id: `devices` in the program's own data folder until another is said. `""` keeps none, and then no file is opened |
+| `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
+| `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
+| `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
+| `askFirst` | `true`: `open()` asks as well before the device's file opens beside a changed copy |
+| `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say who it is |
+| `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
+
+**A copy that somebody changed is never read over by itself.** `open()` shows the device's file beside it, from `device versions/latest` in the device's folder,
+and an earlier version that was another one is kept there under the time it was read. `replaceCopy()`, and a `downloadInto()` over files that are there, wait for
+an answer. Without a handler of `asked` there is nobody to give it: the call is `false`, and `problem` says so.
+
+```qml
+Connections {
+    target: dev.files
+    function onAsked(question) { ask.number = question.number; ask.open() }      // question.what is "copy" or "files"
+}
+Dialog {
+    id: ask
+    property int number: 0
+    title: "Replace what is there?"
+    standardButtons: Dialog.Yes | Dialog.Cancel
+    onAccepted: dev.files.answer(number, TelemetryFiles.Replace)
+    onRejected: dev.files.answer(number, TelemetryFiles.Cancel)
+}
+```
+
+The answer holds for what it was asked about: where that was changed meanwhile it is asked anew, and when the connection ends the question goes with it.
 
 ## TelemetryPlot
 

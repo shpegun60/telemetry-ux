@@ -42,4 +42,4 @@ environment tries every pair with all of them.
 | `turns` | what is opened goes before the downloads that wait, and says what it waits for |
 | `firmware` | the old firmware's descriptor is kept, once |
 | `programs` | over a program's own connection and log, of its log only the problems are ours |
-| `written`, `goodbye` | as a program in QML writes it; and one that ends in any of its handlers |
+| `written`, `page`, `goodbye` | as a program in QML writes it; the question as [the page](../../doc/QmlElements.md#the-devices-files) has it; and a program that ends in any of its handlers |

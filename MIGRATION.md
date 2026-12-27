@@ -14,7 +14,7 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
-- **A session has its device's files**, `TelemetrySession.files`, in QML and in C++. No panel shows them yet: `DeviceFilesPanel`,
+- **A session has its device's files**, `TelemetrySession.files`, in QML and in C++: [the device's files](doc/QmlElements.md#the-devices-files). No panel shows them yet: `DeviceFilesPanel`,
   `DeviceTransfersPanel` and `FileViewer` take its models, `list`, `transfers` and `opened`, which a program had to make in C++ before.
   Until something of it is used, nothing is asked of the device and no folder is made.
   - `Device.files.download("/logs/events.csv", "D:/bench/today.csv")` saves a file, `downloadInto(paths, folder)` several. How it ended is in the

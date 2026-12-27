@@ -657,6 +657,39 @@ Item {
 	QTest::qWait(50);
 }
 
+// The question as doc/QmlElements.md has it, in a window: its own lines, taken from the page.
+void page()
+{
+	QFile text(QStringLiteral(QT_TESTCASE_SOURCEDIR "/../../doc/QmlElements.md"));
+	CHECK(text.open(QIODevice::ReadOnly | QIODevice::Text));
+	const auto all = QString::fromUtf8(text.readAll());
+	const auto begins = all.indexOf(QStringLiteral("Connections {\n    target: dev.files\n"));
+	CHECK(begins > 0);
+	const auto lines = all.mid(begins, all.indexOf(QStringLiteral("```"), begins) - begins);
+	Address address;
+	QTemporaryDir dir;
+	QQmlEngine engine;
+	QQmlComponent own(&engine);
+	own.setData((QStringLiteral("import QtQuick\nimport QtQuick.Controls\nimport Telemetry\nTelemetryWindow {\nwidth: 600; height: 400; visible: true\n"
+	                            "property alias device: dev\nproperty alias dialog: ask\nTelemetrySession { id: dev }\n") + lines + QStringLiteral("}\n")).toUtf8(),
+	            QUrl(QStringLiteral("Page.qml")));
+	std::unique_ptr<QObject> root(own.create());
+	if (!root)
+		std::printf("  %s\n", qPrintable(own.errorString()));
+	CHECK(root);
+	auto* session = root->property("device").value<ux::TelemetrySession*>();
+	auto* dialog = root->property("dialog").value<QObject*>();
+	session->setPort(address.port());
+	auto& files = *session->files();
+	const auto at = dir.path() + files::events;
+	const auto asks = [&](const char* answer, const QByteArray& then) {
+		CHECK(files::write(at, "mine") && files.downloadInto({files::events}, dir.path()) && await([&] { return dialog->property("opened").toBool(); }));
+		CHECK(files::read(at) == "mine" && QMetaObject::invokeMethod(dialog, answer) && files::idle(files));
+		return files.question().isEmpty() && files::read(at) == then;
+	};
+	CHECK(files::connects(*session) && asks("reject", "mine") && asks("accept", files::bytesOf(Who::Pump, files::events)));
+}
+
 // Whoever hears of anything may end the program there, whatever it was about.
 void goodbye()
 {
@@ -722,7 +755,7 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"asleep", asleep}, {"nothing-kept", nothingKept}, {"place", place}, {"versions", versions}, {"questions", questions},
 	                                                    {"ask-first", askFirst}, {"downloads", downloads}, {"failures", failures}, {"lock", lock}, {"turns", turns},
-	                                                    {"firmware", firmware}, {"programs", programs}, {"written", written}, {"goodbye", goodbye}};
+	                                                    {"firmware", firmware}, {"programs", programs}, {"written", written}, {"page", page}, {"goodbye", goodbye}};
 	for (const auto& each : files::copyScenarios())
 		all.push_back(each);
 	const int result = checks::run("Qml files", application.arguments().value(1), all);
