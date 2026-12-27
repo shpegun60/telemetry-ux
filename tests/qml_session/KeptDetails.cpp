@@ -51,6 +51,7 @@ struct Answer {
 std::uint32_t setpoint = 1000;
 Config config{};
 unsigned reads = 0, writes = 0, starts = 0, calls = 0;
+float startedAt = 0;
 // Told in the middle of the device's work, before its answer: one that ends
 // the connection leaves an operation done and never answered.
 std::function<void()> onRead, onWrite, onCall;
@@ -88,9 +89,10 @@ telemetry::WriteResult setConfig(const Config& value) noexcept
 	told(onWrite);
 	return telemetry::WriteResult::Applied;
 }
-telemetry::CommandResult start(const Start&) noexcept
+telemetry::CommandResult start(const Start& how) noexcept
 {
 	++starts;
+	startedAt = how.rate;
 	told(onCall);
 	return telemetry::CommandResult::Executed;
 }
@@ -115,10 +117,11 @@ struct Device {
 	tcp::DeviceServer<of, {.rxBytes = 4096, .txBytes = 32768, .files = 1, .pushFields = 32}> server{
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
-	Device()
+	// Without an ID it does not say which one it is.
+	explicit Device(const char* id = "KEPT-0001", const char* name = "Bench", quint16 port = 0)
 	{
-		CHECK(identity.set("KEPT-0001", "Bench", "Test device", "1.0"));
-		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
+		CHECK(!id || identity.set(id, name, "Test device", "1.0"));
+		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
 	}
 };
 
@@ -137,6 +140,7 @@ bool says(const QString& text, const char* pattern)
 // The window, its session and the device it is connected to.
 struct Bench {
 	Device<model> device;
+	const quint16 address = device.listener.port();
 	QQmlApplicationEngine engine;
 	QQuickWindow* window = nullptr;
 	ux::TelemetrySession* session = nullptr;
@@ -144,7 +148,7 @@ struct Bench {
 	QQuickItem* details = nullptr;
 	QQuickItem* batch = nullptr;
 
-	Bench()
+	explicit Bench(const char* id = "KEPT-0001") : device(id)
 	{
 		setpoint = 1000;
 		config = {};
@@ -170,7 +174,14 @@ struct Bench {
 	void open(quint16 port)
 	{
 		session->setPort(int(port));
-		CHECK(session->open() && await([&] { return session->connected(); }));
+		CHECK(session->open());
+		connected();
+	}
+	// ... and it has said which one it is.
+	void connected()
+	{
+		using Identity = qt::ConnectionSession::IdentityState;
+		CHECK(await([&] { return session->connected() && session->connection()->identityState() != Identity::Reading; }));
 		CHECK(await([&] { return provider->connected() && endpoint(provider->endpoints(), QStringLiteral("control/Setpoint")).isValid(); }));
 		settle();
 	}
@@ -657,6 +668,203 @@ void closedByHand()
 	bench.open(bench.device.listener.port());
 	CHECK(bench.provider->editing() && bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("2222") && writes == 0);
 }
+// Two devices of one kind with one firmware: what they are differs by their IDs alone.
+const auto Setpoint = QStringLiteral("control/Setpoint");
+struct Left {
+	const char* what;
+	// Left at the first device, before the link goes or as it goes.
+	std::function<void(Bench&)> at;
+	// Its line in the Log once another device is there; "" for one that has a line already.
+	const char* line;
+};
+const Left left[]{
+    {"an edit not applied", [](Bench& bench) { bench.pick("control/Setpoint"); bench.type("", "2000"); bench.cut(); }, "= 2000"},
+    {"a write unanswered", [](Bench& bench) {
+	     bench.pick("control/Setpoint");
+	     bench.type("", "2000");
+	     onWrite = bench.cutter();
+	     CHECK(bench.provider->apply());
+	     bench.gone();
+	     onWrite = {};
+	     setpoint = 1000;
+     }, ""},
+    {"polling", [](Bench& bench) {
+	     bench.provider->startWatch();
+	     CHECK(await([&] { return bench.provider->watchActive() && reads > 3; }));
+	     bench.cut();
+     }, ""},
+    {"a text held in a row", [](Bench& bench) {
+	     CHECK(bench.provider->holdWatchText(0, QStringLiteral("2000"), QStringLiteral("no number")));
+	     bench.cut();
+     }, "= 2000"},
+    // Its line in the Log says already what became of it; in the row it is the first one's.
+    {"a row's write unanswered", [](Bench& bench) {
+	     bench.provider->setAllowMutations(true);
+	     onWrite = bench.cutter();
+	     CHECK(bench.provider->writeWatch(0, QStringLiteral("2000")));
+	     CHECK(await([&] { return writes == 1; }));
+	     bench.gone();
+	     onWrite = {};
+	     setpoint = 1000;
+     }, ""},
+    {"a Command's arguments", [](Bench& bench) { bench.pick("control/Start"); bench.type("rate", "2000"); bench.cut(); }, "2000"},
+};
+
+void onTheList(Bench& bench)
+{
+	CHECK(bench.provider->addWatchPaths({Setpoint}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	bench.settle();
+}
+// What its row has of the device before: a text, or a write that is not known.
+QString heldIn(Bench& bench)
+{
+	const auto row = bench.provider->watchlist()->index(0, 0);
+	const auto held = row.data(ux::WatchlistModel::HeldTextRole).toString();
+	return held.isEmpty() && row.data(ux::WatchlistModel::WriteOutcomeRole).toInt() != 0 ? QStringLiteral("a write") : held;
+}
+// The one press there is at what Details shows, Apply or Execute, and whether the device
+// has what was typed for the first one by it. (A Command runs with its own start values.)
+bool press(Bench& bench)
+{
+	const auto before = writes;
+	startedAt = 0;
+	bench.provider->setAllowMutations(true);
+	calm(bench.window);
+	for (const char* name : {"applyButton", "executeButton"})
+		if (auto* button = visual(bench.details, name); button && button->isVisible() && button->isEnabled())
+			QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier,
+			                  button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+	bench.settle();
+	return writes != before || startedAt == 2000;
+}
+QStringList logged(Bench& bench)
+{
+	QStringList out;
+	auto* lines = bench.session->log()->lines();
+	for (int row = 0; row < lines->rowCount(); ++row)
+		out << lines->index(row, 0).data(ux::LogModel::LineRole).toString();
+	return out;
+}
+
+// What was meant for the first is nothing for the second, at another address or at the
+// same, and what was typed for it is in the Log, with whose it was.
+void twoOfOneKind()
+{
+	unsigned wrong = 0;
+	for (const bool sameAddress : {false, true})
+		for (const auto& [what, at, line] : left) {
+			Bench bench;
+			onTheList(bench);
+			at(bench);
+			if (sameAddress)
+				bench.device.listener.close();
+			Device<model> second("KEPT-0002", "Second", sameAddress ? bench.address : quint16(0));
+			bench.session->setPort(int(second.listener.port()));
+			std::printf("%s, the second at %s\n", what, sameAddress ? "the same address" : "another address");
+			if (!bench.session->open()) {
+				// The SDK waits for the first one after a request without an answer.
+				std::printf("  not connected: %s\n", qPrintable(bench.session->problem()));
+				wrong += !QLatin1String(what).contains(QLatin1String("write unanswered"));
+				continue;
+			}
+			bench.connected();
+			QTest::qWait(300);
+			const auto field = bench.provider->selection();
+			const bool polls = bench.provider->watchActive(), holds = !heldIn(bench).isEmpty(), told = !bench.shows(QStringLiteral("2000"));
+			const bool sent = press(bench);
+			const auto log = logged(bench).filter(QStringLiteral("typed for Bench and not sent; this is Second"));
+			std::printf("  Details \"%s\", polling %d, held %d, one press writes %d; Log: %s\n", qPrintable(field), polls, holds, sent,
+			            qPrintable(log.join(QStringLiteral(" | "))));
+			wrong += !field.isEmpty() || polls || holds || !told || sent ||
+			         (*line ? log.size() != 1 || !log[0].contains(QLatin1String(line)) : !log.isEmpty());
+		}
+	CHECK(wrong == 0);
+}
+
+// The same one is back: polling begins again beside a Field in Details, too.
+void theSameOne()
+{
+	for (const bool picked : {false, true}) {
+		Bench bench;
+		onTheList(bench);
+		if (picked)
+			bench.pick("control/Setpoint");
+		bench.provider->startWatch();
+		CHECK(await([&] { return bench.provider->watchActive() && reads > 3; }));
+		bench.cut();
+		CHECK(bench.provider->watchStatus().contains(QStringLiteral("polling resumes when this device is back")));
+		bench.open(bench.address);
+		CHECK(await([&] { return bench.provider->watchActive(); }, 2000));
+		CHECK(bench.provider->selection() == (picked ? Setpoint : QString{}));
+	}
+}
+
+// Devices that do not say which one they are, as many on a bench: it may be the same one
+// and may not. What was typed stands beside what this one holds, and takes one step more.
+void doesNotSay()
+{
+	unsigned wrong = 0;
+	int pictures = 0;
+	for (const auto& [what, at, line] : left) {
+		Bench bench(nullptr);
+		onTheList(bench);
+		at(bench);
+		bench.open(bench.address);
+		QTest::qWait(200);
+		const auto status = bench.status();
+		const bool polls = bench.provider->watchActive(), sent = press(bench);
+		std::printf("%s\n  \"%s\", polling %d, one press writes %d\n", what, qPrintable(status), polls, sent);
+		wrong += polls || sent || !logged(bench).filter(QStringLiteral("not sent")).isEmpty();
+		if (qstrcmp(what, "a row's write unanswered") == 0) {
+			wrong += !heldIn(bench).isEmpty();
+			continue;
+		}
+		if (qstrcmp(what, "polling") == 0) {
+			wrong += !bench.provider->watchStatus().contains(QStringLiteral("Start polls it"));
+			bench.provider->startWatch();
+			wrong += !bench.provider->watchActive();
+			continue;
+		}
+		if (*line && heldIn(bench) == QStringLiteral("2000")) {
+			wrong += !bench.provider->watchlist()->index(0, 0).data(ux::WatchlistModel::HeldReasonRole).toString().contains(QStringLiteral("does not say which one"));
+			continue;
+		}
+		wrong += !status.contains(QStringLiteral("2000")) || !status.contains(QStringLiteral("does not say which one it is"));
+		// Another break before anybody has taken it: it is still there.
+		bench.cut();
+		bench.open(bench.address);
+		wrong += !bench.status().contains(QStringLiteral("2000"));
+		auto* put = visual(bench.details, "useTypedButton");
+		CHECK(put);
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			CHECK(bench.window->grabWindow().save(shots + QStringLiteral("/typed-before-%1.png").arg(++pictures)));
+		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, put->mapToScene(QPointF(put->width() / 2, put->height() / 2)).toPoint());
+		calm(bench.window);
+		std::printf("  put in: \"%s\"\n", qPrintable(bench.status()));
+		wrong += !press(bench);
+	}
+	CHECK(wrong == 0);
+}
+
+// A Batch needs no more: nothing in it is sent on another connection than the one it was
+// put together on, of whichever device.
+void batchStays()
+{
+	Bench bench;
+	const auto line = QStringLiteral("control/Setpoint = 2000");
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	CHECK(bench.provider->addBatchPaths({line}).value(QStringLiteral("refused")).toList().isEmpty());
+	bench.provider->setAllowMutations(true);
+	CHECK(bench.provider->canExecuteBatch());
+	bench.cut();
+	Device<model> second("KEPT-0002", "Second");
+	bench.open(second.listener.port());
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	bench.provider->setAllowMutations(true);
+	CHECK(bench.provider->batchCount() == 1 && !bench.provider->canExecuteBatch() && !bench.provider->executeBatch());
+	bench.settle();
+	CHECK(writes == 0);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -672,5 +880,7 @@ int main(int argc, char** argv)
 	    {"d-batch-unanswered", batchUnanswered}, {"e-apply-greys", applyGreys},
 	    {"editor-open", editorOpen},         {"calls-unanswered", callsUnanswered},
 	    {"answer-stays", answerStays},       {"another-device", anotherDevice},
+	    {"two-of-one-kind", twoOfOneKind},   {"the-same-one", theSameOne},
+	    {"does-not-say", doesNotSay},        {"batch-stays", batchStays},
 	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

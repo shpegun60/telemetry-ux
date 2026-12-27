@@ -122,7 +122,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	bool deferredQueued = false;
 	// Polling the operator started and nothing but a lost link stopped: the
 	// provider resumes it when the same device is back (WL-8).
-	bool resume = false;
+	bool resume = false, named = false;
 	// Written Fields to read again before the cycle goes on, and whether the
 	// next cycle follows this one at once.
 	std::vector<quint32> urgent;
@@ -936,7 +936,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	// than a warning on every row.
 	QString keptWithoutDevice() const
 	{
-		return resume ? QStringLiteral("No device. The values are the last read; polling resumes when this device is back.")
+		return resume && named ? QStringLiteral("No device. The values are the last read; polling resumes when this device is back.")
 		              : QStringLiteral("No device. The values are the last read; each row is read again on a device that has it.");
 	}
 
@@ -2621,15 +2621,27 @@ bool DynamicWatchlist::resumes() const
 	return d->resume;
 }
 
-void DynamicWatchlist::forgetResume()
+bool DynamicWatchlist::attached() const
+{
+	return d->current();
+}
+
+void DynamicWatchlist::forgetResume(const QString& why)
 {
 	auto p = d;
 	if (!p->resume)
 		return;
 	p->resume = false;
-	if (!p->current() && p->model.count() > 0 && !p->request)
+	if (!why.isEmpty())
+		p->status = why;
+	else if (!p->current() && p->model.count() > 0 && !p->request)
 		p->status = p->keptWithoutDevice();
 	p->changed();
+}
+
+void DynamicWatchlist::setNamed(bool named)
+{
+	d->named = named;
 }
 
 void DynamicWatchlist::wake(std::optional<quint32> written)

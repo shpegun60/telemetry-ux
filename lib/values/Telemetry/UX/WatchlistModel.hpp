@@ -9,6 +9,7 @@
 #pragma once
 
 #include "WorkbenchTypes.hpp"
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchSample.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
@@ -212,13 +213,18 @@ public:
 	[[nodiscard]] QString shownFor(int row, const QString& text) const;
 	// A text kept in its row (WL-9 C4): the device refused it ("refused"), or
 	// it is no value ("invalid"). It outlives the row's delegates, a fold, a
-	// view or format switch and a reconnect to the same device (device: the
-	// binding's fingerprint). A new one replaces it.
+	// view or format switch and a reconnect to the same device (whose: the one it
+	// was typed for). A new one replaces it.
 	bool setHeld(int row, const QString& text, const QString& reason, const QString& kind,
-	             const QString& device = {});
+	             const DeviceSaid& whose = {});
 	bool dropHeld(int row);
-	// Drops what is held on a device other than device (a new descriptor).
-	void dropHeldExcept(const QString& device);
+	// Drops what is held for another device than now, and tells what that was.
+	struct Left {
+		QString path, text, whose;
+	};
+	QVector<Left> dropHeldExcept(const DeviceSaid& now);
+	// Another reason under everything held.
+	void doubtHeld(const QString& reason);
 	[[nodiscard]] QString heldText(int row) const;
 	// The row's write (WL-9 C5): writing with the text written, then its
 	// outcome (None with writing false clears it). A running write's change is
@@ -309,7 +315,8 @@ private:
 		bool writable = false;
 		WatchValueBits value{};
 		// WL-9: a held text, the row's write and its change mark.
-		QString heldText, heldReason, heldKind, heldDevice;
+		QString heldText, heldReason, heldKind;
+		DeviceSaid heldFor;
 		QString writtenText;
 		Outcome writeOutcome = Outcome::None;
 		bool writing = false;

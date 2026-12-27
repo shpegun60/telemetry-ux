@@ -254,6 +254,7 @@ public:
 	QVariantMap defaultsUnder(const QString& row) const override { return provider_->defaultsUnder(row); }
 	int resetDefaultsUnder(const QString& row) override { return provider_->resetDefaultsUnder(row); }
 	int takeBackDefaults() override { return provider_->takeBackDefaults(); }
+	bool useTyped() override { return provider_->useTyped(); }
 	QString path(const QString& row) const override { return provider_->detailsPath(row); }
 	QVariantMap replyProperties(const QString& row) const override { return provider_->replyProperties(row); }
 

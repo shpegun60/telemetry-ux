@@ -581,7 +581,7 @@ QString WatchlistModel::shownFor(int row, const QString& text) const
 }
 
 bool WatchlistModel::setHeld(int row, const QString& text, const QString& reason, const QString& kind,
-                             const QString& device)
+                             const DeviceSaid& whose)
 {
 	if (changing_ || row < 0 || row >= count_)
 		return false;
@@ -589,7 +589,7 @@ bool WatchlistModel::setHeld(int row, const QString& text, const QString& reason
 	r.heldText = text;
 	r.heldReason = reason;
 	r.heldKind = kind;
-	r.heldDevice = device;
+	r.heldFor = whose;
 	Q_EMIT dataChanged(index(row, 0), index(row, 0), {HeldTextRole, HeldReasonRole, HeldKindRole});
 	return true;
 }
@@ -601,11 +601,26 @@ bool WatchlistModel::dropHeld(int row)
 	return setHeld(row, {}, {}, {});
 }
 
-void WatchlistModel::dropHeldExcept(const QString& device)
+QVector<WatchlistModel::Left> WatchlistModel::dropHeldExcept(const DeviceSaid& now)
+{
+	QVector<Left> left;
+	for (int row = 0; row < count_; ++row) {
+		const auto& r = rows_[row];
+		if (r.heldText.isEmpty() ||
+		    (sameDescription(r.heldFor, now) && sameDevice(r.heldFor, now) != SameDevice::No))
+			continue;
+		Left one{data(index(row, 0), NameRole).toString(), r.heldText, r.heldFor.words()};
+		if (dropHeld(row))
+			left.append(std::move(one));
+	}
+	return left;
+}
+
+void WatchlistModel::doubtHeld(const QString& reason)
 {
 	for (int row = 0; row < count_; ++row)
-		if (!rows_[row].heldText.isEmpty() && rows_[row].heldDevice != device)
-			dropHeld(row);
+		if (const auto r = rows_[row]; !r.heldText.isEmpty())
+			setHeld(row, r.heldText, reason, r.heldKind, r.heldFor);
 }
 
 QString WatchlistModel::heldText(int row) const
@@ -857,7 +872,7 @@ bool WatchlistModel::rebindRow(int row, const QString& path, const QVector<Watch
 	first.heldText = rows_[row].heldText;
 	first.heldReason = rows_[row].heldReason;
 	first.heldKind = rows_[row].heldKind;
-	first.heldDevice = rows_[row].heldDevice;
+	first.heldFor = rows_[row].heldFor;
 	first.status = first.text.isEmpty() ? QStringLiteral("Not read") : QStringLiteral("Stale");
 	if (!first.format)
 		first.format = rows_[row].format;
