@@ -2181,7 +2181,8 @@ void savedAsDrawn(const QString& root)
 			const auto from = entry.value(QStringLiteral("fromUtcMs")).toDouble(), to = entry.value(QStringLiteral("toUtcMs")).toDouble();
 			std::printf("%s, %s: %d values, %s%d rows, and %d are written\n", what, qPrintable(name), columns, about ? "about " : "", rows, int(lines.size()) - 1);
 			CHECK((about ? rows <= lines.size() - 1 && rows > 0 : rows == lines.size() - 1) && lines.first().count(QLatin1Char(',')) == columns + 1);
-			CHECK(double(time(lines.value(1))) >= from - 1 && double(time(lines.last())) <= to + 1);
+			// From its first reading, a tenth of a second after its run began, to its last.
+			CHECK(std::abs(double(time(lines.value(1))) - from) <= 101 && std::abs(double(time(lines.last())) - to) <= 101);
 		}
 		CHECK(names == wanted);
 	};
@@ -2201,6 +2202,13 @@ void savedAsDrawn(const QString& root)
 	view.setFromStart(false);
 	same("every run");
 	offers("every run, each of its values that was read drawn", {run});
+	// One of two sessions where they are listed apart: its own times, not those of the run.
+	if (!wholeRuns) {
+		CHECK(traces.selectRun(1) && traces.settled());
+		view.choosePreset(0);
+		QTest::qWait(100);
+		offers("the second session of a run", {run});
+	}
 	CHECK(traces.fileBytes() > 4096);
 }
 // What goes into a file goes there in the background: of a long run the plot says how far it is and has a way out,
@@ -3269,7 +3277,8 @@ void recordedElsewhere(const QString& root)
 	CHECK(before.starts() && before.reads(20) && before.ends());
 	for (const bool ends : {true, false}) {
 		QProcess other;
-		other.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--writer"), folder, file});
+		// The second one's run begins later than the first one's: it is the newest.
+		other.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--writer"), folder, file, ends ? QStringLiteral("24") : QStringLiteral("48")});
 		CHECK(other.waitForStarted() && await([&] { return other.canReadLine(); }, 30000));
 		ux::TelemetryHistory past;
 		ux::TelemetryHistoryTraces look;
@@ -3296,9 +3305,9 @@ void recordedElsewhere(const QString& root)
 	}
 }
 // The other program: a reading every 50 ms until nobody speaks to it any more.
-int writesElsewhere(const QString& folder, const QString& file)
+int writesElsewhere(const QString& folder, const QString& file, int hour)
 {
-	Writer run(folder, file, 24 + int(QDateTime::currentMSecsSinceEpoch() % 1000), 2, QStringLiteral("Run"));
+	Writer run(folder, file, hour, 2, QStringLiteral("Run"));
 	if (!run.starts() || !run.reads(5))
 		return 1;
 	std::printf("writing\n");
@@ -3581,7 +3590,7 @@ int main(int argc, char** argv)
 	    {"fails-whole", wholly(ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); }))},
 	};
 	if (const auto given = application.arguments(); given.value(1) == QStringLiteral("--writer"))
-		return writesElsewhere(given.value(2), given.value(3));
+		return writesElsewhere(given.value(2), given.value(3), given.value(4).toInt());
 	// One by its name; all of them, one after the other, without one; --list says the names.
 	const auto only = application.arguments().value(1);
 	int ran = 0;

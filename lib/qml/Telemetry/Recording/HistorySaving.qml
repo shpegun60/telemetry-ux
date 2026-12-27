@@ -16,6 +16,9 @@ Item {
     // The log of the program that has a saved file as a line; null for none.
     property TelemetryLog log: null
     property string source: ""
+    // The runs are listed by their sessions, and one of several is shown.
+    property bool sessions: false
+    readonly property bool part: sessions && !traces.allRuns && traces.run.sessions > 1
 
     readonly property ValuesSaver saver: traces.traces.saver
     readonly property bool running: saver !== null && saver.saving >= 0
@@ -38,13 +41,14 @@ Item {
     readonly property var named: {
         const every = traces.allRuns
         const text = { between: qsTr("Save from the reference to the end as CSV…"), view: qsTr("Save what is in view as CSV…"),
-                       run: every ? qsTr("Save every run as CSV…") : qsTr("Save the whole run as CSV…"),
-                       all: every ? qsTr("Save every run with all its values…") : qsTr("Save the whole run with all its values…") }
+                       run: every ? qsTr("Save every run as CSV…") : part ? qsTr("Save this session as CSV…") : qsTr("Save the whole run as CSV…"),
+                       all: every ? qsTr("Save every run with all its values…") : part ? qsTr("Save this session with all its values…")
+                                                                                       : qsTr("Save the whole run with all its values…") }
         return kinds.length === 0 ? [] : kinds.split(" ").map(kind => ({ what: kind === "between" ? "view" : kind, text: text[kind] }))
     }
     // The same for the list, with their times and rows, once count() has asked for them.
     readonly property var savings: traces.savings.map(entry => {
-        const every = traces.allRuns ? qsTr("Every run") : qsTr("The whole run")
+        const every = traces.allRuns ? qsTr("Every run") : part ? qsTr("This session") : qsTr("The whole run")
         const on = entry.what !== "view" && traces.run.recording === true
         const times = Words.raised(Words.span(entry.fromUtcMs, entry.toUtcMs, on))
         const rows = entry.rows === 1 ? qsTr("1 row") : entry.about ? qsTr("about %1 rows").arg(Words.count(entry.rows))

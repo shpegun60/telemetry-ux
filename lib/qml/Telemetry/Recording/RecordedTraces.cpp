@@ -2762,6 +2762,12 @@ void RecordedTraces::countSavings()
         from = from > 0 ? std::min(from, first) : first;
         to = std::max(to, last);
     }
+    // A session apart is what is shown, and what goes into the file.
+    if (!wholeRuns_ && !allRuns() && row->sessionLastNs > 0) {
+        const auto utc = [row](qint64 ns) { return double(row->runUtcMs + (ns - row->originNs) / 1'000'000); };
+        from = utc(row->sessionFirstNs);
+        to = utc(row->sessionLastNs);
+    }
     const auto put = [&](const QString& what, int values, double fromUtcMs, double toUtcMs) {
         savings_.push_back(QVariantMap{{QStringLiteral("what"), what}, {QStringLiteral("values"), values}, {QStringLiteral("fromUtcMs"), fromUtcMs},
                                        {QStringLiteral("toUtcMs"), toUtcMs}, {QStringLiteral("rows"), -1}, {QStringLiteral("about"), false}});
