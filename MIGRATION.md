@@ -10,6 +10,21 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Since 1.9.0, not released yet
+
+Compatible: an application changes nothing.
+
+- **A window with a serial port no longer stands still** while the port opens, which a driver can take seconds for, nor while the computer's ports are
+  listed. A driver that never answers is given up after 8 seconds. `SerialLink.refreshPorts()` has the ports in the next line as before and waits 0.1 s for
+  them at most; the bar does not wait at all.
+- **A serial port that does not work says why, to a person**: "COM6 is in use by another program. Close it there, then connect again." where "Cannot open serial
+  port: Access is denied" or "Serial Descriptor discovery timed out" stood. A device pulled out is said at once.
+- **The bar takes what is typed as it is.** COM1 became the COM10 that happened to be there, and 10000 baud 1000000: the lists completed it.
+- **The bar puts the only port on USB into its empty field**, once: it is likely the device. Connecting stays the person's.
+- **`SerialLink.ports` has those on USB first, then COM9 before COM10**; it was COM10 before COM9. A program that takes the first one has another one perhaps.
+- **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for
+  nothing, `portsKnown`, and `likelyPort`, the only one on USB. *They may still change.*
+
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing.

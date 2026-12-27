@@ -164,18 +164,35 @@ TelemetrySession {
 ComboBox { model: uart.ports; onActivated: uart.portName = currentText }
 ```
 
+For a port that may also be typed, `ChoiceField` of `Telemetry.UX` (it may still change) is a text field with a list:
+
+```qml
+ChoiceField {
+    text: uart.portName
+    choices: uart.ports.map((port, at) => ({ value: port, detail: uart.portDescriptions[at] }))
+    onListOpening: uart.lookForPorts()
+    onEditingFinished: uart.portName = text
+    onPicked: port => uart.portName = port
+}
+```
+
+An editable `ComboBox` completes what is typed from its list: COM1 becomes the COM10 that happens to be there.
+
 | | |
 | --- | --- |
 | `portName` | `COM6`, `/dev/ttyACM0`; a change is for the next `open()` |
 | `baudRate` | 115200 by default; 8 data bits, no parity, one stop bit, no flow control |
-| `ports`, `refreshPorts()` | this computer's serial ports, as `refreshPorts()` last found them |
+| `ports`, `refreshPorts()` | this computer's serial ports, those on USB first, then COM9 before COM10. `refreshPorts()` looks for them, and `ports` has them in the next line: it takes some 10 ms, and 0.1 s at most when a driver is slow; then they come later |
+| `lookForPorts()`, `portsKnown` | the same without waiting at all, for a list on screen; false until the ports were found once. May still change |
+| `likelyPort` | the only one on USB, which is likely the device; "" when there is none or more than one. May still change |
 | `portDescriptions` | what each of `ports` is, in the same order: "STMicroelectronics STLink Virtual COM Port"; "" where the system says nothing. May still change |
 | `label`, `problem` | "COM6 at 115,200 baud"; why it cannot be opened, "" when it can |
 
 The device speaks the SDK's serial profile: COBS frames with a CRC, as the NUCLEO
 example does. The session and its elements are the same over it as over TCP.
 A port that cannot be opened is a connection that could not be made, said
-in `problem` ("Cannot open serial port: ..."); `reconnectInterval` tries it again.
+in `problem` ("COM6 is in use by another program. Close it there, then connect again."); `reconnectInterval` tries it again.
+The window goes on while a port opens, however long its driver takes.
 
 `Telemetry.Serial` is a module of its own, in the package's `qml_serial` component
 (`TELEMETRY_UX_BUILD_SERIAL`): a program without it links no Qt Serial Port.
@@ -217,6 +234,8 @@ Where the device is, the button, how the connection stands and why there is no d
 | `category` | where its memory is among the program's settings: `"Connection"`. `""`: it remembers nothing |
 | `content` | what is written inside it, after the state |
 
+- **The only port on USB is put into the empty field**, for it is likely the device: once, and never over what a person or the
+  program said. Nothing connects by it.
 - **It remembers what a person chose**, and that wins over the address the program begins with, until the program itself names
   another one: change the `port` in the code, and the next start begins there. With `autoConnect` the session
   connects there at the next start. The settings are the program's own: `QCoreApplication::setOrganizationName()` and
