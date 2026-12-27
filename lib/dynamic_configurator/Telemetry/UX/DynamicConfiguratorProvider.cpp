@@ -954,12 +954,13 @@ struct DynamicConfiguratorProvider::Impl {
 		} else {
 			now.typed = busy() ? sent.texts : values.texts();
 			// One that went out has its line in the Log already.
-			const bool typed = !busy() && requestChanged() && !(sentHere() && sent.texts == now.typed);
+			const auto changed = busy() ? QHash<QString, QString>{} : changedTexts();
+			const bool typed = !busy() && requestChanged() && !(sentHere() && wentOut(changed));
 			// Typed since, it stands; a value nobody touched since has the text from before.
 			if (typedBefore)
 				now.changed = typedBefore->texts;
 			if (typed)
-				now.changed.insert(changedTexts());
+				now.changed.insert(changed);
 			now.typed.insert(now.changed);
 			if (typed)
 				now.typedLine = values.callLine(now.typed);
@@ -1414,6 +1415,14 @@ struct DynamicConfiguratorProvider::Impl {
 			if (const auto now = values.data(values.indexOfPath(at.key()), ValueModel::EditorTextRole).toString(); now != at.value())
 				out.insert(at.key(), now);
 		return out;
+	}
+	// By path: more rows may be loaded by now than as it was sent.
+	bool wentOut(const QHash<QString, QString>& texts) const
+	{
+		for (auto at = texts.cbegin(); at != texts.cend(); ++at)
+			if (sent.texts.value(at.key()) != at.value())
+				return false;
+		return true;
 	}
 	QByteArray requestBytes() const
 	{

@@ -1037,6 +1037,20 @@ void leftInTheLog()
 		CHECK(bench.status().contains(QStringLiteral("2 values")) && bench.provider->useTyped());
 		CHECK(editor(bench, "inner.gain") == QStringLiteral("4.25") && editor(bench, "samples[15]") == QStringLiteral("77"));
 	}
+	// One that was executed is not told as not sent, though more of its rows are on show by now.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Load");
+		bench.type("inner.gain", "4.25");
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		CHECK(!editor(bench, "samples[15]").isEmpty());
+		bench.cut();
+		Device<model> second("KEPT-0002", "Second");
+		bench.open(second.listener.port());
+		CHECK(logged(bench).filter(QStringLiteral("not sent")).isEmpty());
+	}
 	// Two sent without an answer, one of them typed anew: the other is not lost at the next break.
 	{
 		Bench bench(nullptr);
