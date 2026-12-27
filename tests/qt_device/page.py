@@ -323,7 +323,7 @@ def main():
         change('Main.qml', address.replace('port: 5577', 'port: ' + port), serial.replace('COM6', NO_PORT))
         after('Main.qml', imported, 'import Telemetry.Serial\n')
         build(folder)
-        window(folder / program, r'qml: shown .*serial port')
+        window(folder / program, r'qml: shown +There is no port ' + re.escape(NO_PORT) + r' now\.')
 
         # A project that is there already: C++17 said, a style of its own. Others build it too, so the folders
         # stand beside it and not in it.

@@ -228,8 +228,8 @@ ThemedPane {
         // Whether two texts name one port: /dev/ttyACM0 is ttyACM0, and Windows takes com6 for COM6.
         function same(one, other) {
             const plain = name => {
-                const short = name.replace(/^\/dev\//, "")
-                return Qt.platform.os === "windows" ? short.toUpperCase() : short
+                const last = name.replace(/^\/dev\//, "")
+                return Qt.platform.os === "windows" ? last.toUpperCase() : last
             }
             return plain(one) === plain(other)
         }

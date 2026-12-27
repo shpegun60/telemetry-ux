@@ -35,6 +35,7 @@
 #include <cstdlib>
 #include <deque>
 #include <memory>
+#include <utility>
 
 #ifdef Q_OS_UNIX
 #include <cerrno>
@@ -220,6 +221,8 @@ public:
 	unsigned responseBaud = 0;
 	bool corruptNext = false, dropNext = false, unavailableNext = false, prependPrevious = false;
 	bool resourcePartialTail = false;
+	// Said between a file's first question and its reply.
+	QByteArray staleFirst;
 	unsigned wrongVoltage = 0, altered = 0;
 	unsigned listBarriers = 0, stats = 0, descriptorReads = 0, fieldReads = 0;
 	quint64 receivedBytes = 0;
@@ -368,6 +371,8 @@ public:
 				inject(frame(previous_));
 				prependPrevious = false;
 			}
+			if (!encoded && !staleFirst.isEmpty())
+				inject(std::exchange(staleFirst, {}));
 			if (encoded)
 				previous_ = reply;
 			if (encoded && dropNext)
@@ -593,7 +598,7 @@ void transportBoundsAndShortWrite()
 	port.close();
 }
 
-void staleResourceTranscript()
+void staleResourceTranscript(bool beforeTheQuestion)
 {
 	for (unsigned kind = 0; kind < 3; ++kind) {
 		Peer peer;
@@ -606,7 +611,7 @@ void staleResourceTranscript()
 		else
 			built = resource::protocol::client::makeRead(request, 1, 0);
 		CHECK(built.status == resource::protocol::client::BuildStatus::Ok);
-		// A captured old normal response is delivered before the new server sees LIST.
+		// An old response as a device gives it, for the host before.
 		QByteArray old;
 		if (kind == 0) {
 			const auto path = QByteArrayLiteral("/telemetry/descriptor.bin");
@@ -629,7 +634,14 @@ void staleResourceTranscript()
 			old[9] = 1;
 			old[10] = 64;
 		}
-		peer.inject(frame(old));
+		// It lies in the port already, or comes when the question is out: then nothing
+		// tells it from the reply but what follows.
+		if (beforeTheQuestion) {
+			peer.inject(frame(old));
+			peer.proceed();
+		} else {
+			peer.staleFirst = frame(old);
+		}
 		telemetry::integration::qt::SerialTransport port;
 		QSignalSpy admitted{&port,
 		                    &telemetry::integration::qt::DeviceTransport::descriptorReceived};
@@ -639,8 +651,9 @@ void staleResourceTranscript()
 		CHECK(await([&] {
 			return !admitted.isEmpty() || !errors.isEmpty();
 		}));
-		CHECK(admitted.isEmpty());
-		CHECK(!port.ready());
+		CHECK(admitted.isEmpty() != beforeTheQuestion);
+		CHECK(port.ready() == beforeTheQuestion);
+		CHECK(peer.listBarriers == 1);
 		port.close();
 		CHECK(port.locallyQuiescent());
 	}
@@ -835,7 +848,8 @@ int main(int argc, char** argv)
 #ifdef Q_OS_UNIX
 	controllerReads();
 	transportBoundsAndShortWrite();
-	staleResourceTranscript();
+	staleResourceTranscript(false);
+	staleResourceTranscript(true);
 	resourceTailAndQueuedReconnect();
 	lowBaudDeadlines();
 	QTemporaryDir temporary;
