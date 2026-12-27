@@ -2467,7 +2467,7 @@ void followedLong(const QString& root)
 	QTest::qWait(200);
 	std::printf("70,000 readings, each another state: %d drawn, \"%s\"\n", traces.drawn(Writer::state), qPrintable(held()));
 	CHECK(states == QStringLiteral("the changes among %L1 readings").arg(20000 + came));
-	CHECK(ends && looks <= 14);
+	CHECK(ends && looks <= 9); // six looks and a list of the runs; it was asked without a pause, eleven times and more
 	CHECK(traces.partial() && held() == QStringLiteral("the changes"));
 }
 // The value of three other sessions is laid over the one shown, and each of the three has its first
