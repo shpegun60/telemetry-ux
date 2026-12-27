@@ -150,6 +150,9 @@ public:
 
 	// Queues one file: the device's path and index, its size from Stat, and
 	// the file to write. Returns the row, or -1 when it cannot be queued.
+	// It replaces what stands at localFile now. A file that comes there or is
+	// changed before the last byte is read stays, and the row ends Failed and
+	// says so; retry() then replaces that one.
 	Q_INVOKABLE int download(const QString& path, int fileIndex, qulonglong size,
 	                         const QString& localFile);
 	// The same, read to be shown: viewer gets a tab for it at once
@@ -276,12 +279,12 @@ public:
 	// it: it would no longer be true.
 	void setKeepDeviceBytes(bool keep) noexcept { keepDeviceBytes_ = keep; }
 
-	// Asked in the moment a file that was read to be shown (openIn) takes the place of localFile, by
-	// the row's id: a reason in words keeps what is there, and the row ends Failed with it. The host may move what
-	// is there out of the way. Not for a download, whose place somebody chose. It destroys nothing of this
-	// model. May still change.
-	using ReplaceGuard = std::function<QString(const QString& id, const QString& localFile)>;
-	void setReplaceGuard(ReplaceGuard guard) { replaceGuard_ = std::move(guard); }
+	// What stands at localFile is about to give way to a file that was read to be shown (openIn), by the
+	// row's id: a host that wants it moves it out of the way. A reason in words keeps it there, and the row ends
+	// Failed with that. Only what was there when the file was asked for comes here: what somebody wrote
+	// since is kept without asking. It destroys nothing of this model. May still change.
+	using BeforeReplace = std::function<QString(const QString& id, const QString& localFile)>;
+	void setBeforeReplace(BeforeReplace before) { beforeReplace_ = std::move(before); }
 
 	int rowCount(const QModelIndex& parent = {}) const override;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
@@ -303,7 +306,7 @@ Q_SIGNALS:
 
 private:
 	bool keepDeviceBytes_ = false, allowChanges_ = true;
-	ReplaceGuard replaceGuard_;
+	BeforeReplace beforeReplace_;
 	// Of every model of the program: two sessions may say of their files in one log.
 	static inline quint64 lastJobId_ = 0;
 	struct Job;

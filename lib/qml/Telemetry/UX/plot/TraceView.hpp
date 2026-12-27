@@ -106,6 +106,9 @@ class TraceView : public QQuickPaintedItem {
 	// readings, at up to 60 frames a second. Off, it moves with the readings,
 	// some twenty times a second, for about half the processor's work.
 	Q_PROPERTY(bool glide READ glide WRITE setGlide NOTIFY viewChanged)
+	// Whether glide does anything here: the graphics card draws the curves. Drawn
+	// by the processor they move on with the readings. May still change.
+	Q_PROPERTY(bool canGlide READ canGlide NOTIFY viewChanged)
 	// The chosen span: 10, 60 or 600 seconds, 0 for All, -1 after a zoom.
 	Q_PROPERTY(int preset READ preset NOTIFY viewChanged)
 	// Held, how far the right edge is behind the newest reading.
@@ -239,6 +242,7 @@ public:
 	bool showAll() const { return showAll_; }
 	void setShowAll(bool all);
 	bool glide() const { return glide_; }
+	bool canGlide() const { return layered(); }
 	void setGlide(bool glide);
 	int preset() const;
 	qreal behindSeconds() const { return behindSeconds_; }
@@ -368,6 +372,11 @@ public:
 	// pinned, readings}.
 	// Also {failed, keptFromUtcMs}: the failed reads in it, and when a pinned
 	// range starts before the oldest reading kept, the time of that reading.
+	// Of a long recorded range not every reading is here (WatchTraces::Thinned):
+	// then {held, heldNumbers, recorded} are what there is in words, "the lowest
+	// and highest of 604,800 readings", the same of its numbers alone, and how
+	// many readings there were, "604,800" or "about 120,000". Every one is here
+	// where they are missing. These three may still change.
 	Q_INVOKABLE QVariantMap measureRange() const;
 	// The words of a gap band too narrow to carry its caption, at x (the
 	// view's own pixels); empty elsewhere.
@@ -377,7 +386,9 @@ public:
 	// A plotted value over that range, from its readings as read (never
 	// k x value + b). A number: {count, failed, min, max, minUtcMs, maxUtcMs,
 	// mean, peakToPeak, deviation}; a state: {count, failed, changes,
-	// shares: [{name, share}]}, the shares by time.
+	// shares: [{name, share}]}, the shares by time. A number of which not every
+	// reading is here has {thinned: true} too: its mean and deviation are those
+	// of the lowest and highest of each piece of time. May still change.
 	Q_INVOKABLE QVariantMap statistics(const QString& path) const;
 	// Puts the cursor at utcMs, bringing it into view (Go to minimum).
 	Q_INVOKABLE void putCursorAt(qreal utcMs);
@@ -397,7 +408,10 @@ public:
 	// run has no cap per path, and every row is a few hundred characters (a
 	// row of 16 values is about 0.7 MB per thousand as text), so this keeps the
 	// text, the rows it is built from and the clipboard's copy within tens of
-	// MB. The file's text (csv true) is whole.
+	// MB. The file's text (csv true) is whole, and a table alone: where not every
+	// reading is here (measureRange) the last line of the clipboard's says it, and
+	// of the file whoever saves it does, for a line of words in it would break the
+	// programs that read it.
 	Q_INVOKABLE QString valuesText(bool csv) const;
 	static constexpr int copyRowLimit = 50000;
 	Q_PROPERTY(int copyRowLimit READ copyRowLimitValue CONSTANT)
@@ -468,6 +482,17 @@ private:
 	// invalid one when that is too narrow or too wide to draw.
 	static Range zoomed(const Range& range, qreal factor, qreal at);
 	qint64 rightNs() const;
+	// What there is of the plotted values between two times, where not every
+	// reading of each is here.
+	struct Held {
+		qint64 readings = 0; // that there were of those values
+		bool about = false;
+		int numbers = 0, states = 0, whole = 0; // values
+		bool any() const { return numbers + states > 0; }
+		QString count() const; // "604,800", "about 120,000"
+		QString words() const; // "the lowest and highest of 604,800 readings"
+	};
+	Held heldBetween(qint64 from, qint64 to, bool numbersOnly = false) const;
 	// Whether the right edge glides between readings now: glide(), while
 	// following a span, where the GPU strokes the curves. All only grows, and
 	// the software scene graph would draw every one of those frames on the

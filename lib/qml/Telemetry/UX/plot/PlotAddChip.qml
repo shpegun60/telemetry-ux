@@ -6,8 +6,9 @@
 // where the Watchlist does not read it (RD-1a), as a drop is. The line under
 // it shows the colour the next curve takes, the Plot's next free palette
 // place; past 8 curves it warns, and where the host has several Plots a new
-// one is offered for them (Ctrl+Enter). Full, the chip says "16 of 16" and
-// opens to why. With no device it is off and says so. MIT.
+// one is offered for them (Ctrl+Enter), as for what this one has no room for.
+// Full, the chip says "16 of 16" and opens to why. With no device it is off and
+// says so. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -158,7 +159,9 @@ FocusScope {
             accessibleName: qsTr("Plot a value")
             accessibleDescription: qsTr("Type a path. Tab completes a segment; Enter plots it, or every value of a group.")
             heldBelow: newPlotLink.visible ? newPlotLink.height : 0
-            idleWords: chip.full ? qsTr("This Plot is full: take a curve off with ×.") : ""
+            idleWords: !chip.full ? ""
+                     : chip.newPlotAvailable ? qsTr("This Plot is full: take a curve off with ×, or type a value for a new Plot.")
+                                             : qsTr("This Plot is full: take a curve off with ×.")
             onLeaveUp: chip.tracePlot.forceActiveFocus()
             adapter: QtObject {
                 function add(lines) {
@@ -173,14 +176,14 @@ FocusScope {
                 }
                 // Ctrl+Enter: in a new Plot, where the host has several.
                 function ctrlEnter(check) {
-                    if (check.status !== "adds" || !chip.newPlotAvailable)
+                    if (!chip.newPlotAvailable || (check.status !== "adds" && check.newPlot !== true))
                         return false
                     chip.inNewPlot()
                     return true
                 }
             }
         }
-        // Past 8 curves: a new Plot for them.
+        // Past 8 curves, or with no room for them here: a new Plot for them.
         LinkButton {
             id: newPlotLink
             objectName: "plotAddNewPlot"

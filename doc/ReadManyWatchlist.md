@@ -46,6 +46,11 @@ Number. Unknown enum values retain their signed numeric code; NaN and negative
 zero display their wire bits. Failed items replace their previous displayed
 value with an explicit status.
 
+A read waits for a gap in the session's work, so that it does not stand before what
+a person does. A program that asks again from every answer leaves no gap: half an
+interval after the read was due, and half a second at most, it takes its place behind
+what is on its way. Of all the lists that read one session, one at a time does so.
+
 Stop prevents subsequent reads and lets an already accepted read drain. A
 superseded completion is ignored. Editing the list or changing its mode waits
 for the entire logical cycle, including an Individual cycle paused behind a

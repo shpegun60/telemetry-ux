@@ -249,7 +249,7 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		// Each copy is compared against the device's bytes it was read from.
 		transfers_->setKeepDeviceBytes(true);
 		transfers_->setAllowChanges(session_.allowChanges());
-		transfers_->setReplaceGuard([this](const QString& id, const QString& file) { return mayReplace(id, file); });
+		transfers_->setBeforeReplace([this](const QString& id, const QString& file) { return keepEarlier(id, file); });
 		connect(transfers_.get(), &DeviceFileTransfers::finished, this, &TelemetryFiles::ended);
 		connect(transfers_.get(), &DeviceFileTransfers::allowChangesChanged, this, &TelemetryFiles::offerAll);
 		connect(transfers_.get(), &DeviceFileTransfers::dataChanged, this, &TelemetryFiles::offerAll);
@@ -431,12 +431,12 @@ void TelemetryFiles::decide(Wanted wanted)
 	if (file.isEmpty())
 		return giveUp(wanted, tr("no folder for its copy can be made in %1").arg(nativeOf(root)));
 	if (wanted.how == How::Beside)
-		return read(wanted, folder, latestFile(folder, path), {});
+		return read(wanted, folder, latestFile(folder, path), true);
 	const auto stand = standOf(file, path);
 	if (!stand.asks() || wanted.answered == stand)
-		return read(wanted, folder, file, stand);
+		return read(wanted, folder, file, false);
 	if (wanted.how == How::Open && !askFirst_)
-		return read(wanted, folder, latestFile(folder, path), {});
+		return read(wanted, folder, latestFile(folder, path), true);
 	if (!asksHere())
 		return giveUp(wanted, tr("its copy on this computer was changed, and nothing in this program asks what becomes of it"));
 	auto facts = stand.state;
@@ -559,7 +559,7 @@ bool TelemetryFiles::answer(int number, Answer how)
 	return true;
 }
 
-void TelemetryFiles::read(const Wanted& wanted, const QString& folder, const QString& file, const std::optional<Stand>& over)
+void TelemetryFiles::read(const Wanted& wanted, const QString& folder, const QString& file, bool beside)
 {
 	const QPointer<TelemetryFiles> alive(this);
 	const auto path = wanted.path();
@@ -569,7 +569,7 @@ void TelemetryFiles::read(const Wanted& wanted, const QString& folder, const QSt
 		content->discard();
 	if (!alive)
 		return;
-	const int begun = file.isEmpty() ? -1 : transfers()->openIn(opened(), path, at.index, at.size, file, over ? folder : QString{});
+	const int begun = file.isEmpty() ? -1 : transfers()->openIn(opened(), path, at.index, at.size, file, beside ? QString{} : folder);
 	if (!alive)
 		return;
 	if (begun < 0)
@@ -577,10 +577,10 @@ void TelemetryFiles::read(const Wanted& wanted, const QString& folder, const QSt
 	// The last row of this file is the one: whoever heard of it may have cleared others.
 	for (int row = transfers_->rowCount() - 1; row >= 0; --row)
 		if (transfers_->localFileAt(row) == file) {
-			reading_.insert(transfers_->idAt(row), Reading{over, path, folder, {}});
+			reading_.insert(transfers_->idAt(row), Reading{beside, path, folder, {}});
 			break;
 		}
-	Q_EMIT opening(path, file, wanted.view, !over);
+	Q_EMIT opening(path, file, wanted.view, beside);
 }
 
 void TelemetryFiles::save(const Wanted& wanted)
@@ -633,20 +633,14 @@ QString TelemetryFiles::versionFile(const QString& folder, const QString& path, 
 	}
 }
 
-QString TelemetryFiles::mayReplace(const QString& id, const QString& file)
+// A copy is what it was when it was agreed to go, or the transfers keep it. Of the device's own file beside one the earlier
+// version is wanted.
+QString TelemetryFiles::keepEarlier(const QString& id, const QString& file)
 {
 	const auto at = reading_.find(id);
-	if (at == reading_.end())
+	if (at == reading_.end() || !at->beside)
 		return {};
-	if (at->over) {
-		const auto now = diskStand(file, at->path);
-		const bool agreed = now.state == at->over->state && now.size == at->over->size;
-		return agreed || !now.asks() ? QString{} : tr("its copy on this computer was changed while it was read, and stays");
-	}
-	const QFileInfo before(file);
-	if (!before.exists())
-		return {};
-	const auto older = versionFile(at->folder, at->path, before.lastModified());
+	const auto older = versionFile(at->folder, at->path, QFileInfo(file).lastModified());
 	if (!QDir().mkpath(QFileInfo(older).absolutePath()) || !QFile::rename(file, older))
 		return tr("the version that was read before could not be kept as %1").arg(nativeOf(older));
 	at->older = older;
@@ -939,6 +933,17 @@ void TelemetryFiles::tryAgain(const QString& key)
 		return;
 	const auto name = nameOf(transfers_->localFileAt(row));
 	const QPointer<TelemetryFiles> alive(this);
+	// Read to be opened, and its copy is a changed one by now: that needs more than another try.
+	if (const auto reading = reading_.constFind(idOf(key)); reading != reading_.cend() && !reading->beside) {
+		const auto path = reading->path;
+		if (there() && diskStand(transfers_->localFileAt(row), path).asks()) {
+			if (open(path) && alive) {
+				raised_.remove(key);
+				log_.problems()->resolve(key);
+			}
+			return;
+		}
+	}
 	if (transfers_->retry(row) || !alive)
 		return;
 	// It began on a connection that has ended, and only its row would say so.

@@ -177,7 +177,7 @@ struct Bench {
 	void settle()
 	{
 		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
-		QTest::qWait(60);
+		calm(window); // what the panels make of it, in frames and not in milliseconds
 		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
 	}
 	// The link goes from under the program, as a cable does.
@@ -189,7 +189,7 @@ struct Bench {
 	void gone()
 	{
 		CHECK(await([&] { return !session->connected() && !provider->connected() && !provider->busy(); }));
-		QTest::qWait(60);
+		calm(window);
 	}
 	std::function<void()> cutter()
 	{
@@ -266,8 +266,8 @@ struct Bench {
 			for (auto* child : item->childItems())
 				look(child);
 		};
-		look(details);
-		CHECK(cell);
+		// Its row is in the table once the value is read; the cell is made with the frame after that.
+		CHECK(await([&] { look(details); return cell != nullptr; }));
 		const auto where = cell->mapToScene(QPointF(cell->width() / 2, 8)).toPoint();
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, where);
 		CHECK(await([&] { return cell->property("open").toBool(); }, 1000));

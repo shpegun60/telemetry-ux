@@ -23,6 +23,10 @@ do not infer a handoff from elapsed wall-clock time. They check:
 - Smaller advertised request/reply limits and a next item that cannot fit.
 - One accepted request, no Qt model notifications from its native callback,
   and no accumulation during busy ticks.
+- A turn beside others who never pause (FQ-1): half an interval after a read was
+  due it takes its place behind theirs, no more often than the interval, and not
+  while reads are held. Turned away for want of a place or of room it asks again,
+  and a refusal that no time mends stops it.
 - Explicit Individual FieldRead and absence of automatic fallback.
 - Stop/drain, locked membership/mode/interval and retained callback backing.
 - Immediate stale-value guards, old-result rejection and new admission.

@@ -69,6 +69,21 @@ struct DeviceFileTransfers::Job {
 	// so the row leaves once it has ended.
 	bool leaves = false;
 	QSaveFile file;
+	// What stood at localFile when the download was asked for: that is what may be replaced.
+	struct Place {
+		bool there = false;
+		qint64 size = 0;
+		QDateTime changed;
+		static Place of(const QString& path)
+		{
+			const QFileInfo info(path);
+			return info.exists() ? Place{true, info.size(), info.lastModified()} : Place{};
+		}
+		friend bool operator==(const Place&, const Place&) = default;
+	};
+	Place place;
+	// It ended because something else stood there: Retry says that it replaces that.
+	bool foundOther = false;
 	std::unique_ptr<Reader> reader;
 	// An upload: the copy's bytes, the device's as read, the writer. A
 	// cancel is kept until the step that is running ends, so the next one
@@ -768,6 +783,7 @@ int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong si
 	job->fileIndex = fileIndex;
 	job->size = size;
 	job->localFile = localFile;
+	job->place = Job::Place::of(localFile);
 	job->deviceFolder = deviceFolder;
 	if (viewer) {
 		// The tab is there before the first byte, reading.
@@ -1258,16 +1274,35 @@ void DeviceFileTransfers::poll()
 		}
 		if (job.reader->finished()) {
 			const auto state = job.reader->state();
-			// What is there may be another copy by now than the one that was agreed to go.
-			const auto kept = state == files::ReadState::Complete && job.opening && replaceGuard_
-			                      ? replaceGuard_(QString::number(job.id), job.localFile)
-			                      : QString{};
-			if (!kept.isEmpty()) {
+			const bool whole = state == files::ReadState::Complete;
+			const auto present = Job::Place::of(job.localFile);
+			QString kept;
+			if (whole && present.there && present != job.place) {
+				// Somebody wrote there while it waited or was read.
+				discard(job.file);
+				job.foundOther = true;
+				// A tab has no Retry: its button is Read again, and what that does with a copy that was
+				// changed is the host's where it keeps what is replaced.
+				end(job, State::Failed,
+				    job.opening && beforeReplace_
+				                      ? job.place.there ? tr("The copy here was changed meanwhile and was kept.")
+				                                        : tr("A file came to its place meanwhile and was kept.")
+				    : job.opening     ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Read again replaces it.")
+				                                        : tr("A file came to its place meanwhile and was kept. Read again replaces it.")
+				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Retry replaces it.")
+				                      : tr("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
+			} else if (whole && present.there && job.opening && beforeReplace_ &&
+			           !(kept = beforeReplace_(QString::number(job.id), job.localFile)).isEmpty()) {
 				discard(job.file);
 				end(job, State::Failed, kept);
 			} else if (state == files::ReadState::Complete) {
 				const bool written = job.file.commit();
 				DeviceBytes::changed();
+				// Another download to the same place was asked for with this one.
+				if (written)
+					for (const auto& other : jobs_)
+						if (!other->upload && other->active() && QFileInfo(other->localFile) == QFileInfo(job.localFile))
+							other->place = Job::Place::of(job.localFile);
 				// A file read for the viewer: the device's bytes as read, kept in
 				// the device's folder the host named. Any other write of a copy
 				// with a record removes it, since it would no longer be true.
@@ -1505,6 +1540,8 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 	// The same row starts again from the first byte, under the same name.
 	job.state = State::Waiting;
 	++job.tries;
+	if (std::exchange(job.foundOther, false))
+		job.place = Job::Place::of(job.localFile);
 	job.result.clear();
 	job.lastReceived = 0;
 	job.pieces = 0;

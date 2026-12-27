@@ -252,7 +252,24 @@ public:
 	// path counts as watched, so its chip never says "not read since". A
 	// state value (a bool or an enum) is drawn in a lane, its names from
 	// setStates.
-	void setRecorded(const QString& path, std::vector<TraceReading> readings, bool states);
+	// A long run is not given whole: over a Thinned time a number has the
+	// first, the lowest, the highest and the last reading of each piece of it,
+	// a state those that differ from the one before, in place of `readings` of
+	// them - about so many where that is an estimate. Its times are as those of
+	// the readings given. What is saved, copied and measured says so. May still
+	// change.
+	struct Thinned {
+		qint64 fromNs = 0, throughNs = 0, readings = 0;
+		bool about = false;
+	};
+	void setRecorded(const QString& path, std::vector<TraceReading> readings, bool states, std::vector<Thinned> thinned = {});
+	// How many readings of path there were between two times where not every
+	// one of them is here; nothing where every one is.
+	struct Recorded {
+		qint64 readings = 0;
+		bool about = false;
+	};
+	[[nodiscard]] std::optional<Recorded> recordedBetween(const QString& path, qint64 fromNs, qint64 throughNs) const;
 	// More readings of a path setRecorded gave, as a run still being written
 	// brings them: in time order, after the path's own as a rule; one before
 	// the newest joins at its place. Nothing for a path it never gave.
@@ -357,6 +374,7 @@ private:
 		WatchValueType type;
 		bool categorical = false;
 		qint64 shift = 0; // already added to every reading's ns (setRecordedAnchor)
+		std::vector<Thinned> thinned; // in time order, shifted as the readings are
 	};
 	// Moves the readings of every path with an anchor of its own to where
 	// shiftNs() puts them now.

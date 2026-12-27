@@ -222,7 +222,7 @@ WatchLeaves::Range WatchLeaves::range(TypeId root, QStringView member, const QSt
 	Range out;
 	const auto syntax = [&] {
 		out = {};
-		out.error = tr("Write a path such as device.Config.Gain or data.Samples[3].");
+		out.error = tr("Write a path such as device/Config.Gain or data/Samples[3].");
 		return out;
 	};
 	if (!schema_.valid() || !schema_.type(root)) {

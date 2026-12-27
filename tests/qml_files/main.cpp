@@ -257,7 +257,7 @@ void versions()
 	// A copy that was changed while the device's file was on its way stays.
 	CHECK(files.open(files::events) && files::write(program.copyOf(files::events), "mine\n") && program.idle());
 	CHECK(files::read(program.copyOf(files::events)) == "mine\n");
-	CHECK(program.ended.last().contains(QStringLiteral("its copy on this computer was changed while it was read, and stays")));
+	CHECK(program.ended.last() == files::events + QStringLiteral(": The copy here was changed meanwhile and was kept."));
 }
 
 // What would be lost is asked about, one after the other, and an answer holds for what it was asked about.
@@ -472,11 +472,12 @@ void failures()
 	CHECK(files::write(inTheWay, "in the way") && files.open(files::capture) && program.idle() && problems->count() == 1 && QFile::remove(inTheWay));
 	problems->fix(first("key"));
 	CHECK(program.idle() && problems->count() == 0 && files.opened()->contentFor(program.copyOf(files::capture))->loaded());
-	// Changed since: trying again replaces nothing.
+	// Changed since: trying again replaces nothing, the device's file opens beside it.
 	CHECK(QDir(inTheWay).removeRecursively() && files::write(inTheWay, "in the way") && files.open(files::capture) && program.idle() && problems->count() == 1);
 	CHECK(QFile::remove(inTheWay) && files::write(program.copyOf(files::capture), "mine"));
 	problems->fix(first("key"));
-	CHECK(program.idle() && problems->count() == 1 && files::read(program.copyOf(files::capture)) == "mine");
+	CHECK(program.idle() && problems->count() == 0 && files::read(program.copyOf(files::capture)) == "mine");
+	CHECK(files::read(program.copyOf(QStringLiteral("/device versions/latest")) + files::capture) == files::bytesOf(Who::Pump, files::capture));
 }
 
 // The session's word reaches the writes in Transfers.

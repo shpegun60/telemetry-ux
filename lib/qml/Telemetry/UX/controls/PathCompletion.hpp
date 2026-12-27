@@ -75,7 +75,9 @@ public:
 	// What Enter would do with text for a target: {status ("adds",
 	// "watched", "missing", "refused", "busy" or "empty"), words, adds
 	// {reads, writes, commands, services, values}, allow (changes are off
-	// and "Allow changes" would lift it), colorIndex (the Plot's next curve)}.
+	// and "Allow changes" would lift it), colorIndex (the Plot's next curve),
+	// newPlot (another Plot is the place for them), known (text names values of
+	// this device, also where they are refused)}.
 	[[nodiscard]] virtual QVariantMap completionCheck(int target, const QString& text) const = 0;
 };
 

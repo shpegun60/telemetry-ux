@@ -1113,6 +1113,7 @@ member Telemetry.UX Telemetry.UX/TraceView 1.0 property bottomInset: double
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property boxCaption: QString readonly
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property boxCaptionRect: QRectF readonly
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property boxShown: bool readonly
+member Telemetry.UX Telemetry.UX/TraceView 1.0 property canGlide: bool readonly
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property canGoBack: bool readonly
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property chipColor: QColor
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property chipHeight: double

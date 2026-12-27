@@ -12,7 +12,7 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 
 ### The archive
 
-1. Take `telemetry-ux-1.8.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+1. Take `telemetry-ux-1.9.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
 2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
@@ -651,7 +651,7 @@ and the SDK are under the MIT licence, and the other parts of Qt also under the 
 ([Qt Licensing](https://doc.qt.io/qt-6/licensing.html)); this page is no legal advice.
 
 Without it the processor draws the curves. They look the same, but the plot moves on in steps, twenty a second at most,
-where it otherwise glides (*Move smoothly* in its menu does nothing then), and the program stands still while they are
+where it otherwise glides (its menu has no *Move smoothly* then), and the program stands still while they are
 drawn. On a laptop, with a minute in view and a plot of 1200 x 600, that is 2 to 6 ms a frame for one to sixteen curves with
 a reading every 10 ms. With a reading every 100 ms each curve is a real line, and it takes longer: 5 ms for two curves,
 10 for four, 24 for eight, 80 for sixteen, and about twice as much in a plot twice as wide and as high. Up to four

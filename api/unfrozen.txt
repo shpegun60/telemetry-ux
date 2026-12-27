@@ -16,6 +16,8 @@ member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::
 member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::TreeDrops
 qml Telemetry.UX TracePlot.qml property bool newPlotAvailable
 qml Telemetry.UX TracePlot.qml signal newPlot*
+# Whether the Plot can move smoothly here (1.9.0): only the Plot's own menu asks it yet.
+member Telemetry.UX Telemetry.UX/TraceView 1.0 property canGlide: bool readonly
 # Why a parameter set's values cannot go to the Batch (1.4.0), as the defaults' above.
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method savedRefusal(rows: QVariantList) -> QString
 

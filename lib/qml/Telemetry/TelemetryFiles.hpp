@@ -178,8 +178,8 @@ private:
 	};
 	// One that is being read to be shown, by its row in Transfers.
 	struct Reading {
-		// How the copy stood that it may replace; of one that is read beside it nothing.
-		std::optional<Stand> over;
+		// It is the device's own, next to a copy that stays.
+		bool beside = false;
 		QString path, folder;
 		// Where the version went that had its place.
 		QString older;
@@ -201,8 +201,7 @@ private:
 	void next();
 	void decide(Wanted wanted);
 	void decideInto(Wanted wanted);
-	// Over the copy that stands so, or beside it.
-	void read(const Wanted& wanted, const QString& folder, const QString& file, const std::optional<Stand>& over);
+	void read(const Wanted& wanted, const QString& folder, const QString& file, bool beside);
 	void save(const Wanted& wanted);
 	void ask(Wanted wanted, const Stand& stand, QVariantMap facts);
 	// On the disk; and with the edits of its tab.
@@ -231,8 +230,8 @@ private:
 	// The device's file beside its copy: the latest, and an earlier one by the time it was read.
 	QString latestFile(const QString& folder, const QString& path);
 	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt);
-	// Asked as a file that was read takes its place: why it may not, or "" with what was there out of the way.
-	QString mayReplace(const QString& id, const QString& file);
+	// Before a file that was read takes its place: what was there out of the way, or why it cannot be.
+	QString keepEarlier(const QString& id, const QString& file);
 	// It has its place, or has it not: one version of the two is enough where they are the same.
 	void settle(const QString& id, const QString& file, bool saved);
 	bool asksHere() const;

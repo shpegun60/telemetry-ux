@@ -183,6 +183,15 @@ target_compile_definitions(telemetry_qml_path_completion PRIVATE QT_NO_KEYWORDS 
 target_include_directories(telemetry_qml_path_completion PRIVATE ../../examples/inspector ../../lib/dynamic_configurator)
 target_link_libraries(telemetry_qml_path_completion PRIVATE TelemetryUX::qt_connection Telemetry::tcp_server
     Telemetry::modbus_server Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+# Every menu that stands on a row, a chip or a line, its row taken away while it is open (SC-1), in the
+# style whose menus are windows of their own.
+qt_add_executable(telemetry_qml_row_menus RowMenus.cpp
+    ../../examples/inspector/DemoPeer.cpp ../../examples/inspector/TcpDemoServer.cpp)
+target_compile_features(telemetry_qml_row_menus PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_row_menus PRIVATE QT_NO_KEYWORDS QT_NO_FOREACH)
+target_include_directories(telemetry_qml_row_menus PRIVATE ../../examples/inspector)
+target_link_libraries(telemetry_qml_row_menus PRIVATE TelemetryUX::qt_connection TelemetryUX::style Telemetry::tcp_server
+    Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Test)
 # The Log's lines (LG-1): a Command, a refused write, a Service, a grouped
 # warning and its resolution, over a real LogModel and ProblemsModel.
 qt_add_executable(telemetry_qml_log_lines LogLines.cpp)
