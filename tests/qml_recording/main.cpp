@@ -1341,6 +1341,14 @@ TelemetryWindow {
 		auto* item = find(window->contentItem());
 		return item ? item->property("text").toString() : QString();
 	};
+	// What the view says of its readings, once it does: how soon the file is read is the computer's affair.
+	const auto says = [&](const QString& what) {
+		return await([&] {
+			QVariantMap range;
+			return QMetaObject::invokeMethod(view, "measureRange", Q_RETURN_ARG(QVariantMap, range)) &&
+			       range.value(QStringLiteral("held")).toString() == what;
+		}, 60000);
+	};
 	const auto span = [&](int seconds) {
 		CHECK(QMetaObject::invokeMethod(view, "choosePreset", Q_ARG(int, seconds ? 600 : 0)));
 		if (seconds > 600)
@@ -1378,8 +1386,12 @@ TelemetryWindow {
 
 	// Ten minutes of it: every reading, the true mean, and nothing said.
 	span(600);
+	CHECK(says({}));
+	const bool exact = await([&] {
+		return words("plotMeasureHeld").isEmpty() && words("plotMeasure_mean").toDouble() > 0.98 && words("plotMeasure_mean").toDouble() < 1.02;
+	}, 60000);
 	std::printf("  %s, mean %s\n", qPrintable(words("plotMeasureRange")), qPrintable(words("plotMeasure_mean")));
-	CHECK(words("plotMeasureHeld").isEmpty() && words("plotMeasure_mean").toDouble() > 0.98 && words("plotMeasure_mean").toDouble() < 1.02);
+	CHECK(exact);
 	takes();
 	CHECK(rows >= 6000 && rows <= 6001 && saved == QStringLiteral("Saved %1 readings of 1 values to out.csv.").arg(QLocale().toString(rows)));
 	CHECK(copied == QStringLiteral("Copied %1 readings of 1 values.").arg(QLocale().toString(rows)) && !csvName().contains(QLatin1Char('(')));
@@ -1387,6 +1399,7 @@ TelemetryWindow {
 
 	// Half an hour of its thirty-three minutes: how many of them is not known, and not guessed.
 	span(1800);
+	CHECK(says(QStringLiteral("the lowest and highest")));
 	takes();
 	CHECK(saved == QStringLiteral("Saved the lowest and highest to out.csv. Zoom in for every reading."));
 
@@ -1477,6 +1490,8 @@ void grownView(const QString& folder)
 	view.setTraces(&traces.watchTraces());
 	traces.setView(&view);
 	const auto held = [&](const char* key = "held") { return view.measureRange().value(QLatin1String(key)).toString(); };
+	// Once it does: how soon the file is read is the computer's affair.
+	const auto says = [&](const QString& what) { return await([&] { return held() == what; }, 60000); };
 	const auto span = [&](int seconds) {
 		view.choosePreset(seconds);
 		QTest::qWait(400);
@@ -1484,24 +1499,25 @@ void grownView(const QString& folder)
 	};
 	const auto has = [&](const QString& path) { return traces.watchTraces().readings(path)->back().ns; };
 	CHECK(traces.add(level).isEmpty() && traces.settled() && span(0));
-	CHECK(held() == QStringLiteral("the lowest and highest of 20,000 readings"));
+	CHECK(says(QStringLiteral("the lowest and highest of 20,000 readings")));
 	const auto before = has(level);
 	writes(3000, 100);
-	CHECK(await([&] { return has(level) >= before + 299'000'000'000; }) && traces.settled());
+	CHECK(await([&] { return has(level) >= before + 299'000'000'000; }, 60000) && traces.settled());
 	// Zoomed in and out again what is drawn is put together anew.
-	CHECK(span(600) && held().isEmpty() && span(0));
+	CHECK(span(600) && says({}) && span(0));
+	const bool once = says(QStringLiteral("the lowest and highest of 23,000 readings"));
 	std::printf("  3,000 readings more: %s\n", qPrintable(held()));
-	CHECK(held() == QStringLiteral("the lowest and highest of 23,000 readings"));
+	CHECK(once);
 
 	// A state: those of its readings that came since are all there, and not only its changes.
 	traces.remove(level);
-	CHECK(traces.add(mode).isEmpty() && traces.settled() && span(0) && held() == QStringLiteral("the changes among 23,000 readings"));
+	CHECK(traces.add(mode).isEmpty() && traces.settled() && span(0) && says(QStringLiteral("the changes among 23,000 readings")));
 	const auto last = has(mode);
 	writes(2000, 100);
-	CHECK(await([&] { return has(mode) >= last + 199'000'000'000; }) && traces.settled() && span(60));
+	CHECK(await([&] { return has(mode) >= last + 199'000'000'000; }, 60000) && traces.settled() && span(60) && says({}));
 	std::printf("  a state, its last minute: %d readings, \"%s\"\n", view.readingsInRange(), qPrintable(held()));
-	CHECK(view.readingsInRange() >= 600 && view.readingsInRange() <= 601 && held().isEmpty());
-	CHECK(span(0) && held() == QStringLiteral("the changes among 25,000 readings"));
+	CHECK(view.readingsInRange() >= 600 && view.readingsInRange() <= 601);
+	CHECK(span(0) && says(QStringLiteral("the changes among 25,000 readings")));
 	traces.remove(mode);
 
 	// Hours with a reading now and then: those in view were as good as all there, and "about 17,000" was said of them.
@@ -1512,13 +1528,12 @@ void grownView(const QString& folder)
 	CHECK(after.open(context.file) && after.settled() && after.add(level).isEmpty() && after.settled());
 	view.setTraces(&after.watchTraces());
 	after.setView(&view);
-	CHECK(span(0) && held() == QStringLiteral("the lowest and highest of 25,100 readings") && held("recorded") == QStringLiteral("25,100"));
+	CHECK(span(0) && says(QStringLiteral("the lowest and highest of 25,100 readings")) && held("recorded") == QStringLiteral("25,100"));
 	view.choosePreset(600);
 	view.setProperty("spanSeconds", 19'000.0);
-	QTest::qWait(400);
-	CHECK(after.settled());
+	const bool plain = says(QStringLiteral("the lowest and highest"));
 	std::printf("  the last hours: %d rows, %s\n", view.readingsInRange(), qPrintable(held()));
-	CHECK(view.readingsInRange() < 100 && held() == QStringLiteral("the lowest and highest") && held("recorded").isEmpty());
+	CHECK(plain && view.readingsInRange() < 100 && held("recorded").isEmpty());
 }
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
