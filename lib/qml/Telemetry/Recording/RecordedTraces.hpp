@@ -254,6 +254,7 @@ private:
         bool loaded = false, exact = false, capped = false;
         std::vector<TraceReading> overview;
         qint64 overviewThroughNs = 0;
+        qint64 pieceNs = 0; // the time of one bucket of the overview; 0 for a state's changes
         qint64 rows = 0;          // readings known of the value
         // Every reading since overviewThroughNs, as Follow adds them.
         std::vector<TraceReading> tail;

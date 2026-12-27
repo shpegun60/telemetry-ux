@@ -1851,6 +1851,7 @@ void RecordedTraces::readWhole(const QString& path)
         left.buckets = right.buckets = std::max(16, overviewBuckets / 2 / share);
         left.throughNs = middle;
         right.fromNs = std::min(last, middle + 1);
+        curve->pieceNs = (last - first) / 2 / left.buckets + 1;
         const int pages = 64;
         read(path, Overview, left, pages, [this, path, right, first, last, middle, share, readEvery](Curve* curve, Read& got) {
             if (!curve)
@@ -2025,7 +2026,7 @@ void RecordedTraces::publishJoined(const QString& path)
         for (auto& reading : rows)
             reading.ns += part->shift;
         for (const auto& time : thinnedOf(*part))
-            thinned.push_back({time.fromNs + part->shift, time.throughNs + part->shift, time.readings, time.about});
+            thinned.push_back({time.fromNs + part->shift, time.throughNs + part->shift, time.readings, time.about, time.pieceNs});
         ordered = ordered && (joined.empty() || rows.front().ns > joined.back().ns);
         joined.insert(joined.end(), rows.begin(), rows.end());
         // The line ends with its run, a whole run's with each session but its last; the one
@@ -2068,7 +2069,7 @@ std::vector<WatchTraces::Thinned> RecordedTraces::thinnedOf(const Curve& curve)
     if (!curve.loaded || curve.exact || last <= first || curve.rows <= qint64(curve.overview.size()))
         return {};
     if (!curve.detail)
-        return {{first, last, curve.rows, false}};
+        return {{first, last, curve.rows, false, curve.pieceNs}};
     // Before and after the part read whole the rest of them, by the time each has.
     const auto& detail = *curve.detail;
     const qint64 before = std::max<qint64>(0, detail.fromNs - first), after = std::max<qint64>(0, last - detail.throughNs);
@@ -2078,9 +2079,9 @@ std::vector<WatchTraces::Thinned> RecordedTraces::thinnedOf(const Curve& curve)
     const auto share = [&](qint64 time) { return qint64(double(rest) * double(time) / double(before + after)); };
     std::vector<WatchTraces::Thinned> out;
     if (before > 0)
-        out.push_back({first, detail.fromNs - 1, share(before), true});
+        out.push_back({first, detail.fromNs - 1, share(before), true, curve.pieceNs});
     if (after > 0)
-        out.push_back({detail.throughNs + 1, last, share(after), true});
+        out.push_back({detail.throughNs + 1, last, share(after), true, curve.pieceNs});
     return out;
 }
 

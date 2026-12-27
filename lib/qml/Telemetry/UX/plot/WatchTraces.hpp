@@ -256,11 +256,14 @@ public:
 	// first, the lowest, the highest and the last reading of each piece of it,
 	// a state those that differ from the one before, in place of `readings` of
 	// them - about so many where that is an estimate. Its times are as those of
-	// the readings given. What is saved, copied and measured says so. May still
-	// change.
+	// the readings given. What is saved, copied and measured says so. pieceNs is
+	// how long a piece is: two readings of a number that are no further apart are
+	// joined, for between them others were left out; 0, not said, and they are as
+	// two that followed each other. May still change.
 	struct Thinned {
 		qint64 fromNs = 0, throughNs = 0, readings = 0;
 		bool about = false;
+		qint64 pieceNs = 0;
 	};
 	void setRecorded(const QString& path, std::vector<TraceReading> readings, bool states, std::vector<Thinned> thinned = {});
 	// How many readings of path there were between two times where not every
@@ -269,6 +272,8 @@ public:
 		qint64 readings = 0;
 		bool about = false;
 	};
+	// The Thinned times of path, as its readings are. May still change.
+	[[nodiscard]] std::span<const Thinned> thinned(const QString& path) const;
 	[[nodiscard]] std::optional<Recorded> recordedBetween(const QString& path, qint64 fromNs, qint64 throughNs) const;
 	// More readings of a path setRecorded gave, as a run still being written
 	// brings them: in time order, after the path's own as a rule; one before

@@ -19,6 +19,9 @@ Compatible: an application changes nothing.
   reading to its newest, and each break is a pause. `runs` has one entry for a run, where each connection was an entry of its own, so `runIndex`
   and `selectRun()` count runs; `sessions` of an entry says how many connections there were. Another choice of `paths` in the recorder is
   the same run going on too. `TelemetryHistoryTraces` does the same; `RecordedTraces`, which the Telemetry Client draws with, is as it was.
+- **A day out of a week-long recording is a line, not a row of dots.** Past 16,384 readings in view the curve has a few of each piece of time, and
+  the Plot took the time between two of those for a pause. It now knows how long a piece is; where nothing was read for longer the line still
+  breaks. A program that gives its own long runs says it in `WatchTraces::Thinned::pieceNs`. *May still change.*
 
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 

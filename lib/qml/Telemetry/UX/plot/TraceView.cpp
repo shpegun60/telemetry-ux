@@ -2893,14 +2893,25 @@ void TraceView::compose()
 		if (!perPixel) {
 			++raw;
 			qint64 previous = 0, gapAt = 0;
+			// Of a long run not every reading is here: over such a time two that are a
+			// piece of it apart had others between them, and how often it was read is
+			// known from their number.
+			const auto thinned = traces_->thinned(path);
+			auto time = thinned.begin();
+			const WatchTraces::Thinned* before = nullptr;
 			for (auto it = from; it != to; ++it) {
 				if (std::isnan(it->value)) {
 					flush();
 					previous = 0;
 					continue;
 				}
-				if (previous && it->ns - previous > std::max(pauseNs, 10 * gapAt))
+				while (time != thinned.end() && time->throughNs < it->ns)
+					++time;
+				const auto* now = time != thinned.end() && time->fromNs <= it->ns && time->pieceNs > 0 ? &*time : nullptr;
+				const qint64 usual = before ? (before->throughNs - before->fromNs) / std::max<qint64>(1, before->readings) : gapAt;
+				if (previous && it->ns - previous > std::max({pauseNs, 10 * usual, before ? before->pieceNs : 0, now ? now->pieceNs : 0}))
 					flush();
+				before = now;
 				const QPointF at(xOf(it->ns), yOf(drawn(it->value)));
 				if (step && !line.isEmpty())
 					line.push_back(QPointF(at.x(), line.back().y()));

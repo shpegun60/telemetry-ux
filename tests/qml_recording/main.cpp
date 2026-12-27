@@ -2057,6 +2057,84 @@ void namesOfEvery(const QString& root)
 	called("the oldest run", QStringLiteral("Run"));
 	CHECK(good);
 }
+// Forty hours of a reading a second, and the last five of them in view: past what is read one by one, and
+// fewer points than pixels. It is a line from edge to edge and not a row of dots, but for the twenty
+// minutes nothing was read.
+void days(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("days.sqlite");
+	constexpr qint64 second = 1'000'000'000, readings = 144000, holeFrom = 134000, holeThrough = holeFrom + 1200;
+	Writer run(folder, file, 0, 1, QStringLiteral("Run"));
+	CHECK(run.starts());
+	bool queued = true;
+	for (qint64 at = 1; queued && at <= readings; ++at) {
+		if (at > holeFrom && at < holeThrough)
+			continue;
+		rec::RecordedFrame frame;
+		frame.sequence = ++run.sequence;
+		frame.session = 1;
+		frame.startedNs = frame.completedNs = 1000 + at * second;
+		frame.utcMs = run.context.startedUtcMs + at * 1000;
+		frame.count = 1;
+		const float value = 20.0F + 5.0F * std::sin(float(at) / 3000.0F);
+		frame.rows[0].field = quint64(run.session.fields.first().id);
+		frame.rows[0].width = 4;
+		std::memcpy(frame.rows[0].raw.data(), &value, 4);
+		// No more than the queue has room for: past it the recording would end.
+		queued = run.store.submit(frame) == rec::RecordingStore::Submission::Queued && (at % 8000 || written(run.store));
+	}
+	CHECK(queued && run.ends());
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("path"), QDir(folder).filePath(file)}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 1000; height: 480; visible: true
+    property string path
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.path }
+    TelemetryHistoryPlot { objectName: "history"; anchors.fill: parent; history: past; paths: ["load/V0000"] }
+}
+)", QUrl(QStringLiteral("qrc:/days.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	auto& look = *window->findChild<QObject*>(QStringLiteral("history"))->findChild<ux::TelemetryHistoryTraces*>();
+	auto* view = window->findChild<QObject*>(QStringLiteral("telemetryHistoryPlot"))->property("view").value<QQuickItem*>();
+	const auto path = QStringLiteral("load/V0000");
+	CHECK(view && QTest::qWaitForWindowExposed(window) && await([&] { return !look.busy() && !look.loading() && look.watchTraces().count(path) > 0; }));
+	CHECK(view->setProperty("showAll", false) && view->setProperty("spanSeconds", 5 * 3600.0));
+	QTest::qWait(500);
+	CHECK(await([&] { return !look.busy(); }));
+	QTest::qWait(300);
+	CHECK(look.watchTraces().recordedBetween(path, 1000 + (readings - 18000) * second, 1000 + readings * second).has_value());
+	const auto picture = window->grabWindow();
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		picture.save(shots + QStringLiteral("/qml-days.png"));
+	const auto area = view->mapRectToScene(view->property("plotArea").toRectF());
+	const auto color = view->property("colors").toList().value(look.watchTraces().colorIndex(path)).value<QColor>();
+	// The columns of the plot with the curve in them, those of the hole apart.
+	const double holeLeft = area.right() - double(readings - holeFrom) / 18000 * area.width(),
+	             holeRight = area.right() - double(readings - holeThrough) / 18000 * area.width();
+	int columns = 0, drawn = 0, inHole = 0;
+	for (int x = int(area.left()) + 2; x < int(area.right()) - 2; ++x) {
+		bool here = false;
+		for (int y = int(area.top()); y < int(area.bottom()) && !here; ++y) {
+			const QColor at = picture.pixelColor(x, y);
+			here = std::abs(at.red() - color.red()) + std::abs(at.green() - color.green()) + std::abs(at.blue() - color.blue()) < 240;
+		}
+		if (x > holeLeft - 6 && x < holeRight + 6) {
+			inHole += here && x > holeLeft + 6 && x < holeRight - 6;
+			continue;
+		}
+		++columns;
+		drawn += here;
+	}
+	std::printf("five hours of forty, a reading a second: the line is in %d of %d columns, %d in the time nothing was read, %d points\n", drawn, columns,
+	            inHole, view->property("drawnPoints").toInt());
+	CHECK(view->property("rawCurves").toInt() == 1 && drawn >= columns - 2 && inHole == 0);
+}
 // A long run with a loose cable at its end: one session of 40,000 readings and sixty of ten. The long
 // one is drawn as finely as it would be alone, and of the short ones nothing is missing.
 void uneven(const QString& root)
@@ -2688,6 +2766,7 @@ int main(int argc, char** argv)
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},
 	    {"long", inFolder(longView)},
 	    {"slowfile", inFolder(slowFile)},
+	    {"days", inFolder(days)},
 	    {"uneven", wholly(inFolder(uneven))},
 	    {"back-whole", wholly(ofMany(backAndForth))},
 	    {"replaced-whole", wholly(ofMany(replacedBetween))},
