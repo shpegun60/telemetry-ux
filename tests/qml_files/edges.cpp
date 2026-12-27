@@ -483,6 +483,39 @@ void deviceForgets()
 	CHECK(p.files.open(settings) && p.idle() && versions().size() == 1);
 }
 
+// What a colleague has written to the device since the copy was read is there still after a write that was not told to go over it,
+// though his file was opened beside the copy in between; and a copy of one device is written to no other one.
+void notWritten()
+{
+	Program p(Who::Pump, true);
+	p.session.setAllowChanges(true);
+	const auto listed = [&] { return await([&] { return p.files.list()->fileCount() > 0 && !p.files.list()->loading(); }); };
+	const auto writes = [&](bool overwrite) {
+		const auto file = p.files.list()->fileAt(p.files.list()->indexOfPath(settings));
+		return p.files.transfers()->upload(settings, file.value(QStringLiteral("fileIndex")).toInt(), p.copyOf(settings), p.files.deviceFolder(), overwrite, p.files.opened());
+	};
+	const auto onDevice = [&] { return p.files.open(settings) && p.idle() ? files::read(p.latestOf(settings)) : QByteArray(); };
+	CHECK(p.connects() && listed());
+	const auto mine = p.change(settings);
+	p.address.change(Who::Pump, settings, '!');
+	const auto theirs = onDevice();
+	CHECK(theirs.startsWith('!') && theirs != mine && files::read(p.copyOf(settings)) == mine);
+	const int refused = writes(false);
+	CHECK(refused >= 0 && p.idle());
+	const auto why = p.files.transfers()->data(p.files.transfers()->index(refused), Transfers::ResultRole).toString();
+	std::printf("  %s\n", qPrintable(why));
+	CHECK(why.startsWith(QStringLiteral("Not written: the device's file changed after it was read at ")));
+	CHECK(onDevice() == theirs && files::read(p.copyOf(settings)) == mine);
+	// Another pump, with the same files: neither as it is nor told to go over what is there.
+	p.address.turn(Who::Other);
+	CHECK(p.closes() && p.connects() && listed() && p.files.deviceFolder().endsWith(files::folderOf(Who::Other)));
+	CHECK(writes(false) == -1 && writes(true) == -1 && p.idle());
+	CHECK(p.files.open(settings) && p.idle() && files::read(p.dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Other) + settings)) == bytesOf(Who::Other, settings));
+	// The first one again, and told to: then it is written.
+	p.address.turn(Who::Pump);
+	CHECK(p.closes() && p.connects() && listed() && writes(true) >= 0 && p.idle() && Transfers::copyState(p.copyOf(settings), settings).value(QStringLiteral("written")).toBool());
+}
+
 // Where nobody can keep what the device had, a file opened twice is no failure either; what a person writes in between is his.
 void nothingRecorded()
 {
@@ -564,7 +597,7 @@ const std::vector<std::pair<const char*, void (*)()>>& files::edgeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"answer-holds", answerHolds}, {"next-question", nextQuestion}, {"folder-moves", folderMoves}, {"same-time", sameTime}, {"edits-stay", editsStay},
-	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"device-forgets", deviceForgets}, {"nothing-recorded", nothingRecorded},
+	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"device-forgets", deviceForgets}, {"not-written", notWritten}, {"nothing-recorded", nothingRecorded},
 #ifdef Q_OS_WIN
 	    {"shortcut", shortcut},
 #endif

@@ -239,7 +239,7 @@ void questions()
 	CHECK(files.replaceCopy(files::settings) && files.question().isEmpty() && program.idle() && program.asked.size() == before);
 }
 
-// A program that wants to be asked before the device's file opens: several at once, in their order; and the connection goes.
+// Several asked for at once: a question waits behind a question, and what needs no answer goes past both; and the connection goes.
 void behind()
 {
 	Program program(Who::Pump, true);

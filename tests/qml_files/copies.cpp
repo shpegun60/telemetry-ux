@@ -2,8 +2,7 @@
 // two folders, and the device's version beside each - and every pair of events is tried in both orders: one after the other
 // had come to rest, both in one turn, and one in the middle of the other. After each the bytes on the disk are the changed
 // ones, or a question about those very bytes was answered with Replace; no device's bytes lie in another's folder, and
-// there is none that is named by an address. In a program, where the device's file opens beside a changed copy, and in one that
-// asks first. MIT.
+// there is none that is named by an address. MIT.
 #include "Checks.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <QtCore/QDateTime>

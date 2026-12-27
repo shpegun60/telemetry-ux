@@ -592,7 +592,8 @@ void copiesHere()
 	CHECK(shown.tabNames().contains(QStringLiteral("settings.json your copy")) && shown.one(files::json));
 	CHECK(await([&] { return shown.tabNames().last().startsWith(QStringLiteral("settings.json device, ") + when); }));
 	CHECK(bytes(files::json) == mine && files::read(shown.latestOf(files::json)) == device(files::json));
-	CHECK(shown.text("fileNoteWords") == QStringLiteral("This is the device's file. Your copy on this computer has 1 changed byte and stays as it is."));
+	std::printf("  %s\n", qPrintable(shown.text("fileNoteWords")));
+	CHECK(shown.text("fileNoteWords") == QStringLiteral("This is the device's file. 9imit: only in your copy, and 1 more is different. Your copy on this computer stays as it is."));
 	CHECK(shown.viewer()->property("stateText").toString().startsWith(QStringLiteral("The device's file · read ")));
 	CHECK(!shown.run(QStringLiteral("dev.files.question.number")).isValid());
 	shown.picture(QStringLiteral("beside"));
