@@ -375,8 +375,9 @@ public:
 	// Of a long recorded range not every reading is here (WatchTraces::Thinned):
 	// then {held, heldNumbers, recorded} are what there is in words, "the lowest
 	// and highest of 604,800 readings", the same of its numbers alone, and how
-	// many readings there were, "604,800" or "about 120,000". Every one is here
-	// where they are missing. These three may still change.
+	// many readings there were, "604,800", or "" where that is not known: a part
+	// of such a time, "the lowest and highest". Every one is here where held is
+	// missing. These three may still change.
 	Q_INVOKABLE QVariantMap measureRange() const;
 	// The words of a gap band too narrow to carry its caption, at x (the
 	// view's own pixels); empty elsewhere.

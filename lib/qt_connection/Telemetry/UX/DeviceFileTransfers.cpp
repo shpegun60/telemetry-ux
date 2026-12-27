@@ -1281,14 +1281,14 @@ void DeviceFileTransfers::poll()
 				// Somebody wrote there while it waited or was read.
 				discard(job.file);
 				job.foundOther = true;
-				// A tab has no Retry: its button is Read again, and what that does with a copy that was
-				// changed is the host's where it keeps what is replaced.
+				// Its tab has Read again and its row Try again: the words fit both. What reading it again does
+				// with a copy that was changed is the host's, where it keeps what is replaced.
 				end(job, State::Failed,
 				    job.opening && beforeReplace_
 				                      ? job.place.there ? tr("The copy here was changed meanwhile and was kept.")
 				                                        : tr("A file came to its place meanwhile and was kept.")
-				    : job.opening     ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Read again replaces it.")
-				                                        : tr("A file came to its place meanwhile and was kept. Read again replaces it.")
+				    : job.opening     ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Reading it again replaces it.")
+				                                        : tr("A file came to its place meanwhile and was kept. Reading it again replaces it.")
 				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Try again replaces it.")
 				                      : tr("Not saved: a file came there meanwhile and was kept. Try again replaces it."));
 			} else if (whole && present.there && job.opening && beforeReplace_ &&
@@ -1299,10 +1299,16 @@ void DeviceFileTransfers::poll()
 				const bool written = job.file.commit();
 				DeviceBytes::changed();
 				// Another download to the same place was asked for with this one.
-				if (written)
+				if (written) {
+					// By the names first: for two paths Qt asks the disk or the network, and hundreds may wait.
+					const QFileInfo placed(job.localFile);
 					for (const auto& other : jobs_)
-						if (!other->upload && other->active() && QFileInfo(other->localFile) == QFileInfo(job.localFile))
-							other->place = Job::Place::of(job.localFile);
+						if (!other->upload && other->active()) {
+							const QFileInfo place(other->localFile);
+							if (place.fileName().compare(placed.fileName(), Qt::CaseInsensitive) == 0 && place == placed)
+								other->place = Job::Place::of(job.localFile);
+						}
+				}
 				// A file read for the viewer: the device's bytes as read, kept in
 				// the device's folder the host named. Any other write of a copy
 				// with a record removes it, since it would no longer be true.

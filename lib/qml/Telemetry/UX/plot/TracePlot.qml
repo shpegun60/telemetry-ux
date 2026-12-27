@@ -292,7 +292,7 @@ FocusScope {
         Clipboard.setText(view.valuesText(false))
         if (held.length > 0)
             tell((readings > view.copyRowLimit ? qsTr("Copied the first %L1 of %L2 rows: %3.").arg(view.copyRowLimit).arg(readings).arg(held)
-                                               : qsTr("Copied %1.").arg(held)) + " " + qsTr("Zoom in for every one."), "done")
+                                               : qsTr("Copied %1.").arg(held)) + " " + qsTr("Zoom in for every reading."), "done")
         else if (readings > view.copyRowLimit)
             tell(qsTr("Copied only the first %L1 of %L2 readings of %L3 values; Save values writes them all.")
                      .arg(view.copyRowLimit).arg(readings).arg(plotted.length), "done")
@@ -312,7 +312,7 @@ FocusScope {
         if (why.length > 0)
             tell(why, "refusal")
         else if (held.length > 0)
-            tell(qsTr("Saved %1 to %2. Zoom in for every one.").arg(held).arg(name), "done")
+            tell(qsTr("Saved %1 to %2. Zoom in for every reading.").arg(held).arg(name), "done")
         else
             tell(qsTr("Saved %L1 readings of %L2 values to %3.").arg(readings).arg(plotted.length).arg(name), "done")
         return why.length === 0
@@ -1165,7 +1165,8 @@ FocusScope {
                         : (measureTable.range.pinned ? qsTr("Reference to end") : qsTr("In view")) + " · "
                           + plot.clockText(measureTable.range.fromUtcMs) + " – " + plot.clockText(measureTable.range.toUtcMs) + " · "
                           + plot.spanText(measureTable.range.seconds * 1000) + " · "
-                          + (measureTable.range.held ? qsTr("%L1 of %2 readings").arg(measureTable.range.readings).arg(measureTable.range.recorded)
+                          + (measureTable.range.recorded ? qsTr("%L1 rows of %2 readings").arg(measureTable.range.readings).arg(measureTable.range.recorded)
+                             : measureTable.range.held ? qsTr("%L1 rows, not every reading").arg(measureTable.range.readings)
                                                      : qsTr("%L1 readings").arg(measureTable.range.readings))
                           + (measureTable.range.failed > 0 ? " · " + (measureTable.range.failed === 1 ? qsTr("1 failed read")
                                                                                          : qsTr("%L1 failed reads").arg(measureTable.range.failed)) : "")
@@ -1180,7 +1181,7 @@ FocusScope {
                     wrapMode: Text.WordWrap
                     color: Theme.warning
                     font.pointSize: Type.caption
-                    text: visible ? qsTr("Mean and Std dev marked ≈ come from %1, not from every one. Zoom in for the exact ones.")
+                    text: visible ? qsTr("Mean and Std dev marked ≈ come from %1, not from every reading. Zoom in for the exact ones.")
                                       .arg(measureTable.range.heldNumbers) : ""
                 }
                 // The reference is older than the readings kept.

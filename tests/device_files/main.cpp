@@ -1006,7 +1006,7 @@ void whatCameMeanwhile(qt::ConnectionSession& session, DeviceFilesModel& files, 
 	auto* shown = open.contentFor(copy);
 	CHECK(shown && await([&] { return !shown->loading() && transfers.activeCount() == 0; }));
 	CHECK(bytesOf(copy) == "edited and saved" &&
-	      shown->problem() == QStringLiteral("events.csv was not read: The copy here was changed meanwhile and was kept. Read again replaces it."));
+	      shown->problem() == QStringLiteral("events.csv was not read: The copy here was changed meanwhile and was kept. Reading it again replaces it."));
 }
 
 // Host paths and operation identity stay unambiguous; publication callbacks
