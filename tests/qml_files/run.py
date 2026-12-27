@@ -10,4 +10,4 @@ from installed import Installed
 
 with Installed(__doc__) as check:
     check.build('check', HERE)
-    check.run_scenarios('check', 'telemetry_qml_files_check', 'Qml files', 100, timeout=600)
+    check.run_scenarios('check', 'telemetry_qml_files_check', 'Qml files', 60000, timeout=1500)
