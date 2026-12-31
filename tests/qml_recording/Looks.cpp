@@ -7,12 +7,16 @@
 #include <Telemetry/TelemetrySession.hpp>
 #include <Telemetry/UX/LookAgain.hpp>
 #include <QtCore/QDir>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtSql/QSqlDatabase>
 #include <QtSql/QSqlQuery>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <optional>
+#include <utility>
 
 namespace ux = telemetry::ux;
 
@@ -115,6 +119,38 @@ QtObject {
 		return await([&] { return count("SELECT count(*) FROM sessions") == wanted; });
 	}
 };
+// Somebody listens and says nothing: a try there lasts for as long as a check wants it to.
+class Mute {
+public:
+	explicit Mute(quint16 port = 0)
+	{
+		QObject::connect(&server_, &QTcpServer::newConnection, &server_, [this] {
+			while (auto* socket = server_.nextPendingConnection())
+				sockets_ << socket;
+		});
+		CHECK(server_.listen(QHostAddress::LocalHost, port));
+	}
+	~Mute() { close(); }
+	int port() const { return server_.serverPort(); }
+	void close()
+	{
+		server_.close();
+		for (auto* socket : std::exchange(sockets_, {}))
+			socket->abort();
+	}
+
+private:
+	QTcpServer server_;
+	QList<QTcpSocket*> sockets_;
+};
+bool never(const std::function<bool()>& happens, int milliseconds)
+{
+	QElapsedTimer clock;
+	clock.start();
+	while (!happens() && clock.elapsed() < milliseconds)
+		QTest::qWait(5);
+	return !happens();
+}
 // Never much earlier than this: a timer of seconds is right to a twentieth. How much later is the computer's affair.
 double least(int tries)
 {
@@ -281,6 +317,169 @@ void looksFlaps(const QString& folder)
 		CHECK(program.records(1) && program.asked.size() == 1 && double(program.asked.front()) >= least(i));
 	}
 	CHECK(all.elapsed() >= 16500);
+}
+// By hand nothing is looked for: not in the middle of a try either, whose connection would come a moment later; nor what the
+// program itself disconnected or closed for good. Whoever ends the recording is not told of it from inside its own end.
+void looksByHand(const QString& folder)
+{
+	const auto nothing = [](Program& program, int milliseconds = 3000) {
+		const auto before = program.asked.size();
+		auto& session = *program.session;
+		return never([&] { return session.trying() || session.connected() || !session.lookingFor().isEmpty() || program.asked.size() != before; }, milliseconds);
+	};
+	const auto again = [](Program& program) {
+		program.comes();
+		CHECK(program.session->open() && program.records(3));
+	};
+	{
+		Program program(folder, whileRecording);
+		auto& session = *program.session;
+		// The try is one that nobody answers, and the recording is stopped.
+		program.goes();
+		std::optional<Mute> mute(program.port);
+		CHECK(await([&] { return session.connecting(); }, 20000));
+		program.root->setProperty("keep", false);
+		CHECK(await([&] { return !session.trying() && session.lookingFor().isEmpty(); }, 1000));
+		mute.reset();
+		program.comes();
+		CHECK(nothing(program));
+		program.root->setProperty("keep", true);
+		CHECK(session.open() && program.records(3));
+		// The program disconnects, between two requests and in the middle of one.
+		for (const bool busy : {false, true}) {
+			CHECK(await([&] { return session.connection()->busy() == busy; }));
+			session.connection()->disconnect();
+			CHECK(await([&] { return !session.connected(); }));
+			std::printf("disconnected by the program, a request on its way %d: \"%s\", to recover %d\n", busy, qPrintable(session.connection()->lastError()),
+			            session.connection()->recoveryRequired());
+			CHECK(nothing(program));
+			CHECK(session.open() && program.records(3));
+		}
+		// A recorder made in C++ goes while its device is looked for: what comes of it is told once it is gone.
+		program.root->setProperty("keep", false);
+		CHECK(await([&] { return !program.recorder->recording(); }));
+		auto own = std::make_unique<ux::TelemetryRecorder>();
+		own->classBegin();
+		own->setSession(&session);
+		own->setFile(folder + QStringLiteral("/own.sqlite"));
+		own->setPaths({QLatin1String(voltagePath)});
+		own->setInterval(20);
+		own->setActive(true);
+		own->componentComplete();
+		CHECK(await([&] { return own->recording() && own->saved() > 3; }));
+		program.goes();
+		CHECK(session.trying());
+		bool inside = false, told = false;
+		QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] { told = told || inside; });
+		inside = true;
+		own.reset();
+		inside = false;
+		CHECK(!told);
+		CHECK(await([&] { return !session.trying(); }, 1000) && nothing(program));
+		program.root->setProperty("keep", true);
+		again(program);
+		// For good: it cannot be opened any more, and nobody says that it is looked for.
+		session.connection()->close();
+		CHECK(await([&] { return !session.connected(); }) && nothing(program));
+	}
+	// With an interval alone it is as it was: connected again, whoever ended it; but no device went.
+	Program program(folder + QStringLiteral("/interval"), QStringLiteral("reconnectInterval: 300"));
+	program.asked.clear();
+	program.session->connection()->disconnect();
+	CHECK(await([&] { return !program.session->connected(); }) && program.session->trying() && program.session->lookingFor().isEmpty());
+	CHECK(program.records(3));
+}
+// The device that is named is the one that is asked for: open() at another address, or another address named, ends the
+// looking, and no try goes there under the old name.
+void looksWhere(const QString& folder)
+{
+	Device other("REC-0009");
+	const int elsewhere = other.listener.port();
+	Program program(folder, whileRecording);
+	auto& session = *program.session;
+	const int port = program.port;
+	const auto still = [&] {
+		const auto before = program.asked.size();
+		return never([&] { return session.trying() || session.connected() || program.asked.size() != before; }, 3000) && session.lookingFor().isEmpty();
+	};
+	const auto back = [&] {
+		session.setPort(port);
+		if (!program.device)
+			program.comes();
+		CHECK((session.trying() || session.open()) && program.records(3));
+	};
+	// Named in the pause, and nobody calls open().
+	program.goes();
+	CHECK(!session.lookingFor().isEmpty());
+	session.setPort(elsewhere);
+	CHECK(session.lookingFor().isEmpty() && still());
+	back();
+	// Named in the middle of a try: that one ends too.
+	program.goes();
+	{
+		Mute mute(program.port);
+		CHECK(await([&] { return session.connecting(); }, 20000));
+		session.setPort(elsewhere);
+		CHECK(session.lookingFor().isEmpty() && await([&] { return !session.trying(); }, 1000) && still());
+	}
+	back();
+	// Named while it is connected, for the next open(): it goes, and nobody asks there.
+	session.setPort(elsewhere);
+	program.goes();
+	CHECK(still());
+	back();
+	// open() where nobody is: one attempt, and the first one is not looked for beside it, nor after it.
+	program.goes();
+	Mute mute;
+	session.setPort(mute.port());
+	CHECK(session.open() && session.trying() && session.lookingFor().isEmpty());
+	mute.close();
+	CHECK(await([&] { return !session.trying(); }, 20000) && still());
+	session.setPort(port);
+	CHECK(still());
+	back();
+	// open() at another address in the middle of a try: the try gives way.
+	program.goes();
+	{
+		Mute silent(program.port);
+		CHECK(await([&] { return session.connecting(); }, 20000));
+		session.setPort(elsewhere);
+		CHECK(session.open() && await([&] { return session.connected(); }) && session.lookingFor().isEmpty());
+	}
+	session.close();
+	CHECK(await([&] { return !session.connected() && !session.trying(); }));
+	back();
+	// And at the same one: it is asked for already, and that is said for as long as it is so.
+	program.goes();
+	{
+		Mute silent(program.port);
+		CHECK(await([&] { return session.connecting(); }, 20000));
+		const auto lines = session.log()->lines()->rowCount();
+		CHECK(!session.open() && session.problem() == QStringLiteral("A connection is being made already.") && session.trying());
+		CHECK(!session.open() && session.log()->lines()->rowCount() == lines);
+	}
+	program.comes();
+	CHECK(program.records(3) && session.problem().isEmpty());
+	session.close();
+	{
+		// Where every connection is made again the address of now is asked, and a try at the old one gives way to open().
+		Program always(folder + QStringLiteral("/always"), QStringLiteral("reconnect: TelemetrySession.Always"));
+		always.goes();
+		Mute silent(always.port);
+		CHECK(await([&] { return always.session->connecting(); }, 20000));
+		always.session->setPort(elsewhere);
+		CHECK(always.session->trying() && always.session->lookingFor().isEmpty());
+		CHECK(always.session->open() && await([&] { return always.session->connected(); }, 3000));
+	}
+	// With an interval alone the address of now is asked, as ever, and not under the name of the one before.
+	Program ever(folder + QStringLiteral("/interval"), QStringLiteral("reconnectInterval: 300"));
+	ever.goes();
+	CHECK(await([&] { return !ever.session->lookingFor().isEmpty(); }));
+	ever.session->setPort(elsewhere);
+	CHECK(ever.session->trying() && ever.session->lookingFor().isEmpty());
+	// One that broke off in the middle of a request goes on where it was and nowhere else, and says so.
+	CHECK(await([&] { return ever.session->connected() || ever.session->problem().startsWith(QStringLiteral("This is not where the connection was that broke off.")); }, 20000));
+	CHECK(ever.session->lookingFor().isEmpty());
 }
 // Another device at the same address, and one that says no ID: they are connected and looked for no more. What the
 // recording makes of them is the recorder's, as after an open() by hand.

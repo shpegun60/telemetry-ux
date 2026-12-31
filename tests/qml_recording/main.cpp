@@ -4070,6 +4070,8 @@ int main(int argc, char** argv)
 	    {"looks-long", inFolder(looksLong)},
 	    {"looks-not", inFolder(looksNot)},
 	    {"looks-flaps", inFolder(looksFlaps)},
+	    {"looks-by-hand", inFolder(looksByHand)},
+	    {"looks-where", inFolder(looksWhere)},
 	    {"looks-other", inFolder(looksOther)},
 	    {"panel-says", inFolder(panelSays)},
 	    {"panel-narrow", inFolder(panelNarrow)},

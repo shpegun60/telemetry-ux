@@ -79,7 +79,7 @@ TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
     : QObject(parent), own_(std::move(own)), session_(own_->session), binding_(own_->binding), provider_(binding_.createProvider())
 {
 	prepare(nullptr);
-	connect(&again_, &LookAgain::due, this, &TelemetrySession::begin);
+	connect(&again_, &LookAgain::due, this, &TelemetrySession::tryAgain);
 	connect(&own_->quiet, &QuietClose::closingChanged, this, [this] { refuse({}); });
 	// The panels' words name the device once it has said its name.
 	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
@@ -119,6 +119,7 @@ void TelemetrySession::prepare(TelemetryLog* log)
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::findArrays);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::remember);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::note);
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::ended);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::note);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
@@ -334,12 +335,16 @@ QString TelemetrySession::problem() const
 void TelemetrySession::remember()
 {
 	heard_ = true;
+	if (std::exchange(refusalPasses_, false))
+		refusal_.clear();
 	// A connection that was asked for elsewhere, in C++ or by the program's own hand, begins.
 	const bool began = session_.connecting() && !connecting_ && !asking_;
 	connecting_ = session_.connecting();
 	if (began) {
 		heldTo_ = session_.types();
 		place_.clear(); // nobody has said where to
+		askedAt_ = {};
+		alone_ = false;
 	}
 	lookAtRefusal();
 	// Asked for in a way that never reached the session, it tells of the one before.
@@ -524,19 +529,40 @@ bool TelemetrySession::trying() const
 
 QString TelemetrySession::lookingFor() const
 {
-	return again_.looking() ? went_ : QString{};
+	return again_.looking() && isHere() ? went_ : QString{};
+}
+
+TelemetrySession::Where TelemetrySession::where() const
+{
+	return {link_, link_ ? link_->label() : QStringLiteral("%1:%2").arg(host_.trimmed()).arg(port_)};
+}
+
+void TelemetrySession::lookOrNot()
+{
+	// Which one was looked for is another thing by now, where the address is another.
+	const bool was = trying(), looked = again_.looking();
+	const QPointer<TelemetrySession> alive(this);
+	keep();
+	// With an interval alone a try goes on to its end, as ever.
+	const bool ends = alone_ && reconnect_ != ByInterval && !triesAgain() && session_.connecting();
+	if (ends)
+		own_->quiet.close();
+	if (alive && (looked || was != trying()))
+		Q_EMIT stateChanged();
 }
 
 void TelemetrySession::wants(const QObject* element, bool wanted)
 {
-	const bool was = trying();
 	if (wanted)
 		wanting_.insert(element);
 	else if (!wanting_.remove(element))
 		return;
-	keep();
-	if (was != trying())
-		Q_EMIT stateChanged();
+	// From a turn of its own: this may be the end of the element, and whoever hears of it may be, too.
+	if (!std::exchange(wantsQueued_, true))
+		QTimer::singleShot(0, this, [this] {
+			wantsQueued_ = false;
+			lookOrNot();
+		});
 }
 
 Status TelemetrySession::status() const
@@ -576,6 +602,7 @@ ConnectionSession* TelemetrySession::connection()
 
 void TelemetrySession::refuse(const QString& why)
 {
+	refusalPasses_ = false;
 	if (refusal_ == why)
 		return;
 	refusal_ = why;
@@ -589,7 +616,7 @@ void TelemetrySession::readdressed()
 	const Telling tell(*this);
 	tell(&TelemetrySession::addressChanged);
 	if (tell)
-		refuse({});
+		refuseNoMore();
 }
 
 TelemetryLink* TelemetrySession::link() const
@@ -605,11 +632,20 @@ void TelemetrySession::setLink(TelemetryLink* link)
 		disconnect(link_, nullptr, this, nullptr);
 	link_ = link;
 	if (link_)
-		connect(link_, &TelemetryLink::changed, this, [this] { refuse({}); });
+		connect(link_, &TelemetryLink::changed, this, &TelemetrySession::refuseNoMore);
 	const Telling tell(*this);
 	tell(&TelemetrySession::linkChanged);
 	if (tell)
-		refuse({});
+		refuseNoMore();
+}
+
+// What was refused, or is looked for, was the place of then.
+void TelemetrySession::refuseNoMore()
+{
+	const QPointer<TelemetrySession> alive(this);
+	refuse({});
+	if (alive)
+		lookOrNot();
 }
 
 bool TelemetrySession::open()
@@ -618,10 +654,27 @@ bool TelemetrySession::open()
 		refuse(tr("The program opens this connection itself."));
 		return false;
 	}
-	if (own_->quiet.closing() || session_.ready() || session_.connecting())
-		return begin();
-	// Asked for anew, for another device perhaps: the reason of before is past.
 	const QPointer<TelemetrySession> alive(this);
+	// The looking's own try gives way to another place, and at the same one it is what is asked for.
+	if (session_.connecting() && alone_ && askedAt_ != where()) {
+		session_.disconnect();
+		if (!alive)
+			return false;
+	}
+	if (session_.connecting() && !own_->quiet.closing()) {
+		// No error of the program's, so not in the log: it is said for as long as it is so.
+		const auto why = tr("A connection is being made already.");
+		refusalPasses_ = true;
+		if (std::exchange(refusal_, why) != why)
+			Q_EMIT stateChanged();
+		return false;
+	}
+	if (own_->quiet.closing() || session_.ready())
+		return begin();
+	alone_ = false;
+	if (!isHere())
+		went_.clear();
+	// Asked for anew, for another device perhaps: the reason of before is past.
 	lastProblem_.clear();
 	// And stays so while the SDK's session, not asked again yet, still has it.
 	refusalPast_ = refusalPast_ || refused_;
@@ -646,6 +699,14 @@ bool TelemetrySession::open()
 	if (alive && refusal_.isEmpty())
 		sessionLog_->opened();
 	return begun;
+}
+
+void TelemetrySession::tryAgain()
+{
+	if (session_.ready() || session_.connecting())
+		return;
+	alone_ = true;
+	begin();
 }
 
 bool TelemetrySession::begin()
@@ -705,6 +766,7 @@ void TelemetrySession::ask()
 {
 	heard_ = false;
 	asking_ = true;
+	askedAt_ = where();
 	heldTo_ = session_.types();
 }
 
@@ -724,8 +786,8 @@ void TelemetrySession::asked(bool begun)
 
 bool TelemetrySession::triesAgain() const
 {
-	// Of a recording only one that broke off: went_ is there from the first device on until close().
-	return reconnect_ == Always || (reconnect_ == WhileRecording ? !wanting_.isEmpty() && !went_.isEmpty() : reconnectInterval_ > 0);
+	// Of a recording only one that broke off, and where it was.
+	return reconnect_ == Always || (reconnect_ == WhileRecording ? !wanting_.isEmpty() && isHere() : reconnectInterval_ > 0);
 }
 
 // Wanted and not there: made again after a while, where the program asked for it.
@@ -743,10 +805,23 @@ void TelemetrySession::note()
 {
 	if (!session_.ready() && !session_.filesOnly())
 		return;
+	wentFrom_ = askedAt_;
 	// "serial:COM6" is COM6 to a person, "tcp:10.0.0.5:5577" is 10.0.0.5:5577.
 	const auto name = deviceName(), target = session_.target();
 	const auto where = target.mid(target.indexOf(QLatin1Char(':')) + 1);
 	went_ = name.isEmpty() ? where : tr("%1 on %2").arg(name, where);
+}
+
+// Whoever breaks off says why. The program itself does not, disconnect() or close() of `connection`:
+// then no device went, and what it ended it does not want made again.
+void TelemetrySession::ended()
+{
+	const bool was = std::exchange(there_, session_.ready() || session_.filesOnly());
+	if (there_ || !was || !session_.lastError().isEmpty())
+		return;
+	went_.clear();
+	if (reconnect_ != ByInterval)
+		wanted_ = false;
 }
 
 int TelemetrySession::reconnectInterval() const
@@ -778,10 +853,8 @@ void TelemetrySession::setReconnect(Reconnect which)
 	if (reconnect_ == which)
 		return;
 	reconnect_ = which;
-	const bool was = trying();
-	keep();
 	const Telling tell(*this);
-	tell(&TelemetrySession::stateChanged, was != trying());
+	lookOrNot();
 	tell(&TelemetrySession::reconnectChanged);
 }
 

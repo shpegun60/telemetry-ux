@@ -69,9 +69,12 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// Which connections are made again by themselves. ByInterval, the default: as reconnectInterval
 	// says, and none without one. WhileRecording: one that broke off while a TelemetryRecorder of
 	// this session recorded, until the recording goes on, so that a night with a loose cable is
-	// recorded; not one that nobody records, nor one that could not be made. Always: every one, from
-	// open() on. Without a reconnectInterval these two try after 1, 2, 5 and 10 seconds, and every 10
-	// from then on. close() ends it. No write, Command or Service is ever repeated. May still change.
+	// recorded; not one that nobody records, nor one that could not be made, and only where it was: an
+	// address or a link that is another by now ends it. Always: every one, from open() on. Without a
+	// reconnectInterval these two pause 1, 2, 5 and 10 seconds before the next try, and 10 from then
+	// on; where nobody answers a try takes some ten seconds itself. close() ends it, and a connection
+	// that the program disconnected or closed itself, by `connection`, is not made again by these two.
+	// No write, Command or Service is ever repeated. May still change.
 	Q_PROPERTY(Reconnect reconnect READ reconnect WRITE setReconnect NOTIFY reconnectChanged)
 	// Whether this application may change a device at all; off by default.
 	// On, a person still allows changes in a panel, for each connection.
@@ -227,7 +230,8 @@ public:
 	integration::qt::ConnectionSession* connection();
 
 	// Connects to host and port; false, with problem saying why, when they name
-	// no device or a connection is open or being made.
+	// no device or a connection is being made, and when there is one. A try that
+	// nobody asked for gives way to another address.
 	Q_INVOKABLE bool open();
 	Q_INVOKABLE void close();
 	// Puts the refused device's description into the project, in the place of descriptionFile and of
@@ -274,16 +278,31 @@ private:
 	// Why no value of a device can be had while none is connected.
 	QString absence() const;
 	void refuse(const QString& why);
+	// Where open() would go now: the link, and its label or the address.
+	struct Where {
+		const TelemetryLink* link = nullptr;
+		QString label;
+		bool operator==(const Where&) const = default;
+	};
+	Where where() const;
+	// A device that went is there no more: the place that is named is another one.
+	bool isHere() const { return !went_.isEmpty() && wentFrom_ == where(); }
 	// Where the device is that was connected to last; "" where the program connects.
 	QString place() const;
 	// What open() refused was the address, or the link, of then.
 	void readdressed();
+	void refuseNoMore();
 	bool begin();
+	// Asked for by nobody but the looking.
+	void tryAgain();
+	// Nobody wants it any more: the looking ends, and a try of its own that is under way.
+	void lookOrNot();
 	void remember();
 	// Whether a connection that is not there is asked for again, as `reconnect` says.
 	bool triesAgain() const;
 	void keep();
 	void note();
+	void ended();
 	void ask();
 	void asked(bool begun);
 	void tellDevice();
@@ -350,8 +369,13 @@ private:
 	LookAgain again_{&session_};
 	int reconnectInterval_ = 0;
 	Reconnect reconnect_ = ByInterval;
-	// What the last device was called and where it was, until it is there again or close().
+	// What the last device was called and where, until it is there again, close() or another place;
+	// and where the connection was asked for, that one's and the one that is asked for last.
 	QString went_;
+	Where wentFrom_, askedAt_;
+	// There was a device a moment ago; the try under way is the looking's own; what open() was refused
+	// for passes with the next change; the elements' wishes are looked at in a turn of their own.
+	bool there_ = false, alone_ = false, refusalPasses_ = false, wantsQueued_ = false;
 	// wanted_: from open() until close().
 	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false;
 	// The program's word; whether a device can be changed now is the binding's.

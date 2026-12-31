@@ -253,6 +253,8 @@ void looksSoon(const QString& folder);
 void looksLong(const QString& folder);
 void looksNot(const QString& folder);
 void looksFlaps(const QString& folder);
+void looksByHand(const QString& folder);
+void looksWhere(const QString& folder);
 void looksOther(const QString& folder);
 // Panel.cpp
 void panelSays(const QString& folder);

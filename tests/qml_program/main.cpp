@@ -1361,6 +1361,7 @@ void shared()
 void widths()
 {
 	Device device("Thermostat"), nameless("");
+	auto pump = std::make_unique<Device>("Pump 3");
 	Uart::there = {QStringLiteral("COM16")};
 	Uart::said = {QStringLiteral("STMicroelectronics STLink Virtual COM Port")};
 	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
@@ -1448,8 +1449,26 @@ void widths()
 		CHECK(await([&] { return shown.item("connectionProblem") != nullptr; }, 30000));
 		look(shown, "problem");
 	}
+	{
+		// One that went: which one and where, whole beside Stop looking or on a line of its own.
+		Shown shown(extras, QStringLiteral("reconnect: TelemetrySession.Always; port: %1").arg(pump->listener.port()));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }));
+		pump.reset();
+		CHECK(await([&] { return shown.text("connectionState").startsWith(QStringLiteral("Looking for Pump 3 on 127.0.0.1:")); }) && shown.text("connectionButton") == QStringLiteral("Stop looking"));
+		look(shown, "went");
+		shown.click("connectionButton");
+	}
 	std::printf("  %u pictures of the bar\n", looked);
-	CHECK(looked == 91);
+	CHECK(looked == 104);
+}
+// The same where a person has set larger letters for the whole system.
+void widthsLarge()
+{
+	auto font = QGuiApplication::font();
+	font.setPointSizeF(13);
+	QGuiApplication::setFont(font);
+	widths();
 }
 
 // The colours of a window that is not TelemetryWindow, and a link the program has by itself.
@@ -1667,6 +1686,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"went", went}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }
