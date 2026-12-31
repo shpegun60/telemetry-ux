@@ -220,6 +220,9 @@ ThemedPane {
     // The file a host shows is the one that is chosen here, unless several are. The keys stay where they are.
     // May still change.
     function choose(path) {
+        // What is meant is not in this list: nothing of it is.
+        if (path.length === 0 && !modelResetting && files.selectedCount === 1)
+            files.clearSelection()
         const index = modelResetting ? null : files.indexOfPath(path)
         if (!index || !index.valid || files.selectedCount > 1)
             return

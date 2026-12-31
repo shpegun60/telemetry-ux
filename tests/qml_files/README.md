@@ -62,6 +62,7 @@ looked for.
 | `folder-moves`, `new-name`, `junction` | nothing comes into a folder that is no longer the copies'; one folder for a device whatever its name; a place among the copies by any way there |
 | `same-time`, `edits-stay` | a copy changed by a tool that keeps its time; edits given up for a file that did not come are still in the tab |
 | `just-then` | somebody writes into a copy the moment it comes, or while it is read once more, at 60 different moments; one that has it open; one that writes when it was looked at already |
+| `tried-there` | a file of one device is not tried again on another one |
 | `ends-there`, `version-said` | the session ends in a handler of its list; the log says where a version is kept |
 
 [`panels.cpp`](panels.cpp) has `TelemetryFilesPanel` and `TelemetryFilesTabs` in windows. `TELEMETRY_SHOTS=<folder>` keeps their pictures.
@@ -73,6 +74,7 @@ looked for.
 | `panel-copies`, `panel-days`, `panel-followed` | the device's file beside a changed copy, *Replace your copy…* and *Cancel*, five files at once, the bytes on the disk after each; a copy of yesterday; one that another program changes |
 | `panel-queue`, `panel-awaited` | a file that waits, for others, for the device to say who it is, for a folder; *Cancel* and *Cancel all* |
 | `panel-downloads`, `panel-failed` | one file and several, what is asked first, never among the copies; a reason and how often it was tried |
+| `panel-other-device` | two pumps of one kind at one address, the same file of both open: with the one's in front the other's copy and the other's list are left alone |
 | `panel-menus`, `panel-keys`, `panel-folded` | a menu whose row or tab goes; the keys, also beside a window's own; the list on one line |
 | `panel-unset`, `panel-few` | a line without `files`; no files of the firmware's own, no connection, one panel alone, a low window, a window with tools of its own |
 | `panel-narrow`, `panel-large`, `panel-longer`, `panel-wide` | every state at 320, 520 and 1,200 px, in letters of 13 pt and in words 40 % longer: nothing that says why or can be pressed is cut, and no word lies over another |

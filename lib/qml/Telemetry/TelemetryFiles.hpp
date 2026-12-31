@@ -33,6 +33,7 @@
 #include <Telemetry/UX/DeviceFileTransfers.hpp>
 #include <Telemetry/UX/DeviceFilesModel.hpp>
 #include <Telemetry/UX/FileContent.hpp>
+#include <Telemetry/UX/SameDevice.hpp>
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
 #include <QtCore/QHash>
@@ -230,6 +231,9 @@ private:
 		// It is the device's own, next to a copy that stays.
 		bool beside = false;
 		QString path, folder;
+		// Whose it is.
+		DeviceSaid device;
+		int connection = 0;
 		// Where the version went that had its place.
 		QString older;
 		// Of the copy that gives way; and the edits of its tab that were given up with it.
@@ -255,6 +259,8 @@ private:
 	void follow(FileContent* content);
 	// It has said who it is, or that it says nothing.
 	bool known() const;
+	// What the device that is there says of itself.
+	DeviceSaid here() const;
 	// It says nothing: its files are kept under where it is connected, and that is no name of a device.
 	bool unsaid() const;
 	QString unsureOf(const QString& copy, const QString& path) const;

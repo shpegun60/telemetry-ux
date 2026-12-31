@@ -1514,6 +1514,47 @@ void closes()
 	CHECK(kept && kept->modified() && kept->bytes().startsWith("KEPT") && shown.quiet());
 }
 
+// Two pumps of one kind, one after the other at one address, and the same file of both open: with the first one's own file in front and the second one there, nothing of the
+// second is taken for the first.
+void otherDevice()
+{
+	Shown shown(row, {.who = Who::Pump});
+	const auto copyOf = [&](Who who) { return shown.dir.filePath(QStringLiteral("devices/") + files::folderOf(who) + files::settings); };
+	const auto changes = [&](Who who, char to) {
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::settings) && shown.idle());
+		auto bytes = files::read(copyOf(who));
+		bytes[5] = to;
+		CHECK(files::write(copyOf(who), bytes));
+		return bytes;
+	};
+	const auto first = changes(Who::Pump, 'F');
+	CHECK(shown.files->openBeside(files::settings) && shown.idle() && await([&] { return shown.item("fileNoteReplace"); }));
+	const auto beside = shown.fileShown()->localFile();
+	shown.address.turn(Who::Other);
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+	shown.connects();
+	const auto second = changes(Who::Other, 'S');
+	for (const auto& place : {beside, copyOf(Who::Pump)}) {
+		for (auto* each : shown.tabs())
+			if (each->property("place").toString() == place)
+				shown.press(each);
+		CHECK(await([&] { return shown.fileShown() && shown.fileShown()->localFile() == place; }));
+		CHECK(shown.files->list()->available() && shown.files->list()->selectedPaths().isEmpty() && !shown.item("fileNoteReplace"));
+	}
+	for (auto* each : shown.tabs())
+		if (each->property("place").toString() == beside)
+			shown.press(each);
+	CHECK(await([&] { return shown.item("fileNoteOpenCopy"); }));
+	CHECK(shown.files->question().isEmpty() && files::read(copyOf(Who::Pump)) == first && files::read(copyOf(Who::Other)) == second);
+	// The first one again: there it is offered.
+	shown.address.turn(Who::Pump);
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+	shown.connects();
+	CHECK(await([&] { return shown.item("fileNoteReplace"); }) && shown.quiet());
+}
+
 // A copy of which nothing is recorded, opened as a file of this computer, with edits: the line's Open your copy is that tab.
 void unknown()
 {
@@ -2138,7 +2179,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-signs", signs}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-other-device", otherDevice}, {"panel-signs", signs}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-another-session", anotherSession}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

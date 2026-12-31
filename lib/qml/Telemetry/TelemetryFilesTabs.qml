@@ -198,10 +198,12 @@ ThemedPane {
                 return
             look()
             strip.show(tabs.itemAt(at))
+            // The list is of the device that is there: of another one's file it has none, though it may have one of the same path.
+            const path = files.available && !own.facts[page.content.localFile]?.here ? "" : page.content.devicePath
             for (const other of Panels.listsOf(files))
-                other.choose(page.content.devicePath)
+                other.choose(path)
             if (ownList.item)
-                ownList.item.view.choose(page.content.devicePath)
+                ownList.item.view.choose(path)
             // In a window with a list of its own over the same files, of a file that is in it.
             else if (Panels.listsOf(files).length === 0 && page.reloadable && files.list.selectedCount <= 1)
                 files.list.selectOnly(files.list.indexOfPath(page.content.devicePath))
@@ -778,6 +780,8 @@ ThemedPane {
                     readonly property alias viewer: viewer
                     readonly property var facts: own.facts[content ? content.localFile : ""] || ({})
                     readonly property bool reloadable: !!facts.here && content.devicePath.length > 0
+                    // Another device's than the one that is there, or of none: only its own file takes its place.
+                    readonly property bool mine: !!facts.here
                     // Said to a screen reader; to be given to another program once it is read; read before, so Cancel leaves it.
                     property bool told: false
                     property bool outside: false
@@ -790,11 +794,11 @@ ThemedPane {
                         visible: !!page.facts.beside && page.facts.changed !== 0
                         Layout.fillWidth: true
                         words: visible ? own.noteOf(page.facts, page.content.localFile) : ""
-                        links: visible ? [{ text: qsTr("Open your copy"), name: "fileNoteOpenCopy", run: () => own.openCopy(page.facts) },
-                                          { text: qsTr("Replace your copy…"), name: "fileNoteReplace", run: () => {
-                                              own.replaced = page.content.localFile
-                                              own.say(panel.files.replaceCopy(page.facts.path))
-                                          } }] : []
+                        links: !visible ? [] : [{ text: qsTr("Open your copy"), name: "fileNoteOpenCopy", run: () => own.openCopy(page.facts) }]
+                               .concat(page.mine ? [{ text: qsTr("Replace your copy…"), name: "fileNoteReplace", run: () => {
+                                   own.replaced = page.content.localFile
+                                   own.say(panel.files.replaceCopy(page.facts.path))
+                               } }] : [])
                     }
                     // Written to a device that has another one since: it lies apart, and is a person's.
                     FileNote {
