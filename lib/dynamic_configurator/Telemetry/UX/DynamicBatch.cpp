@@ -2396,7 +2396,7 @@ DynamicBatch::Told DynamicBatch::told() const
 		if (const auto sent = plain(row, row.requestType, row.request); !sent.isEmpty())
 			line += (row.operation == client::Operation::FieldWrite && !sent.contains(QLatin1Char('=')) ? QStringLiteral(" = ") : QStringLiteral(" ")) + sent;
 		QString words;
-		bool sent = false, inDoubt = false;
+		bool sent = false, noReply = false;
 		const auto code = [&row](const char* of) { return std::uint8_t(row.result.value(QLatin1StringView(of)).toUInt()); };
 		if (itemDone(row.result) && row.result.value(QStringLiteral("valueStatus")) == QStringLiteral("InvalidPayload")) {
 			// Done, as the status line counts it, and what came of it is not known.
@@ -2410,11 +2410,12 @@ DynamicBatch::Told DynamicBatch::told() const
 			++(end.outcome == Outcome::Unknown                                                         ? lost
 			   : status_words::ranAndFailed(row.operation, code("dispatch"), code("endpointStatus")) ? failedThere
 			                                                                                          : refused);
-			sent = inDoubt = end.outcome == Outcome::Unknown;
+			sent = end.outcome == Outcome::Unknown;
+			noReply = client::Status(code("status")) == client::Status::OutcomeUnknown;
 			words = end.words;
 		} else if (row.status == QStringLiteral("Unknown")) {
 			++lost;
-			sent = inDoubt = true;
+			sent = noReply = true;
 			words = batchSaid("not confirmed · %1").arg(why(row).words);
 		} else if (!itemDone(row.result)) {
 			++unsent;
@@ -2437,7 +2438,7 @@ DynamicBatch::Told DynamicBatch::told() const
 			}
 		}
 		if (sent && row.operation != client::Operation::FieldRead)
-			out.sent << sent_change::map(kindOf(row.operation), row.name, line.mid(row.name.size()).trimmed(), inDoubt);
+			out.sent << sent_change::map(kindOf(row.operation), row.name, line.mid(row.name.size()).trimmed(), noReply);
 		out.items << line + QStringLiteral("  ") + words;
 	}
 	const auto count = int(rows.size() - from);

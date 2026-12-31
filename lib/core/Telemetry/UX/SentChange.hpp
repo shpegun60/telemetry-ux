@@ -14,7 +14,7 @@
 
 namespace telemetry::ux::sent_change {
 // category: 1 a Field's write, 2 a Command, 3 a Service. values as the Log has them, "= 1500", "(2, 3)".
-// lost: its answer did not come, or does not say whether it was done.
+// lost: its answer did not come. One that says nothing certain, an internal error, is an answer.
 inline QVariantMap map(int category, const QString& path, const QString& values, bool lost)
 {
 	return {{QStringLiteral("category"), category}, {QStringLiteral("path"), path}, {QStringLiteral("values"), values}, {QStringLiteral("lost"), lost}};

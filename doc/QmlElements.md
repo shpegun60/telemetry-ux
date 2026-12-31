@@ -521,7 +521,7 @@ A cable is pulled while a write is on its way. Whether the device has it, nobody
 - **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
   Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" On another device they do not ask.
 - **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
-- A read that was lost is not there, and neither is a call that was given up because its element went.
+- A read that was lost is not there, and neither is a call that was given up because its element went, or one that the device did answer, with an internal error: its line in the Log has that.
 
 They are in memory, as the log is, and end with the program.
 

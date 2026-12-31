@@ -52,8 +52,8 @@ public:
 	void wrote(const WriteNews& news);
 	void began(LoggedCall& call);
 	// words: "refused · ...", or how else it was not done or is not known; not looked at when it was.
-	// heard: somebody waited for the answer to the last.
-	void ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer = {}, bool heard = true);
+	// lost: it was sent, and the answer that somebody waited for never came.
+	void ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer = {}, bool lost = false);
 
 private:
 	void look();

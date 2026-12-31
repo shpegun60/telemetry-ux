@@ -1351,12 +1351,13 @@ struct DynamicConfiguratorProvider::Impl {
 			out.insert(QStringLiteral("changes"), QVariantList{sent_change::map(operation.category, operation.path, operation.values, false)});
 		return out;
 	}
-	// The same for one that was sent and has no answer that says what became of it. typed:
+	// The same for one that did not succeed; without any answer it says what was sent. typed:
 	// what an Apply of several values sent, by their places in the Field.
-	static QVariantMap lostOf(const Logged& operation, const status_words::NotDone& end, const QHash<QString, QString>& typed = {})
+	static QVariantMap endOf(const Logged& operation, const ins::OperationResult& result, const QHash<QString, QString>& typed = {})
 	{
+		const auto end = unsuccessfulEnd(result);
 		auto out = outcomeOf(operation, end.outcome, timed(operation, end.words));
-		if (end.outcome != OperationOutcome::Unknown)
+		if (result.status != cl::Status::OutcomeUnknown)
 			return out;
 		QVariantMap values;
 		if (operation.category == 1 && typed.size() > 1)
@@ -2487,10 +2488,10 @@ struct DynamicConfiguratorProvider::Impl {
 			watchWriteHolds = false;
 			OperationOutcome rowOutcome = OperationOutcome::None;
 			bool held = false;
-			// The Log's kind of outcome and its words (LG-1); and whether the write itself is in doubt.
+			// The Log's kind of outcome and its words (LG-1); and whether the write itself did not succeed.
 			OperationOutcome logResult = OperationOutcome::None;
 			QString logText;
-			std::optional<status_words::NotDone> inDoubt;
+			bool failed = false;
 			if (written && !back.isEmpty()) {
 				const bool same = back == writeIntended;
 				watchWrite = (same ? said("Wrote %1 · %2 = %3 · read back %4")
@@ -2524,7 +2525,7 @@ struct DynamicConfiguratorProvider::Impl {
 				watchWriteHolds = true;
 				logResult = OperationOutcome::Unknown;
 				logText = end.words;
-				inDoubt = end;
+				failed = true;
 			} else {
 				const auto why = whyText(result.write);
 				watchWrite = said("Write refused %1 · %2 = %3 · %4").arg(at, writeName, intended, why);
@@ -2546,7 +2547,7 @@ struct DynamicConfiguratorProvider::Impl {
 			if (watchAction.active()) {
 				// The value as written, in the row's format.
 				watchAction.values = QStringLiteral("= ") + intended;
-				logged.push_back(inDoubt ? lostOf(watchAction, *inDoubt) : outcomeOf(watchAction, logResult, timed(watchAction, logText)));
+				logged.push_back(failed ? endOf(watchAction, result.write) : outcomeOf(watchAction, logResult, timed(watchAction, logText)));
 				watchAction = {};
 			}
 		}
@@ -2643,7 +2644,7 @@ struct DynamicConfiguratorProvider::Impl {
 						if (one && rereadNow)
 							refusedAction = operation;
 					} else {
-						logged.push_back(lostOf(operation, unsuccessfulEnd(result.write), waiting.typed));
+						logged.push_back(endOf(operation, result.write, waiting.typed));
 					}
 				}
 			}
@@ -2670,7 +2671,7 @@ struct DynamicConfiguratorProvider::Impl {
 					                 : result.accepted()
 					                     ? outcomeOf(operation, OperationOutcome::Accepted,
 					                                 timed(operation, said("accepted · not confirmed finished")))
-					                     : lostOf(operation, unsuccessfulEnd(result)));
+					                     : endOf(operation, result));
 				}
 			}
 			if (state->serviced) {
@@ -2708,7 +2709,7 @@ struct DynamicConfiguratorProvider::Impl {
 						logged.push_back(outcomeOf(operation, OperationOutcome::Unknown,
 						                           said("called · %1 · the response could not be read").arg(tookText(ms))));
 					else
-						logged.push_back(lostOf(operation, unsuccessfulEnd(result.operation)));
+						logged.push_back(endOf(operation, result.operation));
 				}
 			}
 			if (!current()) {

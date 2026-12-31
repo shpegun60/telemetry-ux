@@ -12,6 +12,9 @@
  *   read again: the Log then says what they are, and not whether it was that write; or
  * - the same was sent to that device again.
  *
+ * One that the device answered in doubt, "an internal error, and it may have run", is not among them: its reply is
+ * there, and whoever sent it reads it.
+ *
  * Nothing is sent again from here. What only a person can judge, a Command, a Service and a Batch, is asked about
  * before the panels send the same to that device: repeatWords().
  */

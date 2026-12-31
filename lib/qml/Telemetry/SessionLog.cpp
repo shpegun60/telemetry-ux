@@ -168,7 +168,7 @@ void SessionLog::wrote(const WriteNews& news)
 	event.key = QStringLiteral("write:%1.%2").arg(serial_).arg(news.number);
 	event.join = true;
 	log_.lines()->post(std::move(event));
-	if (news.outcome == Outcome::Unknown)
+	if (news.lost)
 		lost_.lost(TelemetryLog::tr("Field"), whyOf(news.words), {{1, news.path, QStringLiteral("= ") + news.value, {{news.path, news.value}}}});
 	else if (news.outcome != Outcome::None && news.outcome != Outcome::Refused)
 		lost_.sent(1, news.path);
@@ -181,13 +181,13 @@ void SessionLog::began(LoggedCall& call)
 	post(call, Outcome::None, call.command ? TelemetryLog::tr("executing…") : TelemetryLog::tr("calling…"), {});
 }
 
-void SessionLog::ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer, bool heard)
+void SessionLog::ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer, bool lost)
 {
 	const int category = call.command ? 2 : 3;
 	const QPointer<SessionLog> alive(this);
-	if (outcome == Outcome::Unknown && heard)
+	if (lost)
 		lost_.lost(call.command ? TelemetryLog::tr("Command") : TelemetryLog::tr("Service"), whyOf(words), {{category, call.path, call.request, {}}});
-	else if (outcome == Outcome::Done || outcome == Outcome::Accepted)
+	else if (call.number && outcome != Outcome::None && outcome != Outcome::Refused)
 		lost_.sent(category, call.path);
 	if (!alive)
 		return;

@@ -93,7 +93,7 @@ TelemetryCall::~TelemetryCall()
 void TelemetryCall::giveUp()
 {
 	if (asked_ && asked_->log && asked_->logged.number)
-		asked_->log->ended(asked_->logged, Outcome::Unknown, said("not known · nobody waited for the answer"), {}, false);
+		asked_->log->ended(asked_->logged, Outcome::Unknown, said("not known · nobody waited for the answer"));
 }
 
 void TelemetryCall::moved()
@@ -287,7 +287,7 @@ void TelemetryCall::answered(const std::shared_ptr<Answer>& answer)
 	if (ended.outcome == Outcome::Accepted)
 		ended.why = said("the device took it, and has not said it is finished");
 	if (answer->log)
-		answer->log->ended(answer->logged, ended.outcome, ended.words, answer->said);
+		answer->log->ended(answer->logged, ended.outcome, ended.words, answer->said, answer->status == client::Status::OutcomeUnknown);
 	end(ended.outcome, ended.why, answer->response);
 }
 

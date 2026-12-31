@@ -74,6 +74,8 @@ struct WriteNews {
 	// "written", "refused · the device does not take this value", "not sent · m/Rate is read-only".
 	QString words;
 	qint64 tookMs = 0;
+	// It was sent and no answer came: not for one that the device answered in doubt.
+	bool lost = false;
 };
 
 class ValueReader final : public QObject {
@@ -160,8 +162,8 @@ private:
 	void take(WatchKey key, const WatchValueBits& value, const QString& failure, qint64 begunNs);
 	void sendNext();
 	void send(const Write& write, const QByteArray& field);
-	void written(const Write& write, const status_words::NotDone& end);
-	void tell(const Write& write, Outcome outcome, const QString& words) const;
+	void written(const Write& write, const status_words::NotDone& end, bool lost = false);
+	void tell(const Write& write, Outcome outcome, const QString& words, bool lost = false) const;
 	// The whole Field once, for every value of it that is watched, or for done.
 	bool readField(quint32 field, std::function<void(const QByteArray& bytes, const QString& failure, qint64 begunNs)> done);
 
