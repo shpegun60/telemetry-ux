@@ -69,7 +69,8 @@ reader were answered within 20 ms as a rule and once within a second, while the 
 
 **A computer that sleeps** stops the steady clock on Linux, and with it the times of the frames. The store adds what was slept since the run
 began (`CLOCK_BOOTTIME` less `CLOCK_MONOTONIC`), so that the readings after a night are drawn in the morning and not on the evening before. On
-Windows and macOS that clock goes on, and nothing is added.
+Windows and macOS that clock goes on, and nothing is added. It is the store the run began in that knows this: a run that another
+`RecordingStore` goes on with after a sleep, in the same program, has the readings after it too early by that time. Keep one store for a run.
 
 **What is waited out** is a disk that is slow or pauses, and SQLite's own lock, as another program holds it that
 writes the database or copies it with SQLite. A program that locks bytes of the file or of its `-wal` for itself, which

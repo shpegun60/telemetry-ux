@@ -394,6 +394,9 @@ afterwards. The time between is a band with its reason, *Not recorded 14:20–14
 before is safe, what was missed is lost. A device is known by its ID; one that says none is taken for the same one at the same port or address,
 and the band says that it may be another. A run that is *cut short* was not ended: the program or the computer stopped, or the disk was full to the end. All until then is there.
 
+**A silence while the device is connected is no band.** If it answers nothing for ten minutes and stays connected, the graph draws a straight line over them, and in the CSV
+the times of two rows lie ten minutes apart; nothing marks it. A long straight piece where the value never is quiet is worth a look from close by.
+
 **A day of a week** is a press on its name under the graph. Page Up and Page Down go to the day before and after.
 
 **The picture of a disk** saves readings as CSV, never over a recording. Every one of them, however far you are zoomed out:

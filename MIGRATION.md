@@ -34,7 +34,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   `HistoryRun::maybeAnother` has it from the file, of older recordings too.
 - **Other values to record are no break of a run.** `paths` changed while it records made a break "without a reason" of the time to the next reading, and broke
   the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings, by how often it was read there, it is
-  a break, and says "other values were chosen"; a hiccup of the computer of a quarter of a second is none.
+  a break, and says "other values were chosen"; a hiccup of the computer of a quarter of a second is none. As before, a silence with no change of the values, while the
+  device stays connected, is a straight line on the plot, and two rows with their times far apart in the CSV: nothing marks it.
   *+ Value* has every value the run ever recorded, those that are not recorded any more too.
 - **The device is looked for again by itself while something is recorded:** `TelemetrySession { reconnect: TelemetrySession.WhileRecording }`. After a break the
   session tries after 1, 2, 5 and 10 seconds and every 10 from then on, says "Looking for Pump 3 on COM6…" (`lookingFor`) with *Stop looking* in the
