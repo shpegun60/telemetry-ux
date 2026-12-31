@@ -906,6 +906,12 @@ void ProblemsModel::offer(const QString& key, const QString& fixText, bool place
 		Q_EMIT changed();
 }
 
+QString ProblemsModel::fixOf(const QString& key) const
+{
+	const int row = rowOf(key);
+	return row < 0 ? QString{} : problems_[static_cast<std::size_t>(row)].fix;
+}
+
 void ProblemsModel::fix(const QString& key)
 {
 	if (has(key))
