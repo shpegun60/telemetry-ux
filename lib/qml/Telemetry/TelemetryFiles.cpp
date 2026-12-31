@@ -169,10 +169,6 @@ QString versionOf(const QString& root, const QString& file)
 	const auto kind = QLatin1Char('/') + parts[1] + QLatin1Char('/');
 	return kind == versions ? parts[2] : kind == written ? QStringLiteral("yours") : QString{};
 }
-bool isLatest(const QString& root, const QString& file)
-{
-	return versionOf(root, file) == QStringLiteral("latest");
-}
 } // namespace
 
 QString TelemetryFiles::Wanted::words() const
