@@ -23,6 +23,7 @@
 #include <QtSql/QSqlQuery>
 #include <algorithm>
 #include <array>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -31,6 +32,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <tuple>
 #include <vector>
 #ifdef Q_OS_UNIX
@@ -292,6 +294,28 @@ void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QStrin
     // What a computer may stand still between two readings: within a session the line goes over that as well.
     constexpr qint64 hiccup = 250'000'000;
     const auto others = [&](qsizetype at) { return runs[at].reason == u"values" || runs[at].reason == u"watchlist"; };
+    // Asked of the file once for each end of a session, and only where a hole is looked at.
+    std::vector<std::array<std::optional<qint64>, 2>> asked(std::size_t(runs.size()));
+    const auto own = [&](qsizetype at, bool newest) {
+        auto& pace = asked[std::size_t(at)][newest];
+        if (!pace) pace = runs[at].hasSamples ? paceOf(db, keys[at], runs[at].session, newest) : 0;
+        return *pace;
+    };
+    // One that was over after a reading does not say it, nor does one cycle: the nearest one of its connection does.
+    const auto paceAt = [&](qsizetype at, bool newest) {
+        if (const auto pace = own(at, newest)) return pace;
+        const auto same = [&](qsizetype other) {
+            return other >= 0 && other < runs.size() && keys[other] == keys[at] && connections[other] == connections[at];
+        };
+        bool older = true, newer = true;
+        for (qsizetype by = 1; older || newer; ++by) {
+            older = older && same(at + by);
+            newer = newer && same(at - by);
+            if (const auto pace = older ? own(at + by, true) : 0) return pace;
+            if (const auto pace = newer ? own(at - by, false) : 0) return pace;
+        }
+        return qint64(0);
+    };
     for (qsizetype i = 0; i < runs.size(); ++i) {
         if (!runs[i].hasSamples || !others(i)) continue;
         // One without a reading, changed again before any came, is passed over.
@@ -301,7 +325,7 @@ void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QStrin
         const auto away = runs[i].firstSampleNs - runs[before].lastSampleNs;
         // About two readings, by the pace before the change or by the one after it.
         const auto within = [away](qint64 pace) { return away <= std::max(pace + hiccup, pace / 2 * 5); };
-        if (within(0) || within(paceOf(db, keys[i], runs[before].session, true)) || within(paceOf(db, keys[i], runs[i].session, false)))
+        if (within(0) || within(paceAt(before, true)) || within(paceAt(i, false)))
             runs[i].goesOnFrom = runs[before].session;
     }
 }
