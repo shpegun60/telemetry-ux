@@ -456,8 +456,8 @@ ThemedPane {
         // The device's version whose copy is replaced: its tab goes when the copy has what it has.
         property string replaced: ""
         function openCopy(facts) {
-            // Opened as a file of this computer it has no device's path, and may have edits.
-            const there = opened.rowOf(facts.copy), row = there >= 0 ? there : opened.open(facts.copy, facts.path)
+            // Opened as a file of this computer it has no device's path, and may have edits: that tab, and no second one.
+            const there = pageAt(opened.rowOf(facts.copy)), row = opened.open(facts.copy, there ? there.content.devicePath : facts.path)
             if (row < 0)
                 return
             at = row
