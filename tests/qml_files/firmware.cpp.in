@@ -1,0 +1,35 @@
+// The lines of doc/YourDeviceIn15Minutes.md about a file that a firmware offers, in the firmware they are for. MIT.
+#include "Checks.hpp"
+#include <resource/BytesFile.hpp>
+#include <integration/tcp/DeviceServer.hpp>
+#include <integration/telemetry/v3/IdentityFile.hpp>
+#include <telemetry/Telemetry.hpp>
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string_view>
+
+namespace tcp = telemetry::integration::tcp;
+
+namespace {
+float temperature = 21.0f;
+inline constexpr telemetry::Model model{telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)))};
+resource::telemetry::v3::IdentityFile identity;
+} // namespace
+
+void ofText();
+void ofText()
+{
+	static const std::string_view text = "time,event\n";
+	static const @ofText@
+	CHECK(events.size() == text.size());
+}
+
+void offers();
+void offers()
+{
+@lines@
+	(void)server;
+	CHECK(events.size() == eventBytes.size());
+	ofText();
+}

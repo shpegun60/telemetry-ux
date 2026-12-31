@@ -230,7 +230,7 @@ public:
 			return false;
 		device_ = state == Identity::Known ? connection.deviceId() : QString{};
 		// A connection the program opened itself: nobody has said where to, so it is the same place as itself and no other.
-		address_ = owner_.session()->openedAt_;
+		address_ = owner_.session()->place();
 		if (address_.isEmpty())
 			address_ = QStringLiteral("connection %1").arg(native_);
 		return true;

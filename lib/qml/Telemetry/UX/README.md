@@ -22,13 +22,13 @@ real one. A header that is installed includes another by that public name, so th
 
 ## Public and internal QML types (frozen in 1.0.0)
 
-The 43 public types of `Telemetry.UX` are frozen with the rest of the API (see [MIGRATION.md](../../../../MIGRATION.md#100-the-api-frozen-december-2026)).
+The 43 public types of `Telemetry.UX` that 1.0.0 had are frozen with the rest of the API (see [MIGRATION.md](../../../../MIGRATION.md#100-the-api-frozen-december-2026)).
 The internal ones are the implementation details of the panels: the installed `qmldir` says `internal`, so only this module's own files may name them,
 and they may change without notice. Nothing was removed.
 
 - **Panels:** `Configurator`, `FieldEditor`, `CommandPanel`, `ServicePanel`, `EndpointPanel`, `EndpointTreePanel`, `WatchlistPanel`, `BatchPanel`, `TracePlot`, `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer`.
 - **The Viewer's views, each usable on its own:** `HexPane`, `TextPane`, `TablePane`, `JsonView`, `DescriptorView`, `ValuesView`, `CapabilityView`, `ModbusMapView`.
-- **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`.
+- **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`, `CodeLine` (new, and may still change).
 - **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `FoldMemory`, `DragBadge`, `DropGhost`.
 - **Styling:** the singletons `Theme` and `Type`.
 - **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DefaultsBar`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
@@ -1298,6 +1298,13 @@ events enter at row zero. No rows are no text; without an argument `text()` is t
 rows. The host owns the file dialog and decides which models its panels show.
 
 ## Device files
+
+A program with a `TelemetrySession` has them with two lines, `TelemetryFilesPanel` and `TelemetryFilesTabs` ([the device's
+files](../../../../doc/QmlElements.md#the-devices-files)). They stand on the three panels here, which take models of the host's own. What those two ask of
+them is there for every host, and *may still change*: a list with less in it (`quiet`), one that only saves (`openable: false`), the file in front
+chosen in it (`choose(path)`); Transfers without what its tab says (`openingsShown: false`) and a write that the host asks about first
+(`writeAgainRequested`); a file with *Download* on its own line (`downloadOffered`), one that waits (`waitingFor`), and the device's file beside a
+changed copy (`ofDevice`).
 
 `DeviceFilesPanel` shows the device's files as a tree of their own paths - the
 device's names, never renamed - with path-based selection, Open, Download and the running

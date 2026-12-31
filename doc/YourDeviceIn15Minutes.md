@@ -12,7 +12,7 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 
 ### The archive
 
-1. Take `telemetry-ux-1.10.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+1. Take `telemetry-ux-1.11.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
 2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
@@ -253,6 +253,58 @@ and a button that counts what is wrong, in the bar on top, in the place of its l
 
 A press on it shows the list, with *Lower the limit* on the line. More: [the log, and what is wrong now](QmlElements.md#the-log-and-what-is-wrong-now).
 
+### The device's files
+
+A device that offers its logs or settings as files has them in `Device.files`. They are the page *Files* of the window, beside the plot. In
+`Main.qml`, which imports `Telemetry` already:
+
+```qml
+            RowLayout {
+                spacing: 0
+                TelemetryFilesPanel { files: Device.files }
+                TelemetryFilesTabs { files: Device.files }
+            }
+```
+
+The first is the list. The second is what is opened from it: double-click a file, and it is there, as a table, as text or as bytes. Both fill what
+room there is; no size has to be written. In a narrow window the list becomes the first of the tabs by itself, and the two lines stay as they are.
+
+*Download…* saves a file where you say: in the list those you chose, on an open file that one. **Nothing here changes the device.** A copy of each
+file you open stays on this computer, in the program's own folder; *Show in folder* in the `⋯` menu leads there. Change it with another program if
+you like: the device's file then opens beside your copy, never over it.
+
+Each device has a folder of its own there, by its name and its ID. The copies of one without an ID are under the port or the address, and all the program
+can say is that a copy may be another board's: [which device it is, and how it gets an ID](QmlElements.md#which-device-it-is).
+
+| Key | |
+| --- | --- |
+| Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |
+| F6 | from the list to the open file, and back |
+| Ctrl+Tab, Ctrl+W | the next file, close this one |
+| Ctrl+R, Ctrl+S | read the open file again, download it |
+
+**Your board's file is not in the list?** Having it is not enough: the firmware has to offer it, under the name that people see.
+
+```cpp
+static std::array<std::byte, 4096> eventBytes;           // where your firmware keeps its log
+static resource::BytesFile events{eventBytes};           // bytes in memory; for a flash or a card a class of yours with size() and read()
+static tcp::DeviceServer<model, {.files = 2}> server{    // how many files the firmware offers
+    resource::file(telemetry::protocol::identity::path, identity),
+    resource::file("/logs/events.csv", events)};
+```
+
+A text is given as its bytes: `resource::BytesFile events{std::as_bytes(std::span(text))};`. More of that is in one place: [how a firmware offers a file](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md).
+
+| I want | Write |
+| --- | --- |
+| the copies somewhere else | in `Device.qml`: `files.folder: "D:/bench/devices"` |
+| no copies: files are only downloaded, not opened | in `Device.qml`: `files.folder: ""`, and leave out the line `TelemetryFilesTabs` |
+| a button that fetches one file | `Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }`. It replaces what is there |
+| to say why there is no list | `Label { text: Device.files.problem }` |
+
+What was saved, and where, is a line of the panel *Log* at the bottom of the window. A download that failed is there too, and among the problems,
+with *Try again*.
+
 ### Make it yours
 
 How long the thermostat has been on is `system/Uptime`. An element for it, beside the others in `Main.qml`:
@@ -281,7 +333,7 @@ colour or text in the running window at once. A new element makes the window ane
 
 ## 4. What is ready
 
-Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
+Each goes into `Main.qml` with a line.
 
 | I want | A line |
 | --- | --- |
@@ -298,6 +350,7 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 | all about the one chosen there, and its editor | `EndpointPanel { provider: Device.provider }` |
 | a table of values, read by themselves | `WatchlistPanel { provider: Device.provider; collapsible: false }` |
 | several changes, sent together | `BatchPanel { provider: Device.provider }` |
+| the device's files, each opened in a tab | `TelemetryFilesPanel { files: Device.files }`, and beside it `TelemetryFilesTabs { files: Device.files }` |
 
 ### What was recorded
 
@@ -307,7 +360,7 @@ values go into a file on this computer, and are there after a restart too.
 In `CMakeLists.txt` one word more in each of the two lines, `qml_recording`:
 
 ```cmake
-find_package(TelemetryUX 1.8 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.11 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
@@ -337,11 +390,11 @@ device has none of them, the panel says so in its middle, and nothing is recorde
 look. The button with its time, *Today 14:02 ▾*, lists the others. If the cable comes off, or the disk is full for a while, the same run goes on
 afterwards. The time between is a band with its reason, *Not recorded 14:20–14:24, 4 min: no connection*; where it is narrow, point at it. What came
 before is safe, what was missed is lost. A device is known by its ID; one that says none is taken for the same one at the same port or address,
-and the band says that it may be another. A run that is *cut short* was not ended: the program or the computer stopped. All until then is there.
+and the band says that it may be another. A run that is *cut short* was not ended: the program or the computer stopped, or the disk was full to the end. All until then is there.
 
 **A day of a week** is a press on its name under the graph. Page Up and Page Down go to the day before and after.
 
-**The picture of a disk** saves readings as CSV. Every one of them, however far you are zoomed out:
+**The picture of a disk** saves readings as CSV, never over a recording. Every one of them, however far you are zoomed out:
 
 | In its list | What goes into the file |
 | --- | --- |
@@ -412,7 +465,7 @@ without them works the same. The lines below stand in [`examples/into_your_progr
 
 ```cmake
 list(APPEND CMAKE_PREFIX_PATH "C:/Telemetry/sdk" "C:/Telemetry/ux")
-find_package(TelemetryUX 1.8 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.11 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
 and at its end:
@@ -671,7 +724,8 @@ is otherwise, before anything can be pressed:
 | room/Limit | Range | 5 to 30 | 279 to 303 | Check your numbers; the build shows where |
 
 In a longer table what breaks your code stands first: values that are gone, or have another type or access. Then comes what builds as before and means
-something else, a unit or a range, as here. Both are in the warning colour. The rest asks little: another default, step or order, a new value.
+something else: a unit or a range, as here, or members of a struct that changed places, for numbers in braces land in others then. Both are in the warning colour. The rest asks little:
+another default or step, a new value.
 
 Then one of the three; each replaces `device/descriptor.bin` and no other file:
 
@@ -781,9 +835,10 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.8 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.11 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
 | a window with a file and a line | that is the mistake; the same is in the program's output |
+| a panel that says "This panel was not told whose files to show" | write `files: Device.files` into it; the program's output has its file and line |
 | a panel that says "This panel has no log" | write `log: Device.log` into it; the program's output has its file and line |
 | a panel that says "This panel was not told what to show" | write `history: past` into it, where `past` is the `id` of your `TelemetryHistory`; the program's output has its file and line |
 | "it has none of the values this program records" | compare the names in `paths` of `TelemetryRecorder` with those in the Device tree: `group/Name`, capitals count |

@@ -58,6 +58,57 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and
   `saveValuesTo()` then returns when it has begun; what is said comes when it is there. A few readings are waited for, a quarter of a second at most.
 
+## 1.11.0, with SDK 1.4.0 (December 2026)
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **The device's files in a program of your own, with two lines:** `TelemetryFilesPanel { files: Device.files }` is the list, with *Download…*, and
+  `TelemetryFilesTabs { files: Device.files }` beside it has a tab for each file that is opened: [the device's files](doc/QmlElements.md#the-devices-files). They need no width
+  and no height, and in a narrow window the list becomes the first of the tabs by itself. Nothing there changes the device. A new project has them on its page
+  *Files*, and asks for 1.11 or newer therefore; a project that is there already goes on asking for what it asked for.
+  - **In a window with a toolbar, menus, keys and questions of its own** the tabs leave them to it and are led from there: `toolsShown`, `takesTabKeys` and `questionsShown`, `show(file)`,
+    `close(files)`, `step(by)`, `viewers()`. The Telemetry client's Viewer is one. `FileViewer.programShown: false` takes *Your own Qt program…* away.
+- **A session has them**, `TelemetrySession.files`, in QML and in C++, with the models `list`, `transfers` and `opened` for `DeviceFilesPanel`,
+  `DeviceTransfersPanel` and `FileViewer`, which a program had to make in C++ before. Until something of it is used, nothing is asked of the device and no folder is made.
+  - `Device.files.download("/logs/events.csv", "D:/bench/today.csv")` saves a file, `downloadInto(paths, folder)` several. How it ended is in the
+    session's log; a failure is a problem with *Try again*.
+  - `Device.files.open("/cfg/settings.csv")` reads it into a copy on this computer, in the folder of its device inside `folder`: the program's own data
+    folder until another is said. `files.folder: ""` keeps nothing.
+  - **A copy that was changed is never read over by itself.** The device's file opens beside it, to be looked at and not changed, and a line over it says what is another in
+    the copy: "limit: 21.5 on the device, 23 in your copy". An earlier version of it that was another one is kept under the time it was read. `replaceCopy()`, and a download into a folder that has some of the files, wait for an
+    answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
+- **A change that was written to the device is not lost with the device's memory.** A device without a save has its old file again after a restart, and reading that took the place of the
+  only copy left. The copy is kept in `your versions` now, by `TelemetryFiles`; a host of `DeviceFileTransfers` alone does it in `setBeforeReplace`.
+- **Save goes over what another program wrote only when you say so.** With edits in the tab it took the place of the other one's, whatever the line over the file said. `FileViewer.save()` asks; `FileContent.save()` returns a
+  reason, and `otherOnDisk` is set, and `saveOver()` is the way on after an answer.
+- **Discard is about the files that the question named.** Another one may have edits by the time it is answered, from a second window: it is asked about then. `UnsavedChangesDialog.askAll(files, then)` is the way for a program;
+  `OpenFiles.saveAll()` and `discardAll()` stay as they were.
+- **The copies of a device without an ID** are under its address, which is no device ([which device it is](doc/QmlElements.md#which-device-it-is)). So the line beside a changed copy says that it may be another's, with the time
+  it was read; `factsOf(file).unsure` has the sentence for a window of one's own. A write that is stopped there says "changed there, or another device", and the log no longer calls another description "another firmware" alone.
+- **What another program writes into a file the moment it comes is that program's.** It was recorded as what the device had, no `≠` was shown, and the next reading replaced it.
+- **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
+  says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and gives its host the chance to keep what a file that
+  was read to be shown is about to replace (`setBeforeReplace`), and to say that it is not wanted any more (`setMayOpen`). A host that asked about what stands there gives
+  `download()` and `openIn()` what it asked about, a `DeviceFileTransfers::Place`, and no file of another size or time is replaced. A read that ends with its connection before the
+  first byte is a failure; it said "Cancelled". The ids of its rows are of the whole program now. What stands in `figures` is there
+  in parts, for a row without room for all of it: `amount` and `timeLeft`.
+- **The words of the files' panels, in every program that has them.** They say "on this computer" where they said "in the project", which only the client has. *Retry*
+  is *Try again*. A download that fails says why without "Stopped:" ("the device could not read it"), one that is cancelled "Cancelled, nothing saved", a file that is opened
+  "Opened". A program or a check that compares these words has to follow; words on the screen are not part of what is frozen.
+- **In Transfers no reason is cut.** One without room beside the name has a line of its own. While a file is read the rate gives way first, then the amount, and the
+  time left stays. The folder's picture is always there and not only under the pointer, and the row that runs is brought into sight. A row tried again says how often.
+  - `openingsShown: false` leaves out what is read to be shown, which its tab says. `writeAgainRequested(id, overwrite)`: with a handler, *Write anyway*, *Write
+    again* and *Try again* of a write are its to do; without one a press writes, as before.
+- **The device's list:** a file that cannot be read, or whose copy was changed, says so over its whole row, and in *Properties*. The keys show on its first row the moment
+  they come. A folder's menu names Ctrl+S only while no file is chosen, for with files chosen the key takes those. `quiet` and `openable` are for a program of one's own.
+- **A file that was read has the keys**, where they stayed on a *Cancel* that nobody saw any more.
+- **A file that is shown from before what is on the disk says so**, on its tab and in a line over it, for as long as edits, or some that were taken back, keep it: *Show it as it is now*.
+- **Members of a struct that changed places stand in the warning colour** in the table of a refused firmware, with the member and its place before and now: `Order`, "Ki 2nd, Kd 3rd", "Ki 3rd,
+  Kd 2nd". C++ that writes such a struct in braces still compiles, and its numbers land in other members. Its `weight` is `"misleads"`; it was `"minor"`.
+- **Ctrl+Tab in a tree, a table or the bytes** goes on to the window or the tabs around; it walked out of them as Tab does.
+- `FileViewer` can have *Download* and the words for a file that waits, and is told where *Save a copy as…* begins: `downloadOffered`, `waitingFor`, `ofDevice`, `changesOffered`,
+  `saveFolder`, `low`.
+
 ## 1.10.0, with SDK 1.4.0 (December 2026)
 
 **Update if you have two devices of one kind.** With the same firmware, and one connected after the other in the same window, 1.9.0 and before

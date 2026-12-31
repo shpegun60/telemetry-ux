@@ -1,0 +1,436 @@
+// The devices of these checks, and the line to them that can be turned to another one. MIT.
+#include "Checks.hpp"
+#include <integration/modbus/Server.hpp>
+#include <integration/qt/DeviceListener.hpp>
+#include <integration/tcp/DeviceServer.hpp>
+#include <integration/telemetry/v3/IdentityFile.hpp>
+#include <integration/telemetry/v3/ValuesFile.hpp>
+#include <resource/BytesFile.hpp>
+#include <telemetry/Telemetry.hpp>
+#include <telemetry/descriptor/Descriptor.hpp>
+#include <QtCore/QDir>
+#include <QtCore/QDirIterator>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QHash>
+#include <QtCore/QThread>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <map>
+#include <utility>
+
+namespace ux = telemetry::ux;
+namespace qt = telemetry::integration::qt;
+namespace tcp = telemetry::integration::tcp;
+using files::Who;
+
+namespace {
+float pressure = 2.5F;
+float flow = 7;
+constexpr telemetry::Model model{telemetry::group("pump", telemetry::field("Pressure", std::cref(pressure)).unit("bar"))};
+constexpr telemetry::Model newer{telemetry::group("pump", telemetry::field("Pressure", std::cref(pressure)).unit("bar"),
+                                                  telemetry::field("Flow", std::cref(flow)))};
+
+struct Content {
+	explicit Content(char first)
+	{
+		const auto fill = [first](auto& bytes) {
+			for (std::size_t i = 0; i < bytes.size(); ++i)
+				bytes[i] = std::byte(i % 20 == 19 ? '\n' : first + char(i % 7));
+		};
+		fill(settings);
+		fill(events);
+		fill(capture);
+	}
+	std::array<std::byte, 40> settings{};
+	std::array<std::byte, 300> events{};
+	std::array<std::byte, 60000> capture{};
+};
+
+const Content& contentOf(Who who)
+{
+	static const Content pump('a'), other('k');
+	return who == Who::Other || who == Who::OtherNameless ? other : pump;
+}
+
+// One that lets itself be named.
+struct Named : resource::telemetry::v3::IdentityFile {
+	resource::WriteResult write(resource::Cursor cursor, resource::Input bytes, bool final) noexcept
+	{
+		std::string_view name;
+		if (cursor != 0 || !final || check(bytes, name) != resource::Status::Ok || !rename(name))
+			return {resource::Status::InvalidData, cursor};
+		const auto taken = static_cast<std::uint32_t>(bytes.size());
+		return {resource::Status::Ok, taken, taken, true};
+	}
+	resource::SaveResult save(resource::Cursor cursor) noexcept { return {resource::Status::Ok, cursor, true}; }
+};
+
+// The settings of a pump: written, and kept until it restarts.
+struct Settings {
+	std::array<std::byte, 40>& bytes;
+	resource::FileSize size() const noexcept { return resource::FileSize(bytes.size()); }
+	resource::ReadResult read(resource::Cursor cursor, resource::Output out) const noexcept
+	{
+		if (cursor > bytes.size())
+			return {resource::Status::InvalidCursor, cursor};
+		const auto n = std::min<std::size_t>(out.size(), bytes.size() - std::size_t(cursor));
+		std::memcpy(out.data(), bytes.data() + cursor, n);
+		return {resource::Status::Ok, cursor + n, std::uint32_t(n), cursor + n == bytes.size()};
+	}
+	resource::WriteResult write(resource::Cursor cursor, resource::Input in, bool final) noexcept
+	{
+		if (cursor + in.size() > bytes.size())
+			return {resource::Status::InvalidCursor, cursor};
+		std::memcpy(bytes.data() + cursor, in.data(), in.size());
+		return {resource::Status::Ok, cursor + in.size(), std::uint32_t(in.size()), final};
+	}
+};
+
+struct Served {
+	explicit Served(Who who) : content(contentOf(who))
+	{}
+	virtual ~Served() = default;
+	// Of a file that is not one of the three.
+	virtual void change(const QString&, char) {}
+	virtual void breaks(const QString&) {}
+	Content content;
+	quint16 port = 0;
+};
+
+template<const auto& Model>
+struct ServedOf final : Served {
+	explicit ServedOf(Who who)
+	    : Served(who), settings{content.settings}, events{content.events}, capture{content.capture}
+	{
+		if (who == Who::Pump || who == Who::Newer)
+			good = identity.set("L-0001", "Pump", "P1", who == Who::Newer ? "1.1" : "1.0");
+		else if (who == Who::Other)
+			good = identity.set("L-0002", "Pump", "P1", "1.0");
+		good = good && listener.listen(0);
+		port = quint16(listener.port());
+	}
+	bool good = true;
+	Settings settings;
+	resource::BytesFile events, capture;
+	Named identity;
+	tcp::DeviceServer<Model, {.rxBytes = 4096, .txBytes = 8192, .files = 4, .partOfModel = true}> server{
+	    resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/settings.csv", settings),
+	    resource::file("/logs/events.csv", events), resource::file("/data/capture.bin", capture)};
+	qt::DeviceListener listener{server};
+};
+
+// A file in memory, of which the second half may be out of order.
+struct Ram {
+	QByteArray bytes;
+	bool broken = false;
+	resource::FileSize size() const noexcept { return resource::FileSize(bytes.size()); }
+	resource::ReadResult read(resource::Cursor cursor, resource::Output out) const noexcept
+	{
+		if (cursor > resource::Cursor(bytes.size()))
+			return {resource::Status::InvalidCursor, cursor};
+		if (broken && cursor >= resource::Cursor(bytes.size()) / 2)
+			return {resource::Status::InternalError, cursor};
+		const auto n = std::min<std::size_t>(out.size(), std::size_t(bytes.size()) - std::size_t(cursor));
+		std::memcpy(out.data(), bytes.constData() + cursor, n);
+		return {resource::Status::Ok, cursor + n, std::uint32_t(n), cursor + n == resource::Cursor(bytes.size())};
+	}
+};
+// Written, and never read.
+struct Secret {
+	resource::FileSize size() const noexcept { return 32; }
+	resource::WriteResult write(resource::Cursor cursor, resource::Input in, bool final) noexcept
+	{
+		return {resource::Status::Ok, cursor + in.size(), std::uint32_t(in.size()), final};
+	}
+};
+
+float temperature = 20.6F, limit = 22;
+constexpr telemetry::Model room{telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)).unit("°C"),
+                                                 telemetry::field("Limit", std::ref(limit)).unit("°C").range(5.0F, 30.0F))};
+constexpr auto roomMap = telemetry::modbus::map<room>();
+constexpr telemetry::descriptor::Descriptor roomDescriptor{room};
+
+QByteArray dayOf(int minutes, double from)
+{
+	QByteArray out = "time,temperature,limit,heating\n";
+	double now = from;
+	for (int minute = 0; minute < minutes; ++minute) {
+		const double wanted = minute > 420 && minute < 1320 ? 21.5 : 18;
+		now += now < wanted ? 0.05 : -0.02;
+		out += QByteArray::number(minute / 60).rightJustified(2, '0') + ':' + QByteArray::number(minute % 60).rightJustified(2, '0') + ',' +
+		       QByteArray::number(now, 'f', 2) + ',' + QByteArray::number(wanted, 'f', 1) + ',' + (now < wanted ? "1" : "0") + '\n';
+	}
+	return out;
+}
+
+const QHash<QString, QByteArray>& kitchenFiles()
+{
+	static const auto all = [] {
+		QHash<QString, QByteArray> out;
+		out[files::day] = dayOf(1440, 18.4);
+		out[QStringLiteral("/logs/2026-12-26.csv")] = dayOf(860, 18.2);
+		out[files::week] = "time,event,value\n2026-12-25 22:00:00,night,18.0\n2026-12-26 07:00:00,day,21.5\n2026-12-26 08:12:33,restart,\n"
+		                   "2026-12-26 09:41:07,limit,22.0\n2026-12-26 11:20:18,window open,19.4\n2026-12-26 11:26:51,window closed,18.9\n"
+		                   "2026-12-26 13:12:44,limit refused,28.0\n2026-12-26 13:13:20,limit,23.5\n2026-12-26 14:05:12,limit,22.0\n";
+		out[QStringLiteral("/config/events.csv")] = "event,sound\nlimit refused,on\nwindow open,off\n";
+		out[files::notes] = "Thermostat, kitchen\nInstalled 2026-11-03\nSensor on the inner wall, 1.4 m\n";
+		out[files::json] = "{\n  \"limit\": 21.5,\n  \"night\": { \"from\": \"22:00\", \"to\": \"07:00\", \"limit\": 18.0 },\n  \"sensor\": \"inner wall\",\n"
+		                   "  \"report\": { \"every\": 60, \"to\": \"/logs\" },\n  \"display\": { \"unit\": \"C\", \"off after\": 30 }\n}\n";
+		QByteArray bytes(200 * 1024, '\0');
+		for (qsizetype at = 0; at < bytes.size(); ++at)
+			bytes[at] = char((at * 7) ^ (at >> 5));
+		out[files::big] = bytes;
+		return out;
+	}();
+	return all;
+}
+
+struct Kitchen final : Served {
+	Kitchen() : Served(Who::Kitchen)
+	{
+		for (auto each = all.cbegin(); each != all.cend(); ++each)
+			each.value()->bytes = kitchenFiles().value(each.key());
+		good = identity.set("T-0001", "Thermostat, kitchen", "Training device", "1.0") && listener.listen(0);
+		port = quint16(listener.port());
+	}
+	void change(const QString& path, char to) override
+	{
+		if (auto* file = all.value(path))
+			file->bytes[file->bytes.size() / 2] = to;
+	}
+	void breaks(const QString& path) override
+	{
+		for (auto each = all.cbegin(); each != all.cend(); ++each)
+			each.value()->broken = each.key() == path;
+	}
+
+	bool good = false;
+	Ram day25, day26, events, capture, settings, others, notes;
+	const QHash<QString, Ram*> all{{files::day, &day25}, {QStringLiteral("/logs/2026-12-26.csv"), &day26}, {files::week, &events}, {files::big, &capture},
+	                               {files::json, &settings}, {QStringLiteral("/config/events.csv"), &others}, {files::notes, &notes}};
+	Secret key;
+	resource::telemetry::v3::IdentityFile identity;
+	telemetry::modbus::Server<roomMap> modbus;
+	alignas(32) std::array<std::byte, room.maxScratch() + 1> scratch{};
+	telemetry::Workspace workspace{scratch};
+	decltype(resource::telemetry::v3::ValuesFile{roomDescriptor, std::declval<telemetry::Workspace&>()}) values{roomDescriptor, workspace};
+	tcp::DeviceServer<room, {.rxBytes = 1024, .txBytes = 2048, .files = 10, .modbus = true, .partOfModel = true}> server{
+	    modbus, resource::file("/logs/2026-12-25.csv", day25), resource::file("/logs/2026-12-26.csv", day26), resource::file("/logs/events.csv", events),
+	    resource::file("/logs/capture.bin", capture), resource::file("/config/settings.json", settings), resource::file("/config/events.csv", others),
+	    resource::file("/config/service.key", key), resource::file("/notes.txt", notes), resource::file("/telemetry/values.bin", values),
+	    resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+};
+
+struct Bare final : Served {
+	Bare() : Served(Who::Bare)
+	{
+		good = identity.set("T-0001", "Thermostat, kitchen", "Training device", "1.0") && listener.listen(0);
+		port = quint16(listener.port());
+	}
+	bool good = false;
+	resource::telemetry::v3::IdentityFile identity;
+	tcp::DeviceServer<room, {.files = 1, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+};
+} // namespace
+
+struct files::Address::Impl {
+	QThread thread;
+	QObject there;
+	std::map<Who, std::unique_ptr<Served>> served;
+	std::unique_ptr<QTcpServer> line;
+	quint16 port = 0;
+	std::atomic<qint64> received = 0;
+	std::atomic<int> delay = 0;
+
+	Served& of(Who who)
+	{
+		auto& device = served[who];
+		if (!device)
+			device = who == Who::Newer || who == Who::NewerNameless ? std::unique_ptr<Served>(std::make_unique<ServedOf<newer>>(who))
+			         : who == Who::Kitchen ? std::make_unique<Kitchen>()
+			         : who == Who::Bare    ? std::unique_ptr<Served>(std::make_unique<Bare>())
+			                               : std::make_unique<ServedOf<model>>(who);
+		return *device;
+	}
+	void turn(Who who) { target = of(who).port; }
+	void connected()
+	{
+		while (auto* host = line->nextPendingConnection()) {
+			auto* device = new QTcpSocket(host);
+			// A small answer waits for nobody.
+			host->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+			device->connectToHost(QHostAddress::LocalHost, target);
+			const auto pass = [device, host, this] {
+				if (device->state() != QAbstractSocket::ConnectedState)
+					return;
+				const auto bytes = host->readAll();
+				received += bytes.size();
+				device->write(bytes);
+			};
+			QObject::connect(device, &QTcpSocket::connected, host, [device, pass] {
+				device->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+				pass();
+			});
+			QObject::connect(host, &QTcpSocket::readyRead, device, pass);
+			// A line that was cut has an answer on its way still, for as long as it takes to be gone.
+			const auto back = [host](const QByteArray& bytes) {
+				if (host->state() == QAbstractSocket::ConnectedState)
+					host->write(bytes);
+			};
+			QObject::connect(device, &QTcpSocket::readyRead, host, [device, host, back, this] {
+				const auto bytes = device->readAll();
+				if (const int late = delay)
+					QTimer::singleShot(late, Qt::PreciseTimer, host, [back, bytes] { back(bytes); });
+				else
+					back(bytes);
+			});
+			QObject::connect(host, &QTcpSocket::disconnected, host, [host, device] {
+				device->disconnectFromHost();
+				host->deleteLater();
+			});
+			QObject::connect(device, &QTcpSocket::disconnected, host, [host] { host->disconnectFromHost(); });
+		}
+	}
+	quint16 target = 0;
+};
+
+files::Address::Address(Who who) : impl_(std::make_unique<Impl>())
+{
+	impl_->there.moveToThread(&impl_->thread);
+	impl_->thread.start();
+	bool good = false;
+	QMetaObject::invokeMethod(&impl_->there, [&] {
+		impl_->line = std::make_unique<QTcpServer>();
+		QObject::connect(impl_->line.get(), &QTcpServer::newConnection, impl_->line.get(), [this] { impl_->connected(); });
+		good = impl_->line->listen(QHostAddress::LocalHost);
+		impl_->port = impl_->line->serverPort();
+		impl_->turn(who);
+	}, Qt::BlockingQueuedConnection);
+	CHECK(good);
+}
+
+files::Address::~Address()
+{
+	QMetaObject::invokeMethod(&impl_->there, [this] {
+		impl_->line.reset();
+		impl_->served.clear();
+	}, Qt::BlockingQueuedConnection);
+	impl_->thread.quit();
+	impl_->thread.wait();
+}
+
+quint16 files::Address::port() const
+{
+	return impl_->port;
+}
+
+void files::Address::turn(Who who)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->turn(who); }, Qt::BlockingQueuedConnection);
+}
+
+void files::Address::change(Who who, const QString& path, char to)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] {
+		if (who == Who::Kitchen)
+			return impl_->of(who).change(path, to);
+		auto& content = impl_->of(who).content;
+		(path == settings ? content.settings[0] : path == events ? content.events[0] : content.capture[0]) = std::byte(to);
+	}, Qt::BlockingQueuedConnection);
+}
+
+void files::Address::breaks(const QString& path)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->of(Who::Kitchen).breaks(path); }, Qt::BlockingQueuedConnection);
+}
+
+void files::Address::cut()
+{
+	QMetaObject::invokeMethod(&impl_->there, [this] {
+		for (auto* host : impl_->line->findChildren<QTcpSocket*>(Qt::FindDirectChildrenOnly))
+			host->abort();
+	}, Qt::BlockingQueuedConnection);
+}
+
+void files::Address::slow(int milliseconds)
+{
+	impl_->delay = milliseconds;
+}
+
+qint64 files::Address::received() const
+{
+	return impl_->received;
+}
+
+QByteArray files::bytesOf(Who who, const QString& path)
+{
+	if (who == Who::Kitchen)
+		return kitchenFiles().value(path);
+	const auto& content = contentOf(who);
+	const auto of = [](const auto& bytes) { return QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())); };
+	return path == settings ? of(content.settings) : path == events ? of(content.events) : of(content.capture);
+}
+
+QString files::folderOf(Who who)
+{
+	return who == Who::Pump || who == Who::Newer ? QStringLiteral("Pump [L-0001]") : who == Who::Other ? QStringLiteral("Pump [L-0002]")
+	       : who == Who::Kitchen || who == Who::Bare ? QStringLiteral("Thermostat, kitchen [T-0001]")
+	                                                 : QString();
+}
+
+bool files::await(const std::function<bool()>& done, int milliseconds)
+{
+	QElapsedTimer time;
+	time.start();
+	QTimer wake;
+	wake.setTimerType(Qt::PreciseTimer);
+	wake.start(5);
+	while (!done() && time.elapsed() < milliseconds)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
+	return done();
+}
+
+bool files::connected(ux::TelemetrySession& session)
+{
+	return session.connected() && session.connection()->identityState() != qt::ConnectionSession::IdentityState::Reading;
+}
+
+bool files::connects(ux::TelemetrySession& session)
+{
+	return await([&] { return session.connected() || session.connecting() || session.open(); }) && await([&] { return connected(session); });
+}
+
+bool files::idle(ux::TelemetryFiles& files)
+{
+	return await([&] { return files.transfers()->activeCount() == 0; }, 30000);
+}
+
+QByteArray files::read(const QString& file)
+{
+	QFile in(file);
+	return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray("not there");
+}
+
+bool files::write(const QString& file, const QByteArray& bytes)
+{
+	QFile out(file);
+	return QDir().mkpath(QFileInfo(file).absolutePath()) && out.open(QIODevice::WriteOnly | QIODevice::Truncate) && out.write(bytes) == bytes.size();
+}
+
+QStringList files::listed(const QString& folder)
+{
+	QStringList all;
+	for (QDirIterator each(folder, QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories); each.hasNext();) {
+		const auto info = each.nextFileInfo();
+		all << info.absoluteFilePath() + (info.isDir() ? QString() : QStringLiteral(" %1 %2").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch()));
+	}
+	all.sort();
+	return all;
+}

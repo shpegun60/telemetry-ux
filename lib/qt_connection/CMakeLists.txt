@@ -24,6 +24,12 @@ target_include_directories(telemetry_ux_qt_connection PUBLIC
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(telemetry_ux_qt_connection PUBLIC
     TelemetryUX::reading TelemetryUX::dynamic_configurator Telemetry::qt_connection)
+# In every program that has a session, and in no hurry: made small. Not DescriptorContent and ValuesContent: the copy of a whole
+# descriptor or of many values would take a third longer.
+set_source_files_properties(
+    Telemetry/UX/DeviceFilesModel.cpp Telemetry/UX/DeviceFileTransfers.cpp  Telemetry/UX/TelemetryCodecs.cpp
+    Telemetry/UX/DeviceFileLive.cpp Telemetry/UX/CapabilityContent.cpp Telemetry/UX/ModbusMapContent.cpp
+    PROPERTIES COMPILE_OPTIONS "$<$<AND:$<CXX_COMPILER_ID:GNU,Clang,AppleClang>,$<CONFIG:Release,RelWithDebInfo>>:-Os>")
 # GCC 13 at -O3 reports the shared_ptr a request's completion captures, held
 # in a std::optional inside the SDK's DelegateSlot, as maybe uninitialized:
 # GCC's known false positive for engaged optionals (bug 80635); Clang and

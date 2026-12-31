@@ -15,6 +15,8 @@ Rectangle {
     property string countMost: ""
     property string countLeast: ""
     property bool open: true
+    // Without it the name is a name alone.
+    property bool foldable: true
     default property alias tools: row.data
     signal foldRequested()
 
@@ -44,7 +46,7 @@ Rectangle {
         FoldTitle {
             id: fold
             objectName: "panelFold"
-            visible: header.titled
+            visible: header.titled && header.foldable
             text: header.title
             countText: header.countText
             checked: header.open
@@ -56,6 +58,15 @@ Rectangle {
             ToolTip.visible: hovered || visualFocus
             ToolTip.delay: 700
             ToolTip.text: header.open ? qsTr("Fold %1 to one line").arg(header.title) : qsTr("Open %1").arg(header.title)
+        }
+        Label {
+            objectName: "panelName"
+            visible: header.titled && !header.foldable
+            Layout.leftMargin: Type.spacing
+            Layout.minimumWidth: implicitWidth
+            text: header.title
+            font.weight: Type.headingWeight
+            color: Theme.textPrimary
         }
     }
     Rectangle {

@@ -3503,6 +3503,22 @@ void namelessByHand(const QString& root)
 	}
 	std::printf("three connections made by hand: %d runs\n", int(QSet<QString>(runs.cbegin(), runs.cend()).size()));
 	CHECK(runs.removeDuplicates() == 0);
+	// Opened by the session at one place, and then by hand at another: that is not the place it knows.
+	session.setPort(int(one.listener.port()));
+	CHECK(session.open() && await([&] { return recorder.recording() && recorder.saved() > 3; }, 20000));
+	const auto opened = recorder.runId();
+	bool gone = false;
+	CHECK(await([&] {
+		if (!gone && !session.connection()->busy()) {
+			gone = true;
+			session.close();
+		}
+		return gone && !session.connected() && !recorder.recording();
+	}));
+	CHECK(session.connection()->connectTcpReference(QStringLiteral("127.0.0.1"), other.listener.port()) &&
+	      await([&] { return recorder.recording() && recorder.saved() > 3; }, 20000));
+	std::printf("opened at one place and by hand at another: %s\n", recorder.runId() == opened ? "THE SAME RUN" : "two runs");
+	CHECK(recorder.runId() != opened);
 	recorder.setActive(false);
 }
 // A device that says no ID is taken for the one from before the break at the same address and with the same description,

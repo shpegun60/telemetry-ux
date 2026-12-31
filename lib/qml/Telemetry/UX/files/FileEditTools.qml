@@ -49,7 +49,7 @@ RowLayout {
         disabledReason: tools.readOnly
         text: !tools.content ? qsTr("Edit the bytes of the file in the Viewer")
             : tools.editing ? qsTr("Stop editing %1").arg(tools.fileName)
-            : tools.onDevice ? qsTr("Edit the bytes of %1 - the copy in the project").arg(tools.fileName)
+            : tools.onDevice ? qsTr("Edit the bytes of %1, the copy on this computer").arg(tools.fileName)
             : qsTr("Edit the bytes of %1").arg(tools.fileName)
         onClicked: tools.editing ? tools.viewer.stopEditing() : tools.viewer.startEditing()
     }
@@ -58,8 +58,8 @@ RowLayout {
         iconName: "save"
         enabled: !!tools.content && tools.content.modified && !tools.writing
         text: !tools.content ? qsTr("Save the file in the Viewer")
-            : tools.onDevice ? qsTr("Save %1 in the project. The device's file is unchanged.").arg(tools.fileName)
-            : qsTr("Save %1 in the project").arg(tools.fileName)
+            : tools.onDevice ? qsTr("Save %1 on this computer. The device's file is unchanged.").arg(tools.fileName)
+            : qsTr("Save %1 on this computer").arg(tools.fileName)
         shortcutText: qsTr("Ctrl+S")
         onClicked: tools.viewer.save()
     }

@@ -8,6 +8,7 @@
 #include "ArrayReader.hpp"
 #include "DescriptionRows.hpp"
 #include "SessionLog.hpp"
+#include "TelemetryFiles.hpp"
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/NumberArrays.hpp>
@@ -123,8 +124,9 @@ void TelemetrySession::prepare(TelemetryLog* log)
 	connect(&session_, &ConnectionSession::admissionChanged, this, &TelemetrySession::findArrays);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
-	// Last: it writes down what all of the above has made of a change.
+	// Last but for the files: it writes down what all of the above has made of a change.
 	sessionLog_ = std::make_unique<SessionLog>(*this, bool(own_), log);
+	files_ = new TelemetryFiles(*this, sessionLog_->log(), !log);
 }
 
 // The device of `device` is known by its description before it says who it is, and one that
@@ -139,6 +141,7 @@ void TelemetrySession::tellDevice()
 TelemetrySession::~TelemetrySession()
 {
 	// Its provider is the binding's, which goes with the members.
+	delete files_;
 	delete reader_;
 	delete arrays_;
 	// Nothing is told to an object that is going.
@@ -332,8 +335,10 @@ void TelemetrySession::remember()
 	// A connection that was asked for elsewhere, in C++ or by the program's own hand, begins.
 	const bool began = session_.connecting() && !connecting_ && !asking_;
 	connecting_ = session_.connecting();
-	if (began)
+	if (began) {
 		heldTo_ = session_.types();
+		place_.clear(); // nobody has said where to
+	}
 	lookAtRefusal();
 	// Asked for in a way that never reached the session, it tells of the one before.
 	if (refusalPast_)
@@ -535,6 +540,16 @@ TelemetryLog* TelemetrySession::log() const
 	return &sessionLog_->log();
 }
 
+TelemetryFiles* TelemetrySession::files() const
+{
+	return files_;
+}
+
+QString TelemetrySession::place() const
+{
+	return place_;
+}
+
 ConnectionSession* TelemetrySession::connection()
 {
 	return &session_;
@@ -628,10 +643,10 @@ bool TelemetrySession::begin()
 		if (!alive)
 			return false;
 		wanted_ = true;
-		openedAt_ = link_->label();
+		place_ = link_->label();
 		ask();
 		if (openedAnew_)
-			sessionLog_->opening(openedAt_);
+			sessionLog_->opening(place_);
 		const bool begun = session_.connectTransport(std::move(transport));
 		if (alive)
 			asked(begun);
@@ -651,10 +666,10 @@ bool TelemetrySession::begin()
 	if (!alive)
 		return false;
 	wanted_ = true;
-	openedAt_ = QStringLiteral("%1:%2").arg(host).arg(port_);
+	place_ = QStringLiteral("%1:%2").arg(host).arg(port_);
 	ask();
 	if (openedAnew_)
-		sessionLog_->opening(openedAt_);
+		sessionLog_->opening(place_);
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
 	if (alive)
 		asked(begun);

@@ -72,6 +72,7 @@ source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions *
 # A program of one's own from the device's descriptor.bin asks the host (1.8.0): until the client's window has been used.
 qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(*
 qml Telemetry.UX FileViewer.qml signal programRequested(*
+qml Telemetry.UX FileViewer.qml property bool programShown*
 # The host's word that it hears a write; the step that brings the device's files may do it otherwise.
 qml Telemetry.UX FileEditTools.qml property bool writeOffered
 
@@ -144,3 +145,43 @@ member Telemetry.Recording telemetry::ux::RecordedTraces property wholeRuns: boo
 member Telemetry.Recording telemetry::ux::RecordedTraces method countSavings()
 member Telemetry.Recording telemetry::ux::RecordedTraces method saveReadings(*
 member Telemetry.Recording telemetry::ux::RecordedTraces method fileBytes()*
+
+# The device's files of a session, and their two panels (1.11.0): until the client stands on them, and somebody has them in
+# a program of their own. The internal files are the panels' own.
+qml* Telemetry TelemetryFilesPanel*
+qml* Telemetry TelemetryFilesTabs*
+qmldir Telemetry internal File*
+# What those panels ask of the ones that are frozen.
+qml* Telemetry.UX CodeLine*
+qml Telemetry.UX DeviceFilesPanel.qml property bool quiet*
+qml Telemetry.UX DeviceFilesPanel.qml property bool openable*
+qml Telemetry.UX DeviceFilesPanel.qml readonly property bool ownApart*
+qml Telemetry.UX DeviceFilesPanel.qml function choose(*
+qml Telemetry.UX DeviceFilesPanel.qml function selectEverything(*
+qml Telemetry.UX DeviceFilesPanel.qml function unfold(*
+qml Telemetry.UX DeviceTransfersPanel.qml property bool openingsShown*
+qml Telemetry.UX DeviceTransfersPanel.qml readonly property int shown*
+qml Telemetry.UX DeviceTransfersPanel.qml signal writeAgainRequested(*
+qml Telemetry.UX FileViewer.qml property bool downloadOffered*
+qml Telemetry.UX FileViewer.qml property bool ofDevice*
+qml Telemetry.UX FileViewer.qml property string waiting*
+qml Telemetry.UX FileViewer.qml property bool changesOffered*
+qml Telemetry.UX FileViewer.qml property bool reloadAsks*
+qml Telemetry.UX FileViewer.qml property alias saveFolder*
+qml Telemetry.UX FileViewer.qml property bool low*
+qml Telemetry.UX FileViewer.qml readonly property alias footerText*
+qml Telemetry.UX FileViewer.qml readonly property bool ownBytes*
+qml Telemetry.UX FileViewer.qml signal downloadRequested(*
+qml Telemetry.UX FileViewer.qml signal copySaved(*
+qml Telemetry.UX HexPane.qml property bool restoreOffered*
+qml Telemetry.UX HexPane.qml property url saveFolder*
+qml Telemetry.UX HexPane.qml signal copySaved(*
+header Telemetry/TelemetryFiles.hpp
+member Telemetry Telemetry/TelemetryFiles *
+type Telemetry Telemetry/TelemetryFiles *
+member Telemetry Telemetry/TelemetrySession 1.0 property files: *
+# Its three models as QML sees them through it; their C++ is as frozen as it was.
+member Telemetry telemetry::ux::OpenFiles *
+qml Telemetry.UX UnsavedChangesDialog.qml function askAll(files, then)
+type Telemetry telemetry::ux::OpenFiles *
+type Telemetry telemetry::ux::DeviceFile*

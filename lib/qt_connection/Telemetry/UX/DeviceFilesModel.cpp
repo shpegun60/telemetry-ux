@@ -722,7 +722,9 @@ QVariantMap DeviceFilesModel::fileAt(const QModelIndex& index) const
 		return {};
 	QVariantList one;
 	collect(at, one);
-	return one.front().toMap();
+	auto file = one.front().toMap();
+	file.insert(QStringLiteral("copyDiffers"), data(index, CopyDiffersRole));
+	return file;
 }
 
 QString DeviceFilesModel::pathAt(const QModelIndex& index) const

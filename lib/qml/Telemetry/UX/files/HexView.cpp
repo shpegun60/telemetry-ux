@@ -1247,7 +1247,8 @@ void HexView::keyPressEvent(QKeyEvent* event)
 			break;
 		case Qt::Key_Tab:
 			// Hex, then text, then out: the editor is two tab stops, never a trap.
-			if (textPane_ || !textColumn_) {
+			// With Ctrl it is the tabs' around.
+			if (textPane_ || !textColumn_ || (event->modifiers() & Qt::ControlModifier)) {
 				QQuickPaintedItem::keyPressEvent(event);
 				return;
 			}
@@ -1255,7 +1256,7 @@ void HexView::keyPressEvent(QKeyEvent* event)
 			changed();
 			break;
 		case Qt::Key_Backtab:
-			if (!textPane_) {
+			if (!textPane_ || (event->modifiers() & Qt::ControlModifier)) {
 				QQuickPaintedItem::keyPressEvent(event);
 				return;
 			}

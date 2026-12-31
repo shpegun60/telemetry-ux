@@ -241,6 +241,9 @@ class FileContent final : public QObject {
 	Q_PROPERTY(QString fingerprint READ fingerprint NOTIFY changed)
 	Q_PROPERTY(QString referenceFingerprint READ referenceFingerprint NOTIFY editChanged)
 	Q_PROPERTY(QString connectedFingerprint READ connectedFingerprint NOTIFY contextChanged)
+	// The last save() was refused: what is on the disk is neither what was read here nor what is shown, so another program, or a
+	// download, wrote it. A host asks, and then saveOver(). May still change.
+	Q_PROPERTY(bool otherOnDisk READ otherOnDisk NOTIFY editChanged)
 	// Why this copy's bytes are not edited here, in a sentence, or empty:
 	// what the host's lookup says of the device's path - a file the
 	// connection itself makes or uses, such as the descriptor. A file from
@@ -324,6 +327,9 @@ public:
 	// Says, for a device's path, why its copy is not edited here; empty when it may be.
 	using ReadOnlyLookup = std::function<QString(const QString& devicePath)>;
 	void setReadOnlyLookup(const ReadOnlyLookup* lookup) noexcept { readOnlyLookup_ = lookup; }
+	// The same by the file on this computer: one that is only looked at, whatever the device allows. May still change.
+	using ShownOnlyLookup = std::function<QString(const QString& localFile)>;
+	void setShownOnlyLookup(const ShownOnlyLookup* lookup) noexcept { shownOnlyLookup_ = lookup; }
 	QString readOnlyReason() const;
 	// The device file's live reader, made on first use and kept with this
 	// content: null for a file from disk, or when the host reads no device.
@@ -367,8 +373,13 @@ public:
 	bool overwriteRuns(const std::vector<Run>& runs, const QString& text);
 	// Writes the bytes as edited to localFile, through a temporary file so a
 	// failure leaves the old copy whole; the text, table and codec are read
-	// again from them. Empty when written, else why not.
+	// again from them. Empty when written, else why not. What another program
+	// wrote there since is not replaced: otherOnDisk then.
 	Q_INVOKABLE QString save();
+	// The same after the answer to that: over what the last save() found there,
+	// and nothing newer. May still change.
+	Q_INVOKABLE QString saveOver();
+	bool otherOnDisk() const noexcept { return !other_.isEmpty(); }
 	// Writes the bytes as edited to another file; this copy keeps its edits.
 	Q_INVOKABLE QString saveCopyAs(const QUrl& file);
 	// localFile as a URL, for a file dialog's first choice.
@@ -479,6 +490,7 @@ private:
 	const LiveFactory* liveFactory_ = nullptr;
 	const ReferenceLookup* referenceLookup_ = nullptr;
 	const ReadOnlyLookup* readOnlyLookup_ = nullptr;
+	const ShownOnlyLookup* shownOnlyLookup_ = nullptr;
 	QByteArray reference_;
 	QString referenceLabel_;
 	bool hasReference_ = false, referenceWritten_ = false, deviceChanged_ = false;
@@ -495,6 +507,9 @@ private:
 	QByteArray bytes_;
 	// The bytes as on disk: what an edit is told from, and Discard goes back to.
 	QByteArray saved_;
+	// The sum of what save() found there instead.
+	QByteArray other_;
+	QString write(bool over);
 	qint64 edited_ = 0;
 	bool editing_ = false;
 	bool writing_ = false;
@@ -542,6 +557,8 @@ public:
 	void setReferenceLookup(FileContent::ReferenceLookup lookup) { referenceLookup_ = std::move(lookup); }
 	// Which device files are not edited here, and why (FileContent::readOnlyReason).
 	void setReadOnlyLookup(FileContent::ReadOnlyLookup lookup) { readOnlyLookup_ = std::move(lookup); }
+	// Which files of this computer are only looked at, and why. May still change.
+	void setShownOnlyLookup(FileContent::ShownOnlyLookup lookup) { shownOnlyLookup_ = std::move(lookup); }
 	// Opens a local copy of devicePath (empty for a file from disk), or reads
 	// it again when that copy is already open - not one with edits not saved;
 	// returns its row.
@@ -564,6 +581,11 @@ public:
 	Q_INVOKABLE QString codecForPath(const QString& devicePath) const;
 	// The files with edits not saved, by name: a host asks before it quits.
 	Q_INVOKABLE QStringList modifiedNames() const;
+	// The same by their places, in the same order; and those alone saved or discarded, for a question that named them: others may
+	// have edits by the time it is answered. UnsavedChangesDialog.askAll() does it. May still change.
+	Q_INVOKABLE QStringList modifiedFiles() const;
+	Q_INVOKABLE QString saveFiles(const QStringList& files);
+	Q_INVOKABLE void discardFiles(const QStringList& files);
 	// Saves every file with edits; empty when all were written, else the first reason.
 	Q_INVOKABLE QString saveAll();
 	Q_INVOKABLE void discardAll();
@@ -587,6 +609,7 @@ private:
 	FileContent::LiveFactory liveFactory_;
 	FileContent::ReferenceLookup referenceLookup_;
 	FileContent::ReadOnlyLookup readOnlyLookup_;
+	FileContent::ShownOnlyLookup shownOnlyLookup_;
 	std::vector<std::unique_ptr<FileContent>> files_;
 };
 } // namespace telemetry::ux

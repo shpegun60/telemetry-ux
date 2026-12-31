@@ -40,11 +40,14 @@
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QVariantMap>
 #include <QtCore/QAbstractListModel>
+#include <QtCore/QDateTime>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace telemetry::ux {
@@ -128,7 +131,15 @@ public:
 		UploadRole,   // a copy written to the device
 		OutcomeRole,  // Outcome
 		StepRole,     // Step, while an upload runs
-		IdRole        // stable decimal string, never reused (safe in QML)
+		IdRole,       // stable decimal string, never reused (safe in QML)
+		// How often the row was begun: 1, and one more for each retry(). While it waits, the file
+		// that runs and how far that is, "capture.bin, 30 %"; "" otherwise. Two parts of FiguresRole of a
+		// file that is read, for a row without room for all of it: "96 / 128 KiB", and "about 1 s left",
+		// "" while that is not known. The four may still change.
+		TriesRole,
+		WaitingForRole,
+		AmountRole,
+		TimeLeftRole
 	};
 	Q_ENUM(Role)
 
@@ -149,6 +160,18 @@ public:
 	// says so; retry() then replaces that one.
 	Q_INVOKABLE int download(const QString& path, int fileIndex, qulonglong size,
 	                         const QString& localFile);
+	// What stands at a place on this computer: nothing, or a file of that size and time. What a person was asked about,
+	// and with that what a download may replace: anything else that stands there by the end stays.
+	struct Place {
+		bool there = false;
+		qint64 size = 0;
+		QDateTime changed;
+		static Place of(const QString& path);
+		friend bool operator==(const Place&, const Place&) = default;
+	};
+	// The same for a place that somebody was asked about, or that was looked at before: `was` is what stood there then,
+	// however long ago, and nothing that came since is replaced. openIn() has it too. May still change.
+	int download(const QString& path, int fileIndex, qulonglong size, const QString& localFile, const Place& was);
 	// The same, read to be shown: viewer gets a tab for it at once
 	// (OpenFiles::reading), which follows the read's progress and then shows the
 	// file, or says why it could not be read. The row reads "Opening", and
@@ -158,6 +181,8 @@ public:
 	// bytes as read are kept (setKeepDeviceBytes); without it none are.
 	Q_INVOKABLE int openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size,
 	                       const QString& localFile, const QString& deviceFolder = {});
+	int openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size, const QString& localFile,
+	           const QString& deviceFolder, const Place& was);
 	// Writes localFile, a saved copy inside deviceFolder (the connected
 	// device's folder), to the device's file path at fileIndex, whole: the
 	// device's file is read first and, unless overwrite, must still be what
@@ -170,9 +195,15 @@ public:
 	Q_INVOKABLE int upload(const QString& path, int fileIndex, const QString& localFile,
 	                       const QString& deviceFolder = {}, bool overwrite = false,
 	                       QObject* viewer = nullptr);
+	// SHA-256 of what the device sent for that row, once it was read whole and has its place; empty before. What stands
+	// there may be somebody's by then. May still change.
+	QByteArray sumOf(const QString& id) const;
 	// Whether an upload of localFile is running or waiting; summaryChanged
 	// says when it may have changed.
 	Q_INVOKABLE bool uploading(const QString& localFile) const;
+	// What the read or the write of localFile waits for, as WaitingForRole says it; "" when it
+	// waits for nothing. summaryChanged says when it may have changed. May still change.
+	Q_INVOKABLE QString waitingFor(const QString& localFile) const;
 	// Cancels the read that writes localFile, if one is running or waiting;
 	// never an upload of it, which a closed tab must not cut part way.
 	Q_INVOKABLE void cancelFor(const QString& localFile);
@@ -270,6 +301,18 @@ public:
 	// it: it would no longer be true.
 	void setKeepDeviceBytes(bool keep) noexcept { keepDeviceBytes_ = keep; }
 
+	// What stands at localFile is about to give way to a file that was read to be shown (openIn), by the
+	// row's id: a host that wants it moves it out of the way. A reason in words keeps it there, and the row ends
+	// Failed with that. Only what was there when the file was asked for comes here: what somebody wrote
+	// since is kept without asking. It destroys nothing of this model. May still change.
+	using BeforeReplace = std::function<QString(const QString& id, const QString& localFile)>;
+	void setBeforeReplace(BeforeReplace before) { beforeReplace_ = std::move(before); }
+	// Whether a file may still be read to be shown at localFile, by the row's id: asked as its read begins, and again before
+	// it takes its place, which may be minutes later, or a retry() of an old row. A reason in words ends the row Failed with
+	// that, and nothing is written there. It destroys nothing of this model. May still change.
+	using MayOpen = std::function<QString(const QString& id, const QString& localFile)>;
+	void setMayOpen(MayOpen may) { mayOpen_ = std::move(may); }
+
 	int rowCount(const QModelIndex& parent = {}) const override;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 	QHash<int, QByteArray> roleNames() const override;
@@ -290,17 +333,28 @@ Q_SIGNALS:
 
 private:
 	bool keepDeviceBytes_ = false, allowChanges_ = true;
-	quint64 lastJobId_ = 0;
+	BeforeReplace beforeReplace_;
+	MayOpen mayOpen_;
+	// Of every model of the program: two sessions may say of their files in one log.
+	static inline quint64 lastJobId_ = 0;
 	struct Job;
 	class Notification;
 	bool inUse(const QString& folder, QObject* viewer) const;
-	int queue(const QString& path, int fileIndex, qulonglong size, const QString& localFile,
+	int queue(const QString& path, int fileIndex, qulonglong size, const QString& localFile, const Place& was,
 	          OpenFiles* viewer, const QString& deviceFolder = {});
 	void schedulePoll();
 	void poll();
 	// Starts live_ for the transfer that has just begun.
 	void keepLive();
 	void startNext();
+	// The row to begin next, -1 for none: the first that waits, but a file to be shown goes before
+	// the downloads that wait. Never before a write: that may be of the same copy.
+	int nextWaiting() const;
+	QString runningText() const;
+	// What a read says of itself while it runs.
+	bool stalled(const Job& job) const;
+	bool rateTrusted(const Job& job) const;
+	double secondsLeft(Job& job) const;
 	// Ends every upload that has not begun to write.
 	void stopUploads();
 	bool beginUpload(Job& job);

@@ -43,10 +43,9 @@ TreeViewDelegate {
     required property string accessMark
     required property string accessWords
     required property string statError
-    // The project's copy saved differently from the device's bytes as read:
-    // how many bytes, and when those were read (FL-1e).
+    // The copy on this computer saved differently from the device's bytes as
+    // read: how many bytes (FL-1e).
     required property real copyDiffers
-    required property var copyReadAt
 
     // The panel's column widths, so every row and the header line up.
     property real sizeWidth: 72
@@ -54,6 +53,8 @@ TreeViewDelegate {
     property real markWidth: 16
     property bool kindShown: true
     property bool accessShown: true
+    // How many are selected inside is said on a folded folder only, and in words.
+    property bool quiet: false
     // Where each of the panel's columns starts, and where Name ends, from the
     // tree's left edge (CO-1): the cells stand there whatever this row's
     // indent, so they line up with the heading in the user's order.
@@ -76,18 +77,9 @@ TreeViewDelegate {
                                      : strong ? Theme.selectedForeground : Theme.textSecondary
     readonly property string unreadableText: qsTr("Can't be read from the device, so it can't be downloaded")
     readonly property bool copyDiffersShown: !isFolder && copyDiffers > 0
-    // "12:04", with the date when not today.
-    function timeText(when) {
-        if (!when || !(when instanceof Date) || isNaN(when.getTime()))
-            return ""
-        return when.toDateString() === new Date().toDateString()
-               ? when.toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
-               : when.toLocaleString(Qt.locale(), Locale.ShortFormat)
-    }
     readonly property string copyTip: !copyDiffersShown ? ""
-        : copyDiffers === 1
-          ? qsTr("The project's copy differs from this file as read at %1: 1 byte. Open it to write or restore.").arg(timeText(copyReadAt))
-          : qsTr("The project's copy differs from this file as read at %1: %L2 bytes. Open it to write or restore.").arg(timeText(copyReadAt)).arg(copyDiffers)
+        : copyDiffers === 1 ? qsTr("Your copy on this computer has 1 changed byte. Opening the file leaves it as it is.")
+                            : qsTr("Your copy on this computer has %L1 changed bytes. Opening the file leaves it as it is.").arg(copyDiffers)
     readonly property int unreadableInside: fileCount - readableInside
     // "3 of 6 files selected", and why a folder's click left some out.
     readonly property string insideText: (unreadableInside > 0
@@ -161,13 +153,18 @@ TreeViewDelegate {
     Accessible.name: (isFolder ? qsTr("%2, folder, %1").arg(spokenSize).arg(name)
                      : programFile ? qsTr("%4, %1, used by the program, %2, %3").arg(kindText).arg(spokenSize).arg(accessWords).arg(name)
                      : qsTr("%4, %1, %2, %3").arg(kindText).arg(spokenSize).arg(accessWords).arg(name))
-                     + (copyDiffersShown ? qsTr(", the project's copy differs") : "")
+                     + (copyDiffersShown ? qsTr(", your copy on this computer is changed") : "")
     Accessible.description: unreadable ? unreadableText : isFolder && selectedInside > 0 ? insideText
                           : copyDiffersShown ? copyTip : ""
     Accessible.selectable: !isFolder
     Accessible.selected: highlighted
 
     background: TreeRowFill { row: fileRow }
+    // What a row has to say of itself it says over all of it; its icon and its letters say their own.
+    HoverHandler { id: rowHover }
+    ToolTip.visible: rowHover.hovered && !iconHover.hovered && !accessHover.hovered && !insideHover.hovered && ToolTip.text.length > 0
+    ToolTip.delay: 700
+    ToolTip.text: unreadable ? unreadableText : copyTip
     // The cells at the panel's columns; Name ends where the heading's does.
     contentItem: Item {
         id: cells
@@ -201,7 +198,7 @@ TreeViewDelegate {
                 color: fileRow.textColor
                 // Room for the mark, which stands right after the name.
                 rightPadding: copyMark.visible ? copyMark.implicitWidth + Type.tight : 0
-                // The project's copy is saved differently from this file as read.
+                // The copy on this computer is saved differently from this file as read.
                 Label {
                     id: copyMark
                     objectName: "deviceFileCopyDiffers"
@@ -212,10 +209,6 @@ TreeViewDelegate {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "≠"
                     color: fileRow.strong ? Theme.selectedForeground : Theme.info
-                    HoverHandler { id: copyHover }
-                    ToolTip.visible: copyHover.hovered
-                    ToolTip.delay: 300
-                    ToolTip.text: fileRow.copyTip
                     Accessible.ignored: true
                 }
             }
@@ -225,14 +218,14 @@ TreeViewDelegate {
             Label {
                 id: inside
                 objectName: "deviceFileSelectedInside"
-                visible: fileRow.isFolder && fileRow.selectedInside > 0
+                visible: fileRow.isFolder && fileRow.selectedInside > 0 && !(fileRow.quiet && fileRow.expanded)
                 Layout.minimumWidth: implicitHeight
                 leftPadding: 4
                 rightPadding: 4
                 horizontalAlignment: Text.AlignHCenter
                 font.pointSize: Type.caption
                 color: fileRow.focused ? Theme.selectedForeground : Theme.textPrimary
-                text: qsTr("%L1").arg(fileRow.selectedInside)
+                text: fileRow.quiet ? qsTr("%L1 selected").arg(fileRow.selectedInside) : qsTr("%L1").arg(fileRow.selectedInside)
                 background: Rectangle {
                     radius: height / 2
                     color: fileRow.focused ? Theme.stateSelected : Theme.stateSelectedInactive
