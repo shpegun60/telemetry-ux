@@ -19,6 +19,7 @@
 #ifndef TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #define TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #pragma once
+#include <Telemetry/TelemetryFiles.hpp>
 #include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/QuietClose.hpp>
@@ -127,6 +128,9 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// call of the elements and of the panels, and what the program adds itself. Shown by a
 	// TelemetryLogPanel { log: dev.log }. May still change.
 	Q_PROPERTY(telemetry::ux::TelemetryLog* log READ log CONSTANT)
+	// The device's files: opened here, saved where the program says. It asks nothing of the device and makes no folder
+	// until something of it is used. May still change.
+	Q_PROPERTY(telemetry::ux::TelemetryFiles* files READ files CONSTANT)
 	// Put into the Watchlist as typed in its "+" row, once the first device is
 	// there: a struct's or a group's path gives all its values, one this device
 	// has not a row that says so. What the person does with the list after
@@ -201,6 +205,7 @@ public:
 	QVariantMap device() const;
 	DynamicConfiguratorProvider* provider() const;
 	TelemetryLog* log() const;
+	TelemetryFiles* files() const;
 	integration::qt::ConnectionSession* connection();
 
 	// Connects to host and port; false, with problem saying why, when they name
@@ -236,6 +241,7 @@ Q_SIGNALS:
 private:
 	friend class ArrayReader;
 	friend class SessionElement;
+	friend class TelemetryFiles;
 	friend class TelemetryField;
 	friend class TelemetryArray;
 	friend class TelemetryCall;
@@ -247,6 +253,8 @@ private:
 	// Why no value of a device can be had while none is connected.
 	QString absence() const;
 	void refuse(const QString& why);
+	// Where the device is that was connected to last; "" where the program connects.
+	QString place() const;
 	// What open() refused was the address, or the link, of then.
 	void readdressed();
 	bool begin();
@@ -299,6 +307,8 @@ private:
 	ValueReader* reader_ = nullptr;
 	ArrayReader* arrays_ = nullptr;
 	std::unique_ptr<SessionLog> sessionLog_;
+	TelemetryFiles* files_ = nullptr;
+	QString place_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
 	// Why the last attempt ended, while it is made again (problem).

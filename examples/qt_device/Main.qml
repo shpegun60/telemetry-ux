@@ -40,11 +40,26 @@ TelemetryWindow {
             Button { text: "Warmer"; enabled: limit.writable; onClicked: { last = heating; heating.warmer() } }
             Button { text: "Restart"; enabled: restart.available; onClicked: { last = restart; restart.execute() } }
         }
-        Label {
-            text: last === limit ? limit.writeOutcomeText : last === restart ? restart.outcomeText : last === heating ? heating.said : ""
-            wrapMode: Text.Wrap; Layout.fillWidth: true
+        RowLayout {
+            Label {
+                text: last === limit ? limit.writeOutcomeText : last === restart ? restart.outcomeText : last === heating ? heating.said : ""
+                wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            TabBar {
+                id: pages
+                TabButton { text: "Plot" }
+                TabButton { text: "Files" }
+            }
         }
-        TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"]; Layout.fillWidth: true; Layout.fillHeight: true }
+        StackLayout {
+            currentIndex: pages.currentIndex
+            TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"] }
+            RowLayout {
+                spacing: 0
+                TelemetryFilesPanel { files: Device.files }
+                TelemetryFilesTabs { files: Device.files }
+            }
+        }
         TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }
     }
 }

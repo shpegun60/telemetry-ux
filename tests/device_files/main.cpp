@@ -974,8 +974,8 @@ void whatCameMeanwhile(qt::ConnectionSession& session, DeviceFilesModel& files, 
 	CHECK(ended(transfers, first) == State::Failed && bytesOf(running) == "written while it was read");
 	CHECK(ended(transfers, second) == State::Failed && bytesOf(came) == "a person's");
 	CHECK(ended(transfers, third) == State::Failed && bytesOf(changed) == "a person's, longer");
-	CHECK(said(second) == QStringLiteral("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
-	CHECK(said(third) == QStringLiteral("Not saved: the file there was changed meanwhile and was kept. Retry replaces it."));
+	CHECK(said(second) == QStringLiteral("Not saved: a file came there meanwhile and was kept. Try again replaces it."));
+	CHECK(said(third) == QStringLiteral("Not saved: the file there was changed meanwhile and was kept. Try again replaces it."));
 	// What was seen when it was asked for is replaced, and what is gone is no reason.
 	CHECK(ended(transfers, fourth) == State::Saved && sameBytes(same, eventsBytes));
 	CHECK(ended(transfers, fifth) == State::Saved && sameBytes(gone, eventsBytes));
@@ -1006,7 +1006,7 @@ void whatCameMeanwhile(qt::ConnectionSession& session, DeviceFilesModel& files, 
 	auto* shown = open.contentFor(copy);
 	CHECK(shown && await([&] { return !shown->loading() && transfers.activeCount() == 0; }));
 	CHECK(bytesOf(copy) == "edited and saved" &&
-	      shown->problem() == QStringLiteral("Could not read events.csv: The copy here was changed meanwhile and was kept. Reading it again replaces it."));
+	      shown->problem() == QStringLiteral("events.csv was not read: The copy here was changed meanwhile and was kept. Reading it again replaces it."));
 }
 
 // Host paths and operation identity stay unambiguous; publication callbacks
@@ -1180,7 +1180,7 @@ void transferSafety(qt::ConnectionSession& session, DeviceFilesModel& files, con
 	CHECK(changing.connectTcpReference(QStringLiteral("127.0.0.1"), next.listener.serverPort()));
 	CHECK(await([&] { return changing.ready(); }));
 	CHECK(changing.discoveredPaths()[1] != path && !previous.retry(0));
-	CHECK(previous.data(previous.index(0), DeviceFileTransfers::ResultRole).toString().contains(QStringLiteral("connection changed")) &&
+	CHECK(previous.data(previous.index(0), DeviceFileTransfers::ResultRole).toString().contains(QStringLiteral("the connection is another one now")) &&
 	      !QFile::exists(cancelledLocal));
 	// A fresh request must also use the current index for its advertised path.
 	DeviceFileTransfers wrongIndex(&changing);
@@ -1270,13 +1270,15 @@ void uploads(const QString& folder)
 	      content->hasReference() && content->referenceDiffers() == 0 &&
 	      content->referenceLabel().contains(QStringLiteral("as written")));
 
-	// The device changed since it was read: nothing written; written anyway
-	// when the row is tried again with overwrite.
+	// The device changed since it was read, or is another one, for this one does
+	// not say which it is: nothing written; written anyway when the row is tried
+	// again with overwrite.
 	keptStore.bytes.fill(std::byte{'c'});
 	CHECK(put(local, QByteArray(16, 'd')));
 	row = upload("/cfg/kept.bin", local);
 	CHECK(ended(transfers, row) == State::Failed && outcome(row) == Outcome::Changed &&
-	      result(row).contains(QStringLiteral("changed after it was read at")) &&
+	      result(row).startsWith(QStringLiteral("Not written: the device's file is not the one that was read at ")) &&
+	      result(row).endsWith(QStringLiteral(": changed there, or another device")) &&
 	      keptStore.bytes[0] == std::byte{'c'} && keptStore.applied == 1);
 	CHECK(retried(row, true) == State::Written && outcome(row) == Outcome::Checked &&
 	      keptStore.bytes[0] == std::byte{'d'} && keptStore.saves == 2);
@@ -1287,7 +1289,7 @@ void uploads(const QString& folder)
 	CHECK(put(stray, QByteArray(16, 'e')));
 	row = transfers.upload(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), stray, device);
 	CHECK(ended(transfers, row) == State::Failed && outcome(row) == Outcome::NotKnown &&
-	      result(row).contains(QStringLiteral("nothing in the project records")) && keptStore.bytes[0] == std::byte{'d'});
+	      result(row).contains(QStringLiteral("what the device had is not known")) && keptStore.bytes[0] == std::byte{'d'});
 	CHECK(put(stray, QByteArray(16, 'd')) &&
 	      DeviceBytes::keep(device, stray, QStringLiteral("/cfg/unkept.bin"), QDateTime::currentDateTime()).isEmpty());
 	row = transfers.upload(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), stray, device);
@@ -1713,7 +1715,7 @@ void openInViewer(qt::ConnectionSession& session, DeviceFilesModel& files, const
 	CHECK(wrong->loaded() && !wrong->hasReference() && !telemetry::ux::DeviceBytes::find(kept) &&
 	      transfers.data(transfers.index(wrongRow), DeviceFileTransfers::ResultRole)
 	          .toString()
-	          .startsWith(QStringLiteral("Opened in the Viewer · the device's bytes were not kept")));
+	          .startsWith(QStringLiteral("Opened · the device's bytes were not kept")));
 	open.close(open.rowOf(kept));
 
 	// A copy that cannot be written: the tab says why, and no reading is left.
@@ -1731,7 +1733,7 @@ void openInViewer(qt::ConnectionSession& session, DeviceFilesModel& files, const
 	CHECK(failed && await([&] {
 		return !failed->loading();
 	}));
-	CHECK(!failed->loaded() && failed->problem().startsWith(QStringLiteral("Could not read events.csv: Could not write")));
+	CHECK(!failed->loaded() && failed->problem().startsWith(QStringLiteral("events.csv was not read: Could not write")));
 
 	// Cancel while reading: the read stops; the host closes the tab.
 	const auto cancelLocal = folder + QStringLiteral("/open/again.bin");
@@ -4735,6 +4737,25 @@ void fileEditing(const QString& folder)
 	      !open.contentFor(first)->loading());
 	open.discardAll();
 	CHECK(open.modifiedNames().isEmpty() && open.contentFor(first)->bytes() == QByteArray("A1111111"));
+	// Those that a question named, and no other that has edits by then.
+	open.contentFor(first)->overwrite(1, "D");
+	const auto named = open.modifiedFiles();
+	open.contentFor(second)->overwrite(1, "E");
+	CHECK(named == QStringList{first} && open.modifiedFiles() == QStringList({first, second}));
+	open.discardFiles(named);
+	CHECK(open.modifiedFiles() == QStringList{second} && open.contentFor(second)->bytes() == QByteArray("BE222222"));
+	open.contentFor(first)->overwrite(1, "F");
+	CHECK(open.saveFiles({first, folder + QStringLiteral("/not open")}).isEmpty() && onDisk(first) == QByteArray("AF111111") && onDisk(second) == QByteArray("B2222222"));
+	// Another program wrote there: neither save goes over it, until it is said of these very bytes.
+	CHECK(write(QStringLiteral("second.bin"), "theirs") == second && !open.saveAll().isEmpty() && open.contentFor(second)->otherOnDisk() && onDisk(second) == QByteArray("theirs"));
+	CHECK(write(QStringLiteral("second.bin"), "newer") == second && !open.contentFor(second)->saveOver().isEmpty() && onDisk(second) == QByteArray("newer"));
+	CHECK(open.contentFor(second)->saveOver().isEmpty() && !open.contentFor(second)->otherOnDisk() && !open.contentFor(second)->modified() && onDisk(second) == QByteArray("BE222222"));
+	// Without a refusal before it nothing is agreed. What is there already, and what is there no more, stand in nobody's way.
+	open.contentFor(second)->overwrite(2, "G");
+	CHECK(write(QStringLiteral("second.bin"), "BEG22222") == second && open.contentFor(second)->save().isEmpty());
+	open.contentFor(second)->overwrite(2, "H");
+	CHECK(write(QStringLiteral("second.bin"), "theirs") == second && !open.contentFor(second)->saveOver().isEmpty() && onDisk(second) == QByteArray("theirs"));
+	CHECK(QFile::remove(second) && open.contentFor(second)->save().isEmpty() && onDisk(second) == QByteArray("BEH22222"));
 
 	// Edits never copy the file: the working copy parts from the one on disk
 	// once, and every edit after writes in place.

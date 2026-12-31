@@ -346,14 +346,14 @@ void rows()
 	CHECK(told == all);
 	// First what breaks the code, then what quietly means something else, then the rest; by path in each.
 	const QStringList wanted{QStringLiteral("breaks type room/Level"),       QStringLiteral("breaks access room/Settings"), QStringLiteral("breaks gone room/Temperature"),
-	                         QStringLiteral("misleads unit room/Limit"),     QStringLiteral("misleads range room/Limit"),   QStringLiteral("minor added room/AirTemperature"),
-	                         QStringLiteral("minor default room/Humidity"),  QStringLiteral("minor step room/Humidity"),    QStringLiteral("minor order room/Settings")};
+	                         QStringLiteral("misleads unit room/Limit"),     QStringLiteral("misleads range room/Limit"),   QStringLiteral("misleads order room/Settings"),
+	                         QStringLiteral("minor added room/AirTemperature"), QStringLiteral("minor default room/Humidity"), QStringLiteral("minor step room/Humidity")};
 	for (const auto& each : order)
 		std::printf("  %s\n", qUtf8Printable(each));
 	CHECK(order == wanted);
-	// The two orders of a struct's members, by their names.
-	const auto turned = rows.last().toMap();
-	CHECK(turned.value(QStringLiteral("was")) == QStringLiteral("target, mode") && turned.value(QStringLiteral("is")) == QStringLiteral("mode, target") &&
+	// Members of a struct that changed places: which, and where each was and is. What C++ writes in braces still compiles, and lands in others.
+	const auto turned = rows[whats.indexOf(QStringLiteral("order"))].toMap();
+	CHECK(turned.value(QStringLiteral("was")) == QStringLiteral("target 1st, mode 2nd") && turned.value(QStringLiteral("is")) == QStringLiteral("target 2nd, mode 1st") &&
 	      turned.value(QStringLiteral("advice")) == QStringLiteral("Check your numbers; the build shows where"));
 	for (const auto* what : {"added", "gone", "type", "access", "unit", "range", "step", "default", "order"})
 		CHECK(whats.contains(QLatin1String(what)));
@@ -543,7 +543,7 @@ void inBar()
 	for (int at = 0; at < 8; ++at)
 		colours << colourAt(at);
 	std::printf("  %s\n", qUtf8Printable(colours.join(QStringLiteral(", "))));
-	CHECK(warning != ordinary && colours == QStringList({warning, warning, warning, warning + QStringLiteral(" parted"), warning, ordinary + QStringLiteral(" parted"), ordinary, ordinary}));
+	CHECK(warning != ordinary && colours == QStringList({warning, warning, warning, warning + QStringLiteral(" parted"), warning, warning, ordinary + QStringLiteral(" parted"), ordinary}));
 	CHECK(rowAt(0) == QStringList({QStringLiteral("Type"), QStringLiteral("u8"), QStringLiteral("i32"), QStringLiteral("Change your code; the build shows where")}));
 	CHECK(rowAt(2)[0] == QStringLiteral("Gone") && rowAt(2)[3] == QStringLiteral("Remove or replace it; the build shows where"));
 	CHECK(rowAt(3) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Check your numbers; the build shows where")}));
@@ -957,15 +957,39 @@ TelemetryWindow {
 	for (int at = 0; at < 60; ++at)
 		names << QStringLiteral("member%1").arg(at);
 	const auto was = names.join(QStringLiteral(", "));
-	names.swapItemsAt(3, 40);
+	// The last is the first now, and all others one further.
+	names.move(59, 0);
 	const auto is = names.join(QStringLiteral(", "));
 	qt::DescriptionChanges found;
 	using What = qt::DescriptionChange::What;
 	found.rows = {{What::Order, QStringLiteral("room/Settings"), QStringLiteral("target, mode"), QStringLiteral("mode, target")},
 	              {What::Order, QStringLiteral("room/Zones"), was, is},
-	              {What::Added, QStringLiteral("room/Zones.member60"), {}, QStringLiteral("f32")},
+	              {What::Added, QStringLiteral("room/Zones.member7.deep"), {}, QStringLiteral("f32")},
+	              // Of so many that the SDK names only some nobody can tell the places; and the device's own values, one after another, are nothing.
+	              {What::Order, QStringLiteral("room/Many"), QStringLiteral("..., a, b, ... (90 members)"), QStringLiteral("..., b, a, ... (90 members)")},
+	              {What::Order, {}, QStringLiteral("room/Limit, room/Wave"), QStringLiteral("room/Wave, room/Limit")},
 	              {What::Unit, QStringLiteral("room/Limit"), QStringLiteral("\u00b0C"), QStringLiteral("K")}};
-	root->setProperty("changes", ux::descriptionRows(found));
+	const auto rows = ux::descriptionRows(found);
+	QStringList told;
+	for (const auto& row : rows)
+		told << row.toMap().value(QStringLiteral("weight")).toString() + QLatin1Char(' ') + row.toMap().value(QStringLiteral("path")).toString() + QStringLiteral(": ") + row.toMap().value(QStringLiteral("was")).toString().left(40);
+	std::printf("  %s\n", qUtf8Printable(told.join(QStringLiteral("\n  "))));
+	CHECK(told == QStringList({QStringLiteral("misleads room/Limit: \u00b0C"), QStringLiteral("misleads room/Many: ..., a, b, ... (90 members)"), QStringLiteral("misleads room/Settings: target 1st, mode 2nd"),
+	                           QStringLiteral("misleads room/Zones: member0 1st, member1 2nd, member2 3rd, m"), QStringLiteral("minor : room/Limit, room/Wave"), QStringLiteral("minor room/Zones.member7.deep: ")}));
+	CHECK(rows[3].toMap().value(QStringLiteral("is")).toString().startsWith(QStringLiteral("member0 2nd, member1 3rd, member2 4th, ")) && rows[3].toMap().value(QStringLiteral("is")).toString().contains(QStringLiteral("member10 12th, member11 13th")) &&
+	      rows[3].toMap().value(QStringLiteral("was")).toString().contains(QStringLiteral("member20 21st, ")));
+	// With a member that is new or gone the others are told as they stand: {Kp, Ki, Kd} is {Limit, Kp, Kd, Ki}, and Ki is the fourth.
+	for (const auto& [what, member] : {std::pair{What::Added, "room/Gains.Limit"}, std::pair{What::Gone, "room/Gains.Limit"}, std::pair{What::Added, "room/Gains[][].Limit"}, std::pair{What::Added, "room/Gains2.Limit"}}) {
+		qt::DescriptionChanges both;
+		both.rows = {{What::Order, QStringLiteral("room/Gains"), QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")}, {what, QString::fromLatin1(member), {}, QStringLiteral("f32")}};
+		QStringList words;
+		for (const auto& row : ux::descriptionRows(both))
+			if (row.toMap().value(QStringLiteral("what")) == QStringLiteral("order"))
+				words << row.toMap().value(QStringLiteral("was")).toString() << row.toMap().value(QStringLiteral("is")).toString();
+		const bool elsewhere = QByteArray(member).startsWith("room/Gains2");
+		CHECK(words == (elsewhere ? QStringList({QStringLiteral("Ki 2nd, Kd 3rd"), QStringLiteral("Ki 3rd, Kd 2nd")}) : QStringList({QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")})));
+	}
+	root->setProperty("changes", rows);
 	for (const int width : {1000, 520, 300}) {
 		window->resize(width, 500);
 		CHECK(await([&] { return window->width() == width; }));
@@ -974,7 +998,7 @@ TelemetryWindow {
 		checks::collect(window->contentItem(), texts);
 		const bool columns = visual(window->contentItem(), "changesHead0");
 		CHECK(columns == (width > 300));
-		CHECK(texts.contains(columns ? QStringLiteral("target, mode") : QStringLiteral("was: target, mode")) && texts.contains(columns ? QStringLiteral("mode, target") : QStringLiteral("is now: mode, target")));
+		CHECK(texts.contains(columns ? QStringLiteral("target 1st, mode 2nd") : QStringLiteral("was: target 1st, mode 2nd")) && texts.contains(columns ? QStringLiteral("target 2nd, mode 1st") : QStringLiteral("is now: target 2nd, mode 1st")));
 		// The long ones: two lines, cut; pointed at, the whole.
 		std::vector<QQuickItem*> cut;
 		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
@@ -984,13 +1008,14 @@ TelemetryWindow {
 				look(child);
 		};
 		look(window->contentItem());
-		CHECK(cut.size() == 2 && cut[0]->property("text").toString().endsWith(was) && cut[1]->property("text").toString().endsWith(is));
+		const auto longWas = rows[3].toMap().value(QStringLiteral("was")).toString(), longIs = rows[3].toMap().value(QStringLiteral("is")).toString();
+		CHECK(cut.size() == 2 && cut[0]->property("text").toString().endsWith(longWas) && cut[1]->property("text").toString().endsWith(longIs));
 		QTest::mouseMove(window, cut[0]->mapToScene(QPointF(20, 8)).toPoint());
 		const auto tip = [&] {
 			QQmlExpression shown(qmlContext(cut[0]), cut[0], QStringLiteral("ToolTip.toolTip.visible ? ToolTip.toolTip.text : ''"));
 			return shown.evaluate().toString();
 		};
-		CHECK(await([&] { return tip().endsWith(was); }));
+		CHECK(await([&] { return tip().endsWith(longWas); }));
 		checks::calm(window);
 		if (const auto path = shots(QStringLiteral("changes-long-%1").arg(width)); !path.isEmpty())
 			CHECK(window->grabWindow().save(path));

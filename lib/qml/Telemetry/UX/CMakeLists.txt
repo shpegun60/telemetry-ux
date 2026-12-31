@@ -13,7 +13,7 @@ set(_qml
     controls/PathAddRow.qml controls/PathAddRowCandidate.qml plot/PlotAddChip.qml
     watchlist/WatchAddRow.qml BatchAddRow.qml BatchPanel.qml plot/TracePlot.qml
     controls/PlainToolTip.qml controls/Theme.qml controls/Type.qml controls/ProgressLine.qml
-    controls/LinkButton.qml files/DeviceFileRow.qml files/DeviceFileAccessLetter.qml
+    controls/LinkButton.qml controls/CodeLine.qml files/DeviceFileRow.qml files/DeviceFileAccessLetter.qml
     files/DeviceFilesPanel.qml files/FileViewer.qml files/HexPane.qml files/InspectorTable.qml
     files/DeviceFileMenu.qml files/DeviceTransfersPanel.qml controls/RowCheckBox.qml
     controls/Chevron.qml trees/TreeChevron.qml controls/FoldTitle.qml files/DeviceFileProperties.qml

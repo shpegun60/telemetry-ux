@@ -154,8 +154,16 @@ FocusScope {
     // dialog says; the copy's own name first. A problem is said on the status
     // line (copyProblem asks the viewer to show Hex).
     signal copyProblem(string problem)
+    // Restore the device's version is on offer in the host's menus.
+    property bool restoreOffered: true
+    // The folder it begins in; empty: the copy's own place and name.
+    property url saveFolder
+    signal copySaved(string localFile)
     function saveCopy() {
-        if (pane.content && pane.content.localFile.length > 0)
+        if (pane.saveFolder.toString().length > 0) {
+            copyDialog.currentFolder = pane.saveFolder
+            copyDialog.selectedFile = pane.saveFolder + "/" + encodeURIComponent(pane.fileName)
+        } else if (pane.content && pane.content.localFile.length > 0)
             copyDialog.selectedFile = pane.content.localUrl()
         copyDialog.open()
     }
@@ -239,8 +247,8 @@ FocusScope {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: !pane.content || pane.content.editedBytes === 1 ? qsTr("The changed byte goes back to the copy in the project.")
-                      : qsTr("%L1 changed bytes go back to the copy in the project.").arg(pane.content.editedBytes)
+                text: !pane.content || pane.content.editedBytes === 1 ? qsTr("The changed byte goes back to what is saved on this computer.")
+                      : qsTr("%L1 changed bytes go back to what is saved on this computer.").arg(pane.content.editedBytes)
             }
         }
         onDiscarded: {
@@ -257,8 +265,10 @@ FocusScope {
             pane.saveProblem = pane.content.saveCopyAs(selectedFile)
             if (pane.saveProblem.length > 0)
                 pane.copyProblem(pane.saveProblem)
-            else
+            else {
                 pane.Accessible.announce(qsTr("Saved a copy of %1").arg(pane.fileName))
+                pane.copySaved(selectedFile)
+            }
         }
     }
 
@@ -732,8 +742,8 @@ FocusScope {
                         // Short, so it fits beside the cursor's place; when the
                         // device's bytes were read is in the tooltip.
                         return pane.content.referenceDiffers === 1
-                               ? qsTr("Saved in the project · 1 byte differs from the device's")
-                               : qsTr("Saved in the project · %L1 bytes differ from the device's").arg(pane.content.referenceDiffers)
+                               ? qsTr("Changed on this computer · 1 byte differs from the device's")
+                               : qsTr("Changed on this computer · %L1 bytes differ from the device's").arg(pane.content.referenceDiffers)
                     const edited = pane.content.editedBytes
                     const state = pane.content.editing ? qsTr("Editing") : qsTr("Not saved")
                     return edited === 0 ? state
@@ -746,9 +756,10 @@ FocusScope {
                 ToolTip.text: readOnlyState ? pane.readOnly
                             : !editState && !deviceDiffers
                               ? qsTr("Same as %1").arg(pane.content ? pane.content.referenceLabel : "")
-                            : !editState ? qsTr("This copy is saved in the project and differs from %1; Restore the device's version puts them back")
+                            : !editState ? (pane.restoreOffered ? qsTr("This copy is saved on this computer and differs from %1. Restore the device's version puts it back.")
+                                                                : qsTr("This copy is saved on this computer and differs from %1."))
                                                 .arg(pane.content ? pane.content.referenceLabel : "")
-                            : pane.onDevice ? qsTr("Changed in the project's copy, not saved; the device's file is unchanged")
+                            : pane.onDevice ? qsTr("Changed here and not saved. The device's file is unchanged.")
                                             : qsTr("Changed, not saved")
                 Accessible.role: Accessible.StaticText
                 Accessible.description: ToolTip.text

@@ -198,9 +198,9 @@ int pressEverything(const Window& open)
 {
 	int pressed = 0;
 	const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
-		// The bar, the plot and the log are the library's, and held elsewhere.
+		// The bar, the plot, the files and the log are the library's, and held elsewhere.
 		if (!item->isVisible() || item->objectName().startsWith(QStringLiteral("connection")) || item->objectName() == QStringLiteral("telemetryPlot") ||
-		    item->objectName() == QStringLiteral("logPanel"))
+		    item->objectName() == QStringLiteral("logPanel") || item->objectName() == QStringLiteral("filesPanel") || item->objectName() == QStringLiteral("fileTabs"))
 			return;
 		const bool slides = item->property("stepSize").isValid() && item->property("from").isValid();
 		if (slides || item->metaObject()->indexOfSignal("clicked()") >= 0) {
@@ -238,7 +238,8 @@ void everything()
 	QTest::qWait(200);
 	const int pressed = pressEverything(open);
 	std::fprintf(stderr, "%d controls pressed: %d writes, %d calls\n", pressed, counted::writes, counted::calls);
-	CHECK(pressed == 3);
+	// The slider, two buttons, and the names of two pages.
+	CHECK(pressed == 5);
 	auto* heating = open.shown->findChild<Heating*>();
 #ifdef STARTER_ONLY_SHOWS
 	CHECK(!open.session->allowChanges() && counted::writes == 0 && counted::calls == 0 && counted::limit == 21.5F);
@@ -427,13 +428,25 @@ void window(const QString& path)
 	QTest::qWait(300);
 	auto* log = open->item("logPanel");
 	CHECK(log && log->height() > 150);
-	for (auto* each : {plot, log}) {
-		const auto corner = each->mapToItem(open->shown->contentItem(), QPointF(each->width(), each->height()));
-		CHECK(corner.x() <= 480.5 && corner.y() <= 560.5 && each->height() > 100);
-	}
 	if (!shots.isEmpty())
 		CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-small.png")));
+	for (auto* each : {plot, log}) {
+		const auto corner = each->mapToItem(open->shown->contentItem(), QPointF(each->width(), each->height()));
+		if (corner.x() > 480.5 || corner.y() > 560.5 || each->height() <= 100)
+			std::printf("  %s: to %.0f, %.0f, %.0f high\n", qPrintable(each->objectName()), corner.x(), corner.y(), each->height());
+		CHECK(corner.x() <= 480.5 && corner.y() <= 560.5 && each->height() > 100);
+	}
 	open->shown->resize(900, 600);
+	QTest::qWait(300);
+
+	// The device's files, on the page of their own.
+	open->press(open->saying(QStringLiteral("Files")));
+	CHECK(await([&] { return open->item("filesPanel") && open->item("fileTabs") && open->item("deviceFilesTree"); }) && !open->item("telemetryPlot"));
+	QTest::qWait(300);
+	if (!shots.isEmpty())
+		CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-files.png")));
+	open->press(open->saying(QStringLiteral("Plot")));
+	CHECK(await([&] { return open->item("telemetryPlot") != nullptr; }));
 
 	// The device stopped and started again: said meanwhile, then everything goes on by itself.
 	program.kill();

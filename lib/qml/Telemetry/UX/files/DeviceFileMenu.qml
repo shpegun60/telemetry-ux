@@ -31,7 +31,7 @@ RowMenu {
     // On a file.
     RowMenuItem {
         objectName: "deviceFileMenuOpen"
-        offered: menu.kind === "file"
+        offered: menu.kind === "file" && menu.panel.openable
         text: qsTr("&Open%1\tEnter").arg(menu.why)
         font.bold: true
         able: menu.kind === "file" && menu.connected && menu.readable
@@ -40,7 +40,7 @@ RowMenu {
     Menu {
         id: openWith
         objectName: "deviceFileMenuOpenWith"
-        readonly property bool offered: menu.kind === "file"
+        readonly property bool offered: menu.kind === "file" && menu.panel.openable
         title: qsTr("Open &with")
         enabled: menu.kind === "file" && menu.connected && menu.readable
         RowMenuItem {
@@ -72,6 +72,8 @@ RowMenu {
         objectName: "deviceFileMenuDownload"
         offered: menu.kind === "file"
         text: qsTr("&Download…%1\tCtrl+S").arg(menu.why)
+        // What a double click does where nothing is opened.
+        font.bold: !menu.panel.openable
         able: menu.kind === "file" && menu.connected && menu.readable
         onTriggered: menu.panel.downloadRequested([menu.file])
     }
@@ -97,7 +99,9 @@ RowMenu {
         objectName: "deviceFileMenuDownloadFolder"
         offered: menu.kind === "folder"
         readonly property var inside: menu.kind === "folder" && menu.index && menu.index.valid ? menu.files.filesUnder(menu.index) : []
-        text: qsTr("&Download folder…%1\tCtrl+S").arg(inside.length === 0 ? qsTr(" (no readable files)") : "")
+        // With files chosen the key takes those.
+        text: qsTr("&Download folder…%1").arg(inside.length === 0 ? qsTr(" (no readable files)") : "")
+              + (menu.files.selectedCount === 0 ? "\t" + qsTr("Ctrl+S") : "")
         able: menu.connected && inside.length > 0
         onTriggered: menu.panel.downloadRequested(inside)
     }
@@ -155,7 +159,7 @@ RowMenu {
         offered: menu.kind === "empty"
         text: qsTr("Select &all files\tCtrl+A")
         able: menu.kind === "empty"
-        onTriggered: menu.files.selectAll()
+        onTriggered: menu.panel.selectEverything()
     }
 
     // Copy, on a file, a folder or a selection.

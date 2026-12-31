@@ -6,6 +6,7 @@
  */
 #include "FileContent.hpp"
 #include "DeviceBytes.hpp"
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
 #include <QtCore/QFileInfo>
@@ -361,6 +362,9 @@ UndoOutcome FileContent::applyBytes(const QVariantMap& state, const QStringList&
 
 QString FileContent::readOnlyReason() const
 {
+	if (shownOnlyLookup_ && *shownOnlyLookup_ && !localFile_.isEmpty())
+		if (const auto why = (*shownOnlyLookup_)(localFile_); !why.isEmpty())
+			return why;
 	if (devicePath_.isEmpty() || !readOnlyLookup_ || !*readOnlyLookup_)
 		return {};
 	return (*readOnlyLookup_)(devicePath_);
@@ -586,11 +590,38 @@ void FileContent::refreshReference()
 
 QString FileContent::save()
 {
+	return write(false);
+}
+
+QString FileContent::saveOver()
+{
+	return write(true);
+}
+
+QString FileContent::write(bool over)
+{
 	if (!loaded_ || localFile_.isEmpty())
 		return tr("There is no copy on disk to save to.");
+	const auto name = QFileInfo(localFile_).fileName();
 	QSaveFile file(localFile_);
-	if (!file.open(QIODevice::WriteOnly) || file.write(bytes_) != bytes_.size() || !file.commit())
-		return tr("Could not save %1: %2").arg(QFileInfo(localFile_).fileName(), file.errorString());
+	if (!file.open(QIODevice::WriteOnly) || file.write(bytes_) != bytes_.size())
+		return tr("Could not save %1: %2").arg(name, file.errorString());
+	// Looked at last, and by its bytes: some programs keep the time of what they change. A person said yes to what was there then.
+	if (QFile there(localFile_); there.open(QIODevice::ReadOnly)) {
+		const auto now = there.size() == saved_.size() || there.size() == bytes_.size() ? there.readAll() : QByteArray{};
+		if ((now != saved_ && now != bytes_) || now.size() != there.size()) {
+			QCryptographicHash sum(QCryptographicHash::Sha256);
+			if (!there.seek(0) || !sum.addData(&there) || !over || sum.result() != other_) {
+				other_ = sum.result();
+				file.cancelWriting();
+				Q_EMIT editChanged();
+				return tr("%1 was written here by another program, or by a download, after it was read. Save in its tab asks which one stays.").arg(name);
+			}
+		}
+	}
+	if (!file.commit())
+		return tr("Could not save %1: %2").arg(name, file.errorString());
+	other_.clear();
 	saved_ = bytes_;
 	edited_ = 0;
 	readAt_ = QDateTime::currentDateTime();
@@ -624,6 +655,7 @@ void FileContent::discard()
 		return;
 	Q_EMIT aboutToEdit();
 	bytes_ = saved_;
+	other_.clear();
 	edited_ = 0;
 	referenceDiffers_ = hasReference_ ? differing(bytes_, reference_) : 0;
 	history_.clear();
@@ -636,6 +668,7 @@ void FileContent::resetEdits()
 {
 	const bool had = editing_ || edited_ > 0 || history_.count() > 0;
 	saved_.clear();
+	other_.clear();
 	edited_ = 0;
 	editing_ = false;
 	history_.clear();
@@ -771,7 +804,7 @@ void FileContent::finishReading(bool read, const QString& reason)
 		return;
 	}
 	const auto name = QFileInfo(devicePath_.isEmpty() ? localFile_ : devicePath_).fileName();
-	problem_ = tr("Could not read %1: %2").arg(name, reason);
+	problem_ = tr("%1 was not read: %2").arg(name, reason);
 	Q_EMIT changed();
 }
 
@@ -969,6 +1002,33 @@ QStringList OpenFiles::modifiedNames() const
 	return names;
 }
 
+QStringList OpenFiles::modifiedFiles() const
+{
+	QStringList places;
+	for (const auto& file : files_)
+		if (file->modified())
+			places << file->localFile();
+	return places;
+}
+
+QString OpenFiles::saveFiles(const QStringList& files)
+{
+	const QPointer<OpenFiles> alive(this);
+	for (const auto& place : files)
+		if (auto* file = alive ? contentFor(place) : nullptr; file && file->modified())
+			if (const auto problem = file->save(); !problem.isEmpty())
+				return problem;
+	return {};
+}
+
+void OpenFiles::discardFiles(const QStringList& files)
+{
+	const QPointer<OpenFiles> alive(this);
+	for (const auto& place : files)
+		if (auto* file = alive ? contentFor(place) : nullptr)
+			file->discard();
+}
+
 QString OpenFiles::saveAll()
 {
 	for (const auto& file : files_)
@@ -1012,6 +1072,7 @@ int OpenFiles::append()
 	file->setLiveFactory(&liveFactory_);
 	file->setReferenceLookup(&referenceLookup_);
 	file->setReadOnlyLookup(&readOnlyLookup_);
+	file->setShownOnlyLookup(&shownOnlyLookup_);
 	connect(file.get(), &FileContent::saved, this,
 	        [this, content = file.get()] { Q_EMIT fileSaved(content->localFile()); });
 	const auto row = static_cast<int>(files_.size());
