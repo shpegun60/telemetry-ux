@@ -1,9 +1,8 @@
 // The two panels of the device's files in windows, over a thermostat with a day's work of files: what two people tried who
 // had never seen them - an arrow that marks one tab and shows another, Ctrl+Tab that walks out of a table, a file that
-// only waits, a reason that is cut - and every state at every width. No window on the desktop, no mouse and no key
-// of this computer's. TELEMETRY_SHOTS names a folder for the pictures. MIT.
+// only waits, a reason that is cut - and every state at every width. MIT.
 #include "../support/PlainContrast.hpp"
-#include "Checks.hpp"
+#include "Shown.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/FileContent.hpp>
@@ -28,356 +27,25 @@
 namespace ux = telemetry::ux;
 using checks::calm;
 using checks::visual;
+using files::Shown;
+using files::descriptor;
+using files::listAlone;
+using files::row;
+using files::shots;
+using files::stacked;
+using files::tabsAlone;
 using files::Address;
 using files::await;
 using files::Who;
 using Files = ux::TelemetryFiles;
 
 namespace {
-const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
-const QString descriptor = QStringLiteral("/telemetry/descriptor.bin");
-const QString row = QStringLiteral("    RowLayout { id: pair; anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } }");
-const QString tabsAlone = QStringLiteral("    TelemetryFilesTabs { files: dev.files; anchors.fill: parent }");
-const QString listAlone = QStringLiteral("    TelemetryFilesPanel { files: dev.files; anchors.fill: parent }");
-const QString stacked = QStringLiteral("    ColumnLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { id: list; files: dev.files; Layout.preferredHeight: 230 } TelemetryFilesTabs { files: dev.files } }");
-
 // What the desktop would be asked to open.
 struct Desktop : QObject {
 	Q_OBJECT
 public:
 	QList<QUrl> opened;
 	Q_INVOKABLE void open(const QUrl& url) { opened << url; }
-};
-
-// A program's window over the thermostat with `body` in it, connected unless it is told otherwise.
-struct Shown {
-	QTemporaryDir dir;
-	Address address;
-	QQmlEngine engine;
-	QStringList warned;
-	std::unique_ptr<QObject> root;
-	QQuickWindow* window = nullptr;
-	ux::TelemetrySession* session = nullptr;
-	Files* files = nullptr;
-
-	struct With {
-		int width = 1200, height = 480;
-		const char* type = "TelemetryWindow";
-		Who who = Who::Kitchen;
-		bool connects = true;
-		// Of the session, "files.folder: ''".
-		QString more{};
-		double body = 0;
-	};
-	explicit Shown(const QString& body) : Shown(body, With{}) {}
-	Shown(const QString& body, const With& with) : address(with.who)
-	{
-		engine.setOutputWarningsToStandardError(false);
-		QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError>& all) {
-			for (const auto& each : all)
-				warned << each.toString();
-		});
-		QQmlComponent component(&engine);
-		component.setData(QStringLiteral(R"(import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
-import Telemetry
-import Telemetry.UX
-%1 {
-    id: root; width: %2; height: %3; visible: true
-    property var told: []
-    TelemetrySession { id: dev; objectName: "session"; host: "127.0.0.1"; port: %4; files.folder: "%5"; %6 }
-%7
-})")
-		                      .arg(QLatin1String(with.type)).arg(with.width).arg(with.height).arg(address.port())
-		                      .arg(with.more.contains(QStringLiteral("files.folder")) ? QStringLiteral("x") : dir.filePath(QStringLiteral("devices")), with.more, body)
-		                      .replace(QStringLiteral("files.folder: \"x\"; "), QString())
-		                      .toUtf8(),
-		                  QUrl(QStringLiteral("file:///Own.qml")));
-		if (component.isReady())
-			root.reset(component.create());
-		if (!root)
-			std::printf("%s\n", qPrintable(component.errorString()));
-		CHECK(root);
-		window = qobject_cast<QQuickWindow*>(root.get());
-		session = root->findChild<ux::TelemetrySession*>(QStringLiteral("session"));
-		CHECK(window && session && QTest::qWaitForWindowExposed(window));
-		window->requestActivate();
-		files = session->files();
-		if (with.body > 0)
-			run(QStringLiteral("Type.body = %1").arg(with.body));
-		if (with.connects)
-			connects();
-		calm(window);
-	}
-	~Shown()
-	{
-		if (!warned.isEmpty() && !expected)
-			std::printf("  warned: %s\n", qPrintable(warned.join(QLatin1Char('\n'))));
-	}
-	bool expected = false;
-	bool quiet() const { return warned.isEmpty(); }
-	void connects()
-	{
-		CHECK(files::connects(*session));
-		// The list, where somebody has it on show.
-		CHECK(await([&] { return !item("deviceFilesTree") || !files->list()->loading(); }));
-		calm(window);
-	}
-	bool idle()
-	{
-		const bool done = files::idle(*files);
-		calm(window);
-		return done;
-	}
-
-	QQuickItem* item(const char* name) const { return visual(window->contentItem(), name); }
-	QList<QQuickItem*> items(const char* name) const
-	{
-		QList<QQuickItem*> out;
-		const std::function<void(QQuickItem*)> walk = [&](QQuickItem* at) {
-			if (!at->isVisible())
-				return;
-			if (at->objectName() == QLatin1String(name))
-				out << at;
-			for (auto* each : at->childItems())
-				walk(each);
-		};
-		walk(window->contentItem());
-		std::sort(out.begin(), out.end(), [](QQuickItem* one, QQuickItem* other) {
-			const auto a = one->mapToScene(QPointF{}), b = other->mapToScene(QPointF{});
-			return a.y() < b.y() || (a.y() == b.y() && a.x() < b.x());
-		});
-		return out;
-	}
-	QString text(const char* name, const char* property = "text") const
-	{
-		auto* found = item(name);
-		return found ? found->property(property).toString() : QString{};
-	}
-	// A menu has a window of its own; the desktop gives the keys back to this one when that goes, and nobody does here.
-	QWindow* awake() const
-	{
-		auto* now = QGuiApplication::focusWindow();
-		if (now && now != window && now->isVisible())
-			return now;
-		if (now != window) {
-			window->requestActivate();
-			CHECK(await([&] { return QGuiApplication::focusWindow() == window; }));
-			QTest::qWait(30);
-			calm(window);
-		}
-		return window;
-	}
-	void press(QQuickItem* on, Qt::MouseButton button = Qt::LeftButton, Qt::KeyboardModifiers with = {}, bool twice = false) const
-	{
-		CHECK(on);
-		awake();
-		const auto at = on->mapToScene(QPointF(on->width() / 2, std::min(on->height() / 2, 12.0))).toPoint();
-		if (twice)
-			QTest::mouseDClick(window, button, with, at);
-		else
-			QTest::mouseClick(window, button, with, at);
-		QTest::qWait(1);
-		calm(window);
-	}
-	void click(const char* name) const
-	{
-		calm(window);
-		press(item(name));
-	}
-	void key(Qt::Key key, Qt::KeyboardModifiers with = {}) const
-	{
-		QTest::keyClick(awake(), key, with);
-		calm(window);
-	}
-	// A row of the list by its path; a double click on it is what opens a file.
-	QQuickItem* listed(const QString& path) const
-	{
-		auto* tree = item("deviceFilesTree");
-		const auto at = files->list()->indexOfPath(path);
-		if (!tree || !at.isValid()) {
-			std::printf("  the device does not list %s\n", qPrintable(path));
-			return nullptr;
-		}
-		int row = -1;
-		QMetaObject::invokeMethod(tree, "rowAtIndex", Q_RETURN_ARG(int, row), Q_ARG(QModelIndex, at));
-		if (row < 0) {
-			std::printf("  not in the list: %s\n", qPrintable(path));
-			return nullptr;
-		}
-		QQmlExpression(qmlContext(tree), tree, QStringLiteral("positionViewAtRow(%1, TableView.Contain)").arg(row)).evaluate();
-		calm(window);
-		for (auto* each : items("deviceFileRow"))
-			if (auto* model = files->list(); model->pathAt(each->property("sourceIndex").toModelIndex()) == path)
-				return each;
-		std::printf("  not to be seen: %s, row %d of", qPrintable(path), row);
-		for (auto* each : items("deviceFileRow"))
-			std::printf(" %s", qPrintable(files->list()->pathAt(each->property("sourceIndex").toModelIndex())));
-		std::printf("\n");
-		return nullptr;
-	}
-	void open(const QString& path)
-	{
-		press(listed(path), Qt::LeftButton, {}, true);
-		CHECK(await([&] { return fileShown() && fileShown()->devicePath() == path; }) && idle());
-	}
-	QList<QQuickItem*> tabs() const { return items("fileTab"); }
-	QStringList tabNames() const
-	{
-		QStringList out;
-		for (auto* each : tabs())
-			out << (each->property("text").toString() + QLatin1Char(' ') + each->property("suffix").toString()).trimmed();
-		return out;
-	}
-	QQuickItem* tab(const QString& name) const
-	{
-		const auto all = tabs();
-		const auto at = tabNames().indexOf(name);
-		return at < 0 ? nullptr : all[at];
-	}
-	QQuickItem* viewer() const { return item("fileTabsViewer"); }
-	ux::FileContent* fileShown() const { return viewer() ? viewer()->property("content").value<ux::FileContent*>() : nullptr; }
-	QVariant run(const QString& script) const
-	{
-		QQmlExpression expression(qmlContext(root.get()), root.get(), script);
-		bool undefined = false;
-		const auto out = expression.evaluate(&undefined);
-		if (expression.hasError())
-			std::printf("  %s\n", qPrintable(expression.error().toString()));
-		CHECK(!expression.hasError());
-		calm(window);
-		return out;
-	}
-	bool keysIn(const QQuickItem* in) const
-	{
-		for (auto* at = window->activeFocusItem(); at; at = at->parentItem())
-			if (at == in)
-				return true;
-		return false;
-	}
-	bool keysIn(const char* name) const { return keysIn(item(name)); }
-	QString copyOf(const QString& path) const { return dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Kitchen) + path); }
-	QString latestOf(const QString& path) const { return copyOf(QStringLiteral("/device versions/latest") + path); }
-
-	void where() const
-	{
-		std::printf("  the keys:");
-		for (auto* at = window->activeFocusItem(); at; at = at->parentItem())
-			std::printf(" %s%s", at->metaObject()->className(), at->objectName().isEmpty() ? "" : qPrintable(QLatin1Char('(') + at->objectName() + QLatin1Char(')')));
-		std::printf(", active %d\n", window->isActive());
-	}
-	// The tab with the mark, the file that is shown, the keys and the choice in the list are one file; "" is the list.
-	bool one(const QString& path, bool keysOnTabs = false)
-	{
-		awake();
-		QString why;
-		const bool so = await([&] {
-			QQuickItem* front = nullptr;
-			int marks = 0;
-			for (auto* each : tabs() + items("tabFiles"))
-				if (visual(each, "fileTabMark")) {
-					++marks;
-					front = each;
-				}
-			if (marks != 1 || !front->property("front").toBool())
-				return why = QStringLiteral("%1 marks").arg(marks), false;
-			const auto marked = front->objectName() == QStringLiteral("tabFiles") ? QString() : front->property("devicePath").toString();
-			if (marked != path)
-				return why = QStringLiteral("the mark is on ") + marked, false;
-			if (items("fileTabsViewer").size() != (path.isEmpty() ? 0 : 1) || (!path.isEmpty() && fileShown()->devicePath() != path))
-				return why = QStringLiteral("shown is ") + (fileShown() ? fileShown()->devicePath() : QStringLiteral("nothing")), false;
-			if (!(keysOnTabs ? keysIn(front) : keysIn(path.isEmpty() ? item("filesList") : viewer())))
-				return why = QStringLiteral("the keys are in ") + (window->activeFocusItem() ? window->activeFocusItem()->objectName() + QLatin1String(window->activeFocusItem()->metaObject()->className()) : QStringLiteral("nothing")), false;
-			if (!window->activeFocusItem()->isVisible())
-				return why = QStringLiteral("the keys are in what nobody sees: ") + window->activeFocusItem()->objectName(), false;
-			if (!path.isEmpty() && files->list()->available() && files->list()->selectedPaths() != QStringList{path})
-				return why = QStringLiteral("the list has ") + files->list()->selectedPaths().join(QLatin1Char(' ')), false;
-			return true;
-		}, 3000);
-		calm(window);
-		if (!so)
-			where();
-		if (!so)
-			std::printf("  %s: %s\n", qPrintable(path.isEmpty() ? QStringLiteral("the list") : path), qPrintable(why));
-		return so;
-	}
-	void size(int width, int height) const
-	{
-		window->resize(width, height);
-		CHECK(await([&] { return window->width() == width && window->height() == height; }));
-		calm(window);
-	}
-	void picture(const QString& name) const
-	{
-		if (!shots.isEmpty())
-			CHECK(window->grabWindow().save(shots + QLatin1Char('/') + name + QStringLiteral(".png")));
-	}
-	// The desktop's window for a place, answered as a person would.
-	void chooses(const char* dialog, const char* property, const QString& place)
-	{
-		auto* asks = root->findChild<QObject*>(QLatin1String(dialog));
-		for (auto* each : root->findChildren<QObject*>(QLatin1String(dialog)))
-			if (each->property("visible").toBool())
-				asks = each;
-		CHECK(asks && await([&] { return asks->property("visible").toBool(); }, 3000));
-		asks->setProperty(property, QUrl::fromLocalFile(place));
-		QMetaObject::invokeMethod(asks, "close");
-		calm(window);
-		QMetaObject::invokeMethod(asks, "accepted");
-		QTest::qWait(1);
-		awake();
-		calm(window);
-	}
-	QObject* menu(const char* name) const
-	{
-		for (auto* each : root->findChildren<QObject*>(QLatin1String(name)))
-			if (each->property("opened").toBool())
-				return each;
-		return nullptr;
-	}
-	// The items of an open menu that can be seen, with the brackets' words.
-	QStringList menuItems(const char* name) const
-	{
-		QStringList out;
-		auto* open = menu(name);
-		CHECK(open);
-		for (int at = 0; at < open->property("count").toInt(); ++at) {
-			QQuickItem* each = nullptr;
-			QMetaObject::invokeMethod(open, "itemAt", Q_RETURN_ARG(QQuickItem*, each), Q_ARG(int, at));
-			if (each && each->isVisible() && each->height() > 0 && !each->property("text").toString().isEmpty())
-				out << each->property("text").toString().remove(QLatin1Char('&')).section(QLatin1Char('\t'), 0, 0);
-		}
-		return out;
-	}
-	void picks(const char* name, const char* item_) const
-	{
-		auto* open = menu(name);
-		CHECK(open);
-		auto* each = root->findChild<QObject*>(QLatin1String(item_));
-		CHECK(each && each->property("enabled").toBool());
-		QMetaObject::invokeMethod(open, "close");
-		QMetaObject::invokeMethod(each, "triggered");
-		QTest::qWait(30);
-		calm(window);
-	}
-	QStringList logged() const
-	{
-		QStringList out;
-		auto* lines = session->log()->lines();
-		for (int at = 0; at < lines->count(); ++at)
-			out << lines->index(at).data(ux::LogModel::SourceRole).toString() + QStringLiteral("  ") + lines->index(at).data(ux::LogModel::LineRole).toString();
-		return out;
-	}
-	// Changed here by another program.
-	void change(const QString& path, char to = '9')
-	{
-		auto bytes = files::read(copyOf(path));
-		bytes[5] = to;
-		CHECK(files::write(copyOf(path), bytes));
-		files->list()->refreshCopies();
-		calm(window);
-	}
 };
 
 // ---- 1. one file ----
@@ -2039,9 +1707,9 @@ void looks(Shown& shown, const QString& state, int& texts)
 			const double x = side == Qt::AlignRight ? room - width : side == Qt::AlignHCenter ? (room - width) / 2 : 0;
 			const double y = up == Qt::AlignVCenter ? (at->height() - height) / 2 : up == Qt::AlignBottom ? at->height() - height : 0;
 			const auto place = seen(at, QRectF(x, y, width, height));
-			// A name or a path may give way, what stands in an empty field, a heading whose links stand beside it, and the line at the foot, which its tip has
+			// A name or a path may give way, what stands in an empty field, a heading whose links stand beside it, and the lines at the foot, which their tips have
 			// whole. A reason and what can be pressed may not.
-			const QStringList yields{QStringLiteral("deviceFilesTransfersHeading"), QStringLiteral("fileViewerState")};
+			const QStringList yields{QStringLiteral("deviceFilesTransfersHeading"), QStringLiteral("fileViewerState"), QStringLiteral("hexStatus")};
 			const bool name = text.contains(QStringLiteral(".csv")) || text.contains(QStringLiteral(".bin")) || text.contains(QStringLiteral(".json")) || text.contains(QStringLiteral(".txt")) ||
 			                  text.contains(QStringLiteral(".key")) || text.contains(QStringLiteral("int16 ")) || text.startsWith(QLatin1Char('{')) || text.contains(QLatin1Char('/')) || text.contains(QLatin1Char('\\'));
 			if (at->property("truncated").toBool() && !name && !yields.contains(at->objectName()) && !QByteArray(at->metaObject()->className()).contains("Placeholder") && place.width() > 0)
@@ -2052,15 +1720,25 @@ void looks(Shown& shown, const QString& state, int& texts)
 		for (auto* each : at->childItems())
 			walk(each, opacity);
 	};
+	// Under a question the rest is dimmed.
 	auto* overlay = shown.item("filesQuestionWords");
+	if (!overlay)
+		overlay = shown.item("filesCutWords");
+	for (const auto* each : shown.root->findChildren<QObject*>(QStringLiteral("filesLeavingEdits")))
+		if (each->property("opened").toBool())
+			overlay = each->property("contentItem").value<QQuickItem*>();
 	if (overlay)
 		while (overlay->parentItem() && overlay->parentItem()->parentItem() != shown.window->contentItem())
 			overlay = overlay->parentItem();
 	walk(overlay ? overlay : shown.window->contentItem(), 1);
 	for (std::size_t one = 0; one < words.size(); ++one)
 		for (std::size_t other = one + 1; other < words.size(); ++other)
-			if (words[one].place.intersects(words[other].place))
+			// A table keeps cells that it does not draw for the next row it needs; here they are under their like.
+			if (words[one].place.intersects(words[other].place) && !(words[one].place == words[other].place && words[one].text == words[other].text))
 				wrong << QStringLiteral("over one another: \"%1\" and \"%2\"").arg(words[one].text, words[other].text);
+	// All that there is no room for is in the menu of the three dots.
+	if (auto* more = shown.item("fileViewerMore"); more && more->mapRectToScene(QRectF(0, 0, more->width(), more->height())).right() > shown.window->width())
+		wrong << QStringLiteral("the three dots are outside");
 	texts += int(words.size());
 	shown.picture(state);
 	if (!wrong.isEmpty())
@@ -2142,10 +1820,27 @@ void statesOf(const QString& name, int width, double body)
 	// Written back: of a device that does not say which one it is, stopped in the middle, afterwards, and where another file stands there.
 	{
 		Shown shown(row, {.width = width, .height = 440, .who = Who::NamelessStore, .more = QStringLiteral("allowChanges: true;"), .body = body});
-		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle() && await([&] { return shown.item("fileViewerWrite"); }));
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle() && await([&] { return shown.item("fileViewerMore"); }));
 		// As text: a table of so many rows keeps cells that nobody sees, one over the other.
 		shown.viewer()->setProperty("mode", QStringLiteral("text"));
 		looks(shown, state("same"), texts);
+		// Edited, and the window closes over it.
+		auto* content = shown.fileShown();
+		QMetaObject::invokeMethod(shown.viewer(), "startEditing");
+		CHECK(content->overwrite(0, "@@"));
+		looks(shown, state("edit"), texts);
+		const auto dialog = [&](const char* name) {
+			for (auto* each : shown.root->findChildren<QObject*>(QLatin1String(name)))
+				if (each->property("opened").toBool())
+					return each;
+			return static_cast<QObject*>(nullptr);
+		};
+		CHECK(!shown.window->close() && await([&] { return dialog("filesLeavingEdits") != nullptr; }));
+		looks(shown, state("leaving"), texts);
+		QMetaObject::invokeMethod(dialog("filesLeavingEdits"), "reject");
+		content->discard();
+		content->setEditing(false);
+		shown.viewer()->setProperty("mode", QStringLiteral("text"));
 		const auto copy = shown.files->deviceFolder() + files::plan;
 		auto bytes = files::read(copy);
 		bytes[2500] = '#';
@@ -2157,7 +1852,14 @@ void statesOf(const QString& name, int width, double body)
 		asks("filesQuestionWrite");
 		looks(shown, state("write"), texts);
 		shown.address.goesWrong(files::Wrong::RefusesLater);
+		shown.address.slow(400);
 		shown.click("filesQuestionWrite");
+		CHECK(await([&] { return !shown.files->writing().isEmpty(); }) && !shown.window->close() && await([&] { return dialog("filesCut") != nullptr; }));
+		looks(shown, state("cut"), texts);
+		shown.click("filesCutWait");
+		looks(shown, state("cut-waits"), texts);
+		shown.click("filesCutCancel");
+		shown.address.slow(0);
 		asks("filesQuestionPutBack");
 		looks(shown, state("write-stopped"), texts);
 		shown.click("filesQuestionCancel");

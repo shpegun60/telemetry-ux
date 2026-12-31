@@ -242,6 +242,7 @@ ThemedPane {
         asks: own.asks
         onClosed: back.restart()
     }
+    FilesLeaving { files: panel.files; panel: own }
     Timer {
         id: back
         interval: 20

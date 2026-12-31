@@ -46,6 +46,8 @@ qml Telemetry.UX EndpointPanel.qml signal arrayPictureRequested(*
 qml Telemetry.UX WatchlistPanel.qml signal arrayPictureRequested(*
 member Telemetry.UX Telemetry.UX/Listeners *
 type Telemetry.UX Telemetry.UX/Listeners *
+member Telemetry.UX Telemetry.UX/LeaveGuard *
+type Telemetry.UX Telemetry.UX/LeaveGuard *
 
 # A program of one's own for one device: until its first owner has worked with one. What is in
 # Program.hpp and telemetry_program() of CMake have no line of their own here.
@@ -111,6 +113,7 @@ qmldir Telemetry internal File*
 qml* Telemetry.UX CodeLine*
 qml Telemetry.UX DeviceFilesPanel.qml property bool quiet*
 qml Telemetry.UX DeviceFilesPanel.qml property bool openable*
+qml Telemetry.UX DeviceFilesPanel.qml property bool accessOffered*
 qml Telemetry.UX DeviceFilesPanel.qml readonly property bool ownApart*
 qml Telemetry.UX DeviceFilesPanel.qml function choose(*
 qml Telemetry.UX DeviceFilesPanel.qml function selectEverything(*
@@ -132,6 +135,9 @@ qml Telemetry.UX FileViewer.qml property bool writeOffered*
 qml Telemetry.UX FileViewer.qml property string writeBlocked*
 qml Telemetry.UX FileViewer.qml signal writeRequested(*
 qml Telemetry.UX FileViewer.qml signal copySaved(*
+qml Telemetry.UX FileViewer.qml property bool undoOffered*
+qml Telemetry.UX FileViewer.qml readonly property bool edited*
+qml Telemetry.UX FileViewer.qml function undo(*
 qml Telemetry.UX HexPane.qml property bool restoreOffered*
 qml Telemetry.UX HexPane.qml property url saveFolder*
 qml Telemetry.UX HexPane.qml signal copySaved(*

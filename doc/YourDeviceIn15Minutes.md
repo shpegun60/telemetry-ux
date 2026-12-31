@@ -281,7 +281,7 @@ can say is that a copy may be another board's: [which device it is, and how it g
 | Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |
 | F6 | from the list to the open file, and back |
 | Ctrl+Tab, Ctrl+W | the next file, close this one |
-| Ctrl+R, Ctrl+S | read the open file again, download it |
+| Ctrl+R, Ctrl+S | read the open file again, download it; with edits in it, save them |
 
 **Your board's file is not in the list?** Having it is not enough: the firmware has to offer it, under the name that people see.
 

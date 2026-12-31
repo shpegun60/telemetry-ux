@@ -96,6 +96,8 @@ const std::vector<std::pair<const char*, void (*)()>>& orderScenarios();
 int reads(const QStringList& arguments);
 // The two panels in windows (panels.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
+// A copy changed in the tabs, and a window that closes over it (leaving.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& leavingScenarios();
 // A copy written back, and everything that can go wrong with that (writes.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& writeScenarios();
 } // namespace files

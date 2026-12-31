@@ -4,7 +4,7 @@
 // device asks first when edits are not saved. MIT.
 //
 // Editing's actions - Edit and Save, as pictograms (FileEditTools) - are on the
-// viewer's top row; a host with a toolbar of its own sets editToolsShown to false
+// viewer's top row, and in the `⋯` menu where the row is too short for them; a host with a toolbar of its own sets editToolsShown to false
 // and puts a FileEditTools there for the viewer in front, as an editor's toolbar
 // acts on the editor in front. That one has Write to the device too, for the host
 // hears it; on the viewer's own row nobody would. Either calls
@@ -98,6 +98,10 @@ ThemedPane {
     property bool writeOffered: false
     property string writeBlocked: ""
     signal writeRequested()
+    // Undo and Redo of the file's bytes in the `⋯` menu: for a window that has no Undo of its own.
+    property bool undoOffered: false
+    // Its bytes are being edited, or were and are not saved: Ctrl+S saves them then, and Download gives that key up.
+    readonly property bool edited: ready && (content.editing || content.modified)
     // A low window: no line at the foot. The host says its words, footerText, elsewhere.
     property bool low: false
     readonly property alias footerText: footer.text
@@ -180,6 +184,18 @@ ThemedPane {
     // In a turn of its own, for it may be the dialog's own answer that found something newer, and that one closes after it.
     Timer { id: asking; interval: 0; onTriggered: overDialog.open() }
     function askDiscard() { hexPane.askDiscard() }
+    // The last step in the file's bytes back, or again by false, and said to a screen reader; false where there is none. For a host that has no UndoRouter.
+    // May still change.
+    function undo(back) {
+        const history = content ? content.history : null
+        if (!history || !(back ? history.canUndo : history.canRedo))
+            return false
+        const told = (serial, text, undone, note, outcome) => viewer.Accessible.announce(history.sentence(text, undone, note, outcome))
+        history.done.connect(told)
+        const taken = back ? history.undo() : history.redo()
+        history.done.disconnect(told)
+        return taken
+    }
     // Restore the device's version: asked with how many bytes go back, edits
     // not saved included; one step, so Undo takes it back.
     readonly property bool restorable: changesOffered && !!content && content.hasReference && content.referenceDiffers > 0
@@ -497,6 +513,16 @@ ThemedPane {
                         sum += each.implicitWidth + spacing
                 return sum
             }
+            // What is left beside the ways to show it and the three dots, which have in their menu what finds no room.
+            readonly property real free: {
+                let sum = viewer.width - 2 * Type.padding
+                for (const each of children)
+                    if (![programButton, downloadButton, editTools, writeButton, spare].includes(each) && each.visible)
+                        sum -= each.implicitWidth + spacing
+                return viewer.menuButtonShown ? sum : Number.POSITIVE_INFINITY
+            }
+            readonly property real toDownload: viewer.downloadOffered ? downloadButton.implicitWidth + spacing : 0
+            readonly property real toWrite: viewer.writeOffered ? writeButton.implicitWidth + spacing : 0
 
             // The ways this file can be shown; hidden when there is only one.
             ButtonGroup { id: modes }
@@ -529,27 +555,31 @@ ThemedPane {
                 text: qsTr("Your own Qt program…")
                 onClicked: viewer.programRequested(viewer.content.localFile)
             }
-            // Editing the bytes, as pictograms, unless the host has them on
-            // its own toolbar.
-            FileEditTools {
-                objectName: "fileViewerEditTools"
-                visible: viewer.editToolsShown
-                viewer: viewer
-                writeOffered: false
-            }
             IconToolButton {
+                id: downloadButton
                 objectName: "fileViewerDownload"
-                visible: viewer.downloadOffered
+                visible: viewer.downloadOffered && topRow.free >= topRow.toDownload
                 iconName: "download"
                 text: qsTr("Download %1…").arg(viewer.fileName)
-                shortcutText: qsTr("Ctrl+S")
+                shortcutText: viewer.edited ? "" : qsTr("Ctrl+S")
                 disabledReason: qsTr("not connected")
                 enabled: viewer.reloadable
                 onClicked: viewer.downloadRequested()
             }
+            // Editing the bytes, as pictograms, unless the host has them on
+            // its own toolbar. In the menu, where the row is too short.
+            FileEditTools {
+                id: editTools
+                objectName: "fileViewerEditTools"
+                visible: viewer.editToolsShown && topRow.free >= topRow.toDownload + topRow.toWrite + implicitWidth
+                viewer: viewer
+                writing: viewer.ready && viewer.content.writing
+                writeOffered: false
+            }
             IconToolButton {
+                id: writeButton
                 objectName: "fileViewerWrite"
-                visible: viewer.writeOffered
+                visible: viewer.writeOffered && topRow.free >= topRow.toDownload + topRow.toWrite
                 iconName: "upload"
                 readonly property bool runs: viewer.ready && viewer.content.writing
                 text: runs ? qsTr("Writing %1 to the device").arg(viewer.fileName) : qsTr("Write %1 to the device…").arg(viewer.fileName)
@@ -593,9 +623,43 @@ ThemedPane {
                 objectName: "fileViewerDownloadItem"
                 visible: viewer.downloadOffered
                 height: visible ? implicitHeight : 0
-                text: qsTr("&Download…%1\tCtrl+S").arg(viewer.reloadable ? "" : qsTr(" (not connected)"))
+                text: (viewer.edited ? qsTr("&Download…%1") : qsTr("&Download…%1\tCtrl+S")).arg(viewer.reloadable ? "" : qsTr(" (not connected)"))
                 enabled: viewer.reloadable
                 onTriggered: viewer.downloadRequested()
+            }
+            // What the row has no room for.
+            MenuItem {
+                objectName: "fileViewerEditItem"
+                visible: viewer.editToolsShown && !editTools.visible
+                height: visible ? implicitHeight : 0
+                readonly property bool edits: viewer.ready && viewer.content.editing
+                text: edits ? qsTr("Stop &editing") : viewer.ready && viewer.content.readOnlyReason.length > 0 ? qsTr("&Edit the bytes (read-only)") : qsTr("&Edit the bytes")
+                enabled: viewer.ready && viewer.content.size > 0 && !viewer.content.writing && viewer.content.readOnlyReason.length === 0
+                onTriggered: edits ? viewer.stopEditing() : viewer.startEditing()
+            }
+            MenuItem {
+                objectName: "fileViewerSaveItem"
+                visible: viewer.editToolsShown && !editTools.visible
+                height: visible ? implicitHeight : 0
+                text: viewer.edited ? qsTr("&Save the changes\tCtrl+S") : qsTr("&Save the changes")
+                enabled: viewer.ready && viewer.content.modified && !viewer.content.writing
+                onTriggered: viewer.save()
+            }
+            MenuItem {
+                objectName: "fileViewerUndoItem"
+                visible: viewer.undoOffered && viewer.ready && viewer.content.history.count > 0
+                height: visible ? implicitHeight : 0
+                text: qsTr("&Undo\tCtrl+Z")
+                enabled: visible && viewer.content.history.canUndo
+                onTriggered: viewer.undo(true)
+            }
+            MenuItem {
+                objectName: "fileViewerRedoItem"
+                visible: viewer.undoOffered && viewer.ready && viewer.content.history.count > 0
+                height: visible ? implicitHeight : 0
+                text: qsTr("Red&o\tCtrl+Y")
+                enabled: visible && viewer.content.history.canRedo
+                onTriggered: viewer.undo(false)
             }
             MenuItem {
                 objectName: "fileViewerReload"
@@ -618,14 +682,14 @@ ThemedPane {
                 objectName: "fileViewerRestore"
                 visible: viewer.restorable
                 height: visible ? implicitHeight : 0
-                text: qsTr("Restore the &device's version…")
+                text: qsTr("Res&tore the device's version…")
                 onTriggered: viewer.askRestore()
             }
             MenuItem {
                 objectName: "hexDiscard"
                 visible: !!viewer.content && viewer.content.modified
                 height: visible ? implicitHeight : 0
-                text: qsTr("&Discard the changes…")
+                text: qsTr("D&iscard the changes…")
                 onTriggered: viewer.askDiscard()
             }
             MenuItem {
@@ -669,7 +733,7 @@ ThemedPane {
                 objectName: "fileViewerWrap"
                 visible: viewer.shownMode === "text"
                 height: visible ? implicitHeight : 0
-                text: qsTr("&Wrap lines\tAlt+Z")
+                text: qsTr("Wrap &lines\tAlt+Z")
                 checkable: true
                 checked: textPane.wrap
                 onTriggered: textPane.wrap = checked

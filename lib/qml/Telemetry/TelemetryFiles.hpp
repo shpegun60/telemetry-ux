@@ -92,6 +92,8 @@ class TelemetryFiles final : public QObject {
 	Q_PROPERTY(int connectionNumber READ connectionNumber NOTIFY stateChanged)
 	// A file can be written to the device at all: the session allows changes. Where not, nothing here speaks of it.
 	Q_PROPERTY(bool writes READ writes NOTIFY writingChanged)
+	// The device's files that are on their way to it now, or wait their turn, by their paths. One that is cut, for the program ends, is part old, part new.
+	Q_PROPERTY(QStringList writing READ writing NOTIFY writingChanged)
 	// Why this program does not write a file to the device just now, in a few words of its own, "the pump is running": the end of
 	// "settings.csv was not written: ...". "" by default. It stands beside the gate, the session's allowChanges.
 	Q_PROPERTY(QString writeBlocked READ writeBlocked WRITE setWriteBlocked NOTIFY writingChanged)
@@ -133,6 +135,7 @@ public:
 	QUrl saveFolder() const;
 	void setSaveFolder(const QUrl& folder);
 	bool writes() const;
+	QStringList writing() const { return onTheWay_; }
 	QString writeBlocked() const { return writeBlocked_; }
 	void setWriteBlocked(const QString& why);
 
@@ -388,6 +391,8 @@ private:
 	std::optional<Writing> begun_;
 	void belongs(const QString& id);
 	QString writeBlocked_;
+	QStringList onTheWay_;
+	void lookOnTheWay();
 	QList<Wanted> waiting_;
 	// The one the question is about, and how its copy stood when it was asked.
 	Wanted asked_;

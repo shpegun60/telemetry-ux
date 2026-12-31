@@ -22,6 +22,13 @@ Compatible: an application changes nothing. All that is new *may still change*.
     file on the device meanwhile: *Open the device's file*, *Write anyway*. Nothing goes again by itself.
   - In C++ and QML: `files.write("/cfg/settings.csv")`, `whyNotWrite(path)`, `writeAgain(id)`, `writeBlocked` for a reason of the program's own, `writes`; `question.what` is `"write"`, and its answers are `TelemetryFiles.Write` and
     `PutBack`. A program that asks with a window of its own and does not know that kind yet writes nothing: any other answer is *Cancel*.
+- **A copy can be changed in its tab**, where the session allows changes: *Edit* and *Save* on its line, *Discard*, *Restore the device's version* and *Undo* in the menu, Ctrl+Z, and the letters `rws` in the list. Ctrl+S saves the edits, and downloads only a
+  file without any. `takesUndoKey: false` is for a window with an `UndoRouter`; `toolsShown: false` says it too.
+- **A window with the panels asks before it closes** over edits that are not saved, and when the program would end in the middle of a write: [what is asked](doc/QmlElements.md#a-copy-changed-in-its-tab). A program needs no line for it; one that asks by itself says
+  `questionsShown: false`. New are `TelemetryFilesTabs.mayClose(then)`, `TelemetryFiles.writing`, and `LeaveGuard`, which holds a window or the end of a program for a question of any kind.
+- `FileViewer` has `undoOffered`, `edited` and `undo(back)`; its own *Edit* and *Save* go into the `⋯` menu where the row is too short. `DeviceFilesPanel.accessOffered` gives a `quiet` list the letters. In the menu of a file *Restore*, *Discard* and *Wrap lines* have
+  letters of their own now: T, I and L.
+- What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before.
 - **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press. A host with models of its own keeps `writeAgainRequested()`.
 - `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
 

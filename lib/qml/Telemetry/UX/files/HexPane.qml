@@ -703,16 +703,23 @@ FocusScope {
         }
         }
 
-        // The status line: where the cursor is, what is selected, a notice.
-        RowLayout {
+        // The status line: where the cursor is, what is selected, a notice. In a
+        // narrow pane that is under how the copy stands, which is whole then.
+        GridLayout {
+            id: statusLine
+            readonly property bool two: pane.width < 28 * Type.bodyPixels && editStateLabel.visible
             Layout.fillWidth: true
             Layout.leftMargin: Type.padding
             Layout.rightMargin: Type.padding
-            spacing: Type.groupSpacing
+            columnSpacing: Type.groupSpacing
+            rowSpacing: 0
             // Editing, or edits not saved: said first, in the warning colour; a
             // save that failed says why here.
             Label {
+                id: editStateLabel
                 objectName: "hexEditState"
+                Layout.row: 0
+                Layout.column: 0
                 // Saved here but not the device's as read: the third layer.
                 readonly property bool deviceDiffers: !!pane.content && pane.content.hasReference
                                                       && pane.content.referenceDiffers > 0
@@ -724,8 +731,10 @@ FocusScope {
                 readonly property bool readOnlyState: pane.readOnly.length > 0 && !editState && !deviceDiffers
                                                       && !writtenSame
                 visible: editState || deviceDiffers || writtenSame || readOnlyState || pane.saveProblem.length > 0
-                Layout.maximumWidth: pane.width / 2
-                elide: Text.ElideRight
+                Layout.fillWidth: statusLine.two
+                Layout.maximumWidth: statusLine.two ? Number.POSITIVE_INFINITY : pane.width / 2
+                wrapMode: statusLine.two ? Text.Wrap : Text.NoWrap
+                elide: statusLine.two ? Text.ElideNone : Text.ElideRight
                 font.pointSize: Type.caption
                 // Editing is routine, not a warning; a failed save is an error.
                 color: pane.saveProblem.length > 0 ? Theme.error : editState ? Theme.textSecondary : Theme.info
@@ -766,6 +775,9 @@ FocusScope {
             }
             Label {
                 objectName: "hexStatus"
+                Layout.row: statusLine.two ? 1 : 0
+                Layout.column: statusLine.two ? 0 : 1
+                Layout.columnSpan: statusLine.two ? 2 : 1
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 elide: Text.ElideRight
@@ -781,6 +793,8 @@ FocusScope {
             }
             LinkButton {
                 objectName: "hexInspectorToggle"
+                Layout.row: 0
+                Layout.column: statusLine.two ? 1 : 2
                 tint: Theme.textSecondary
                 text: pane.inspectorOpen ? qsTr("Hide inspector") : qsTr("Inspector")
                 onClicked: pane.inspectorOpen = !pane.inspectorOpen

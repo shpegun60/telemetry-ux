@@ -624,6 +624,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 property transfers: telemetry::ux:
 member Telemetry Telemetry/TelemetryFiles 1.0 property used: bool readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property writeBlocked: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property writes: bool readonly
+member Telemetry Telemetry/TelemetryFiles 1.0 property writing: QStringList readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 signal asked(question: QVariantMap)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal awaitingChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal copiesChanged()
@@ -1017,6 +1018,11 @@ member Telemetry.UX Telemetry.UX/HexView 1.0 signal matchesChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal noticeChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal regionsChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal scrolled()
+member Telemetry.UX Telemetry.UX/LeaveGuard 1.0 method go()
+member Telemetry.UX Telemetry.UX/LeaveGuard 1.0 method hold()
+member Telemetry.UX Telemetry.UX/LeaveGuard 1.0 property active: bool
+member Telemetry.UX Telemetry.UX/LeaveGuard 1.0 signal activeChanged()
+member Telemetry.UX Telemetry.UX/LeaveGuard 1.0 signal leaving(window: QQuickWindow, ends: bool)
 member Telemetry.UX Telemetry.UX/Listeners 1.0 method any(object: QObject, signal: QString) -> bool
 member Telemetry.UX Telemetry.UX/Listeners 1.0 method warn(object: QObject, words: QString)
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportName(format: QString) -> QString
@@ -1469,6 +1475,7 @@ qml Telemetry TelemetryFilesPanel.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesPanel.qml property bool folded
 qml Telemetry TelemetryFilesPanel.qml property string title
 qml Telemetry TelemetryFilesTabs.qml function close(files)
+qml Telemetry TelemetryFilesTabs.qml function mayClose(then)
 qml Telemetry TelemetryFilesTabs.qml function show(file)
 qml Telemetry TelemetryFilesTabs.qml function step(by)
 qml Telemetry TelemetryFilesTabs.qml function viewerOf(file)
@@ -1477,6 +1484,7 @@ qml Telemetry TelemetryFilesTabs.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesTabs.qml property bool listShown
 qml Telemetry TelemetryFilesTabs.qml property bool questionsShown
 qml Telemetry TelemetryFilesTabs.qml property bool takesTabKeys
+qml Telemetry TelemetryFilesTabs.qml property bool takesUndoKey
 qml Telemetry TelemetryFilesTabs.qml property bool toolsShown
 qml Telemetry TelemetryFilesTabs.qml property string writeBlocked
 qml Telemetry TelemetryFilesTabs.qml readonly property FileViewer current
@@ -1650,6 +1658,7 @@ qml Telemetry.UX DeviceFilesPanel.qml function setAnchor(index)
 qml Telemetry.UX DeviceFilesPanel.qml function showProperties(index)
 qml Telemetry.UX DeviceFilesPanel.qml function toggleFolder(index)
 qml Telemetry.UX DeviceFilesPanel.qml function unfold()
+qml Telemetry.UX DeviceFilesPanel.qml property bool accessOffered
 qml Telemetry.UX DeviceFilesPanel.qml property bool headerShown
 qml Telemetry.UX DeviceFilesPanel.qml property bool modelResetting
 qml Telemetry.UX DeviceFilesPanel.qml property bool openable
@@ -2112,6 +2121,7 @@ qml Telemetry.UX FileViewer.qml function saveCopy()
 qml Telemetry.UX FileViewer.qml function startEditing()
 qml Telemetry.UX FileViewer.qml function stopEditing()
 qml Telemetry.UX FileViewer.qml function timeText(when)
+qml Telemetry.UX FileViewer.qml function undo(back)
 qml Telemetry.UX FileViewer.qml property alias saveFolder
 qml Telemetry.UX FileViewer.qml property bool changesOffered
 qml Telemetry.UX FileViewer.qml property bool deviceConnected
@@ -2125,6 +2135,7 @@ qml Telemetry.UX FileViewer.qml property bool programShown
 qml Telemetry.UX FileViewer.qml property bool reloadAsks
 qml Telemetry.UX FileViewer.qml property bool reloadable
 qml Telemetry.UX FileViewer.qml property bool retiring
+qml Telemetry.UX FileViewer.qml property bool undoOffered
 qml Telemetry.UX FileViewer.qml property bool writeOffered
 qml Telemetry.UX FileViewer.qml property string announcedState
 qml Telemetry.UX FileViewer.qml property string mode
@@ -2137,6 +2148,7 @@ qml Telemetry.UX FileViewer.qml readonly property alias footerText
 qml Telemetry.UX FileViewer.qml readonly property bool codecFailed
 qml Telemetry.UX FileViewer.qml readonly property bool deviceFileChanged
 qml Telemetry.UX FileViewer.qml readonly property bool differences
+qml Telemetry.UX FileViewer.qml readonly property bool edited
 qml Telemetry.UX FileViewer.qml readonly property bool findable
 qml Telemetry.UX FileViewer.qml readonly property bool goable
 qml Telemetry.UX FileViewer.qml readonly property bool otherDescriptor
@@ -3028,8 +3040,10 @@ qmldir Telemetry internal ArrayChooser ArrayChooser.qml
 qmldir Telemetry internal FileNote FileNote.qml
 qmldir Telemetry internal FileTab FileTab.qml
 qmldir Telemetry internal FilesArea FilesArea.qml
+qmldir Telemetry internal FilesCut FilesCut.qml
 qmldir Telemetry internal FilesDownload FilesDownload.qml
 qmldir Telemetry internal FilesLastLine FilesLastLine.qml
+qmldir Telemetry internal FilesLeaving FilesLeaving.qml
 qmldir Telemetry internal FilesNow FilesNow.qml
 qmldir Telemetry internal FilesQuestion FilesQuestion.qml
 qmldir Telemetry internal FilesTools FilesTools.qml
@@ -3194,6 +3208,7 @@ type Telemetry.UX Telemetry.UX/DragImages 1.0 reference prototype=QObject isSing
 type Telemetry.UX Telemetry.UX/EndpointDetails 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/FieldActions 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/HexView 1.0 reference prototype=QQuickPaintedItem
+type Telemetry.UX Telemetry.UX/LeaveGuard 1.0 reference prototype=QObject
 type Telemetry.UX Telemetry.UX/Listeners 1.0 reference prototype=QObject isSingleton uncreatable
 type Telemetry.UX Telemetry.UX/ModbusMap 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/Motion 1.0 reference prototype=QObject isSingleton uncreatable

@@ -41,6 +41,7 @@ FocusScope {
             headerShown: false
             transfersShown: false
             quiet: true
+            accessOffered: area.files.writes
             openable: area.opens
             onDownloadRequested: selection => {
                 notice.close()

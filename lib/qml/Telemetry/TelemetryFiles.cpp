@@ -159,11 +159,19 @@ const QString versions = QStringLiteral("/device versions/");
 // What a person wrote to the device, which has another one now: no version of the device's.
 const QString written = QStringLiteral("/your versions/");
 
-// The device's own file, read last beside a copy: "<device>/device versions/latest/cfg/settings.csv".
-bool isLatest(const QString& root, const QString& file)
+// Which of the versions a file under the copies is: "latest" of "<device>/device versions/latest/cfg/settings.csv", the device's own file as it was
+// read last beside a copy; the time of an earlier one; of a person's own "yours".
+QString versionOf(const QString& root, const QString& file)
 {
 	const auto parts = root.isEmpty() ? QStringList{} : QDir(root).relativeFilePath(file).split(QLatin1Char('/'));
-	return parts.size() > 3 && QLatin1Char('/') + parts[1] + QLatin1Char('/') == versions && parts[2] == QStringLiteral("latest");
+	if (parts.size() < 4)
+		return {};
+	const auto kind = QLatin1Char('/') + parts[1] + QLatin1Char('/');
+	return kind == versions ? parts[2] : kind == written ? QStringLiteral("yours") : QString{};
+}
+bool isLatest(const QString& root, const QString& file)
+{
+	return versionOf(root, file) == QStringLiteral("latest");
 }
 } // namespace
 
@@ -364,6 +372,7 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		connect(transfers_.get(), &DeviceFileTransfers::allowChangesChanged, this, &TelemetryFiles::offerAll);
 		connect(transfers_.get(), &DeviceFileTransfers::dataChanged, this, &TelemetryFiles::offerAll);
 		connect(transfers_.get(), &DeviceFileTransfers::rowsRemoved, this, &TelemetryFiles::cleared);
+		connect(transfers_.get(), &DeviceFileTransfers::summaryChanged, this, &TelemetryFiles::lookOnTheWay);
 	}
 	return transfers_.get();
 }
@@ -383,7 +392,9 @@ OpenFiles* TelemetryFiles::opened()
 			                                                           : tr("Read-only: %1 is one of the connection's own files.").arg(nameOf(path));
 		});
 		opened_->setShownOnlyLookup([this](const QString& file) {
-			return isLatest(folder(), file) ? tr("Read-only: this is the device's file, as it was read beside your copy.") : QString{};
+			const auto version = versionOf(folder(), file);
+			return version.isEmpty() ? QString{} : version == QStringLiteral("latest") ? tr("Read-only: this is the device's file, as it was read beside your copy.")
+			       : version == QStringLiteral("yours") ? tr("Read-only: this is kept as you wrote it to the device.") : tr("Read-only: this is kept as the device had it.");
 		});
 		connectTelemetryDevice(*opened_, &connection_, list(), [this] {
 			const auto kept = folder();
@@ -1328,6 +1339,17 @@ bool TelemetryFiles::writeAgain(const QString& id)
 		return refuse(notBegun(wanted, tr("it was ordered for %1, and this is %2").arg(said(writing.device), said(now))));
 	}
 	return want(std::move(wanted));
+}
+
+void TelemetryFiles::lookOnTheWay()
+{
+	QStringList now;
+	if (transfers_->activeCount() > 0)
+		for (int row = 0; row < transfers_->rowCount(); ++row)
+			if (transfers_->index(row).data(DeviceFileTransfers::UploadRole).toBool() && transfers_->index(row).data(DeviceFileTransfers::ActiveRole).toBool())
+				now << transfers_->index(row).data(DeviceFileTransfers::PathRole).toString();
+	if (std::exchange(onTheWay_, now) != now)
+		Q_EMIT writingChanged();
 }
 
 QString TelemetryFiles::whyNotWrite(const QString& path)

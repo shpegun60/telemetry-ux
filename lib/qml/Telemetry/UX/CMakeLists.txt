@@ -47,7 +47,7 @@ set(_headers
 set(_sources
     PresentationOverlay.cpp QmlTypes.cpp
     controls/Clipboard.cpp controls/ToolIcon.cpp controls/PathCompletion.cpp controls/Motion.cpp
-    controls/Wording.cpp controls/Listeners.cpp controls/Listeners.hpp
+    controls/Wording.cpp controls/Listeners.cpp controls/Listeners.hpp controls/LeaveGuard.cpp controls/LeaveGuard.hpp
     trees/TreeFilter.cpp trees/ColumnArrangement.cpp
     device_tree/DragImages.cpp device_tree/DragImages.hpp device_tree/DeviceTree.cpp
     watchlist/WatchCoverage.cpp watchlist/WatchRows.cpp watchlist/WatchValues.cpp

@@ -507,8 +507,8 @@ needs a width or a height. **All of it may still change**, new in 1.11.0.
 - **In a row too narrow for both** the list is the first of the tabs, with all that was chosen and folded in it, and comes back by itself when there is
   room: from the list's width and 24 times the height of the letters on, 654 px as a rule. `Layout.preferredWidth` of the list is its share. So in a small window
   `TelemetryFilesTabs { files: dev.files }` alone has everything, and `TelemetryFilesPanel` alone only saves files.
-- **Nothing here changes the device** unless the session has `allowChanges: true`: then an open file has *Write to the device…*, and [each write asks](#a-copy-back-to-the-device). Nothing is asked of the device before one of the
-  panels is to be seen.
+- **Nothing here changes the device** unless the session has `allowChanges: true`: then an open file has [*Edit* and *Save*](#a-copy-changed-in-its-tab) and *Write to the device…*, and [each write asks](#a-copy-back-to-the-device). Nothing is asked of
+  the device before one of the panels is to be seen.
 - **The device's file never takes the place of a copy that was changed.** It opens beside it: `settings.json` *your copy*, `settings.json` *device, 14:20*. A line over
   the device's file says what is another, by its values in JSON and in a table, and has the ways on, *Open your copy* and *Replace your copy…*. That file is looked at and not
   changed: it is the copy that is edited, written to the device and given to another program.
@@ -532,7 +532,9 @@ needs a width or a height. **All of it may still change**, new in 1.11.0.
 | `endpointRequested(path, place)` | a row of the descriptor, of the values or of a map leads to its endpoint. The rows offer it only where it is heard |
 | `writeRequested()` | *Write to the device…* in the menu of a tab, only where it is heard, and not on the device's own file beside a copy. The program does it |
 | `programRequested(file)` | *Your own Qt program…* over a descriptor and in the menu of its tab, only where it is heard |
-| `listShown`, `toolsShown`, `takesTabKeys`, `questionsShown` | `false` in a window that has the list, a toolbar for a file, Ctrl+Tab, or the questions (`asked`) of its own. By themselves they are right |
+| `listShown`, `toolsShown`, `takesTabKeys`, `questionsShown` | `false` in a window that has the list, a toolbar for a file, Ctrl+Tab, or the questions (`asked`, and those before it closes) of its own. By themselves they are right |
+| `takesUndoKey` | Ctrl+Z in a file that was changed here. `false` in a window whose own Undo, an `UndoRouter`, has that key |
+| `mayClose(then)` | for a program that ends in a way of its own, below |
 | `writeBlocked` | why the file in front is not to be written now: *Write to the device…* is grey while it says something |
 | `show(file)`, `close(files)`, `step(by)` | for keys and menus of your own: a file of this computer to the front, and the keys into it; the tabs of these files closed, what is not saved in them asked about first; the next tab, or by `-1` the one before |
 | `viewers()`, `viewerOf(file)` | the `FileViewer`s in the order of their tabs, and the one of a file; `null` where it is not open |
@@ -542,8 +544,9 @@ needs a width or a height. **All of it may still change**, new in 1.11.0.
 | Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |
 | F6 | from the list to the open file, and back |
 | Ctrl+Tab, Ctrl+W, Ctrl+Shift+W | the next file; close this one; close all. In the list beside the tabs Ctrl+W does nothing: one more than there are files would close your window |
-| Ctrl+R, Ctrl+S | read the open file again, download it |
+| Ctrl+R, Ctrl+S | read the open file again, download it. While a copy is edited, or has edits, Ctrl+S saves those |
 | Ctrl+Shift+S | save what is shown, where that is another thing: the copy was changed, or the device is away |
+| Ctrl+Z, Ctrl+Y | the last step in the bytes of a copy back, and again |
 
 ### The files without a panel
 
@@ -571,6 +574,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
 | `write(path)`, `whyNotWrite(path)`, `writes` | asks, and writes the copy of a file to the device; why that is not to be had now, a few words, "" where it is; whether the session allows changes at all |
 | `writeBlocked` | why this program does not write just now, in a few words of its own: `files.writeBlocked: pump.running ? "the pump is running" : ""` |
+| `writing` | the files that are on their way to the device now, or wait their turn, by their paths |
 | `writeAgain(id)`, `writingChanged()` | one that did not end well, by its row in `transfers`, once more: asked about like the first; when to ask `whyNotWrite()` again |
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
@@ -602,6 +606,23 @@ Dialog {
 The answer holds for what it was asked about: where that was changed meanwhile it is asked anew, and when the connection ends the question goes with it. It holds
 minutes later too: a file that is another by the time the device's has been read stays, and the row says so. A copy is known again by its bytes, a file in a folder
 of yours by its size and its time.
+
+### A copy changed in its tab
+
+With `allowChanges: true` there are *Edit* and *Save* between *Download* and *Write to the device…*; where the line is too short they are in the `⋯` menu, with *Discard the changes…*, *Restore the device's version…* and
+*Undo*. *Edit* shows the bytes, and what is typed goes over them: the length stays, for a device cannot change the length of a file. *Save* is for the copy on this computer, and the device has what it had until it is written. The
+list has a column for what the device allows, `rws`: read, written, and kept over a restart. What is kept of earlier files is only looked at.
+
+**A window asks before it closes** over edits that are not saved, *Save*, *Discard* or *Cancel*, and when the program would end while a copy is on its way to the device: *Wait for it to end*, and it closes by itself then, or
+*Close now*, or *Cancel*. If that write does not end well the window stays and says why. The two panels do it without a line of yours, for the cross of the window and for `Qt.quit()`, and before your own `onClosing`, which runs once,
+when the window really closes. One of several windows is asked about its edits only where no other one shows them, and a write goes on in those that stay. `Qt.exit()` asks nobody. For that, and for a program that goes on to
+something else in the same window, there is `mayClose()`:
+
+```qml
+Button { text: "Leave"; onClicked: if (tabs.mayClose(() => Qt.exit(3))) Qt.exit(3) }
+```
+
+It is `true` where nothing is lost. Else it asks, and calls the function once it may be.
 
 ### A copy back to the device
 

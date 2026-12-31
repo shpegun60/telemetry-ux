@@ -6,6 +6,8 @@
 // - The tab with the mark, the file that is shown, the file a key acts on and the one chosen in the list are always one.
 // - The device's file never takes the place of a copy that was changed on this computer: it opens beside it, and a line
 //   over it has the two ways on.
+// - Where the session allows changes a copy is changed here too, and written to the device: Edit, Save and Write on its line.
+//   Its window asks before it closes over edits that are not saved, or in the middle of a write.
 // - Ctrl+Tab goes round and Ctrl+W closes while the keys are in here; F6 goes to the list and back.
 // - `current` is the FileViewer in front, null while there is none.
 //
@@ -29,7 +31,9 @@ ThemedPane {
     property bool toolsShown: true
     // Ctrl+Tab while the keys are in here. False where the window has it from everywhere, with step().
     property bool takesTabKeys: true
-    // The window for what is asked first. False where the program answers `asked()` with one of its own.
+    // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in a file whose bytes were changed here, and Undo in its menu. False in a window that has an Undo of its own.
+    property bool takesUndoKey: toolsShown
+    // The window for what is asked first. False where the program answers `asked()` with one of its own, and asks itself before it closes.
     property bool questionsShown: true
     readonly property FileViewer current: { void own.turn; return own.pageAt(own.at)?.viewer ?? null }
     // A row of a file leads to its endpoint, as FileViewer says it; Write to the device… in the menu of a tab; and a program of
@@ -65,6 +69,9 @@ ThemedPane {
     function step(by) { own.step(by) }
     // Closes the tabs of these files, once all that is not saved in them was asked about in one question.
     function close(files) { own.close(files) }
+    // For a program that ends in a way of its own: true where nothing is lost by it now, no edits and no copy on its way to the device. Else that is asked
+    // first, and then() called once it may be. A window that closes, and Qt.quit(), need no call.
+    function mayClose(then) { return before.may(then) }
 
     padding: 0
     background: Rectangle { color: Theme.surfaceWindow }
@@ -366,7 +373,12 @@ ThemedPane {
             if (control && !alt && !shift && event.key === Qt.Key_R)
                 return () => readAgain(at)
             if (control && !alt && event.key === Qt.Key_S && (shift || panel.toolsShown))
-                return () => shift ? saveShown() : download()
+                return () => shift ? saveShown() : panel.current.edited ? save() : download()
+            const back = event.key === Qt.Key_Z && !shift, again = event.key === Qt.Key_Z && shift || event.key === Qt.Key_Y && !shift
+            if (panel.takesUndoKey && control && !alt && (back || again) && !typing()) {
+                const history = panel.current.content.history
+                return (back ? history.canUndo : history.canRedo) ? () => panel.current.undo(back) : null
+            }
             if (alt && shift && !control && event.key === Qt.Key_C)
                 return () => Clipboard.setText(panel.current.shownPath)
             if (alt && shift && !control && event.key === Qt.Key_R)
@@ -374,7 +386,18 @@ ThemedPane {
             return null
         }
 
+        // A field has an Undo of its own for what is typed in it.
+        function typing() {
+            const now = panel.Window.activeFocusItem
+            return (now instanceof TextInput || now instanceof TextEdit) && !now.readOnly
+        }
+
         // ---- what is done with a file ----
+        function save() {
+            const viewer = panel.current
+            if (viewer.content.modified && !viewer.content.writing)
+                viewer.save()
+        }
         readonly property string awaitedThen: {
             const all = files ? files.awaiting : []
             return all.length === 0 ? "" : all.length === 1 ? qsTr("Then %1 is read.").arg(Panels.nameOf(all[0]))
@@ -801,6 +824,8 @@ ThemedPane {
                     readonly property alias viewer: viewer
                     readonly property var facts: own.facts[content ? content.localFile : ""] || ({})
                     readonly property bool reloadable: !!facts.here && content.devicePath.length > 0
+                    // Changed here. Not the device's own file beside a copy, nor what lies apart.
+                    readonly property bool editable: panel.toolsShown && own.offers && !facts.beside && !facts.yours
                     // Said to a screen reader; to be given to another program once it is read; read before, so Cancel leaves it.
                     property bool told: false
                     property bool outside: false
@@ -851,10 +876,11 @@ ThemedPane {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         content: page.content
-                        editToolsShown: false
+                        editToolsShown: page.editable
+                        undoOffered: panel.takesUndoKey
                         menuButtonShown: panel.toolsShown
                         downloadOffered: panel.toolsShown
-                        changesOffered: !panel.toolsShown
+                        changesOffered: !panel.toolsShown || page.editable
                         reloadAsks: false
                         saveFolder: panel.toolsShown ? panel.files.saveFolder : ""
                         ofDevice: !!page.facts.beside
@@ -868,8 +894,7 @@ ThemedPane {
                         programShown: own.programs
                         onProgramRequested: place => panel.programRequested(place)
                         onDownloadRequested: own.download()
-                        // Not of the device's own file beside a copy, nor of what lies apart.
-                        writeOffered: panel.toolsShown && own.offers && !!page.content && page.content.devicePath.length > 0 && !page.facts.beside && !page.facts.yours
+                        writeOffered: page.editable && !!page.content && page.content.devicePath.length > 0
                         writeBlocked: { void (page.content && page.content.modified); return writeOffered && page.visible ? own.whyNot(page.content) : "" }
                         onWriteRequested: own.write(page.content)
                         onReloadRequested: own.readAgain(page.index)
@@ -954,9 +979,18 @@ ThemedPane {
             objectName: "fileTabMenuDownload"
             visible: panel.toolsShown
             height: visible ? implicitHeight : 0
-            text: qsTr("&Download…%1\tCtrl+S").arg(menu.why)
+            text: (menu.viewer && menu.viewer.edited ? qsTr("&Download…%1") : qsTr("&Download…%1\tCtrl+S")).arg(menu.why)
             enabled: !menu.away
             onTriggered: own.download()
+        }
+        MenuItem {
+            objectName: "fileTabMenuSaveChanges"
+            // The window's toolbar has it elsewhere.
+            visible: panel.toolsShown && !!menu.content && menu.content.modified
+            height: visible ? implicitHeight : 0
+            enabled: !menu.busy
+            text: qsTr("&Save the changes\tCtrl+S")
+            onTriggered: own.save()
         }
         MenuItem {
             objectName: "fileTabMenuWrite"
@@ -977,7 +1011,7 @@ ThemedPane {
         }
         MenuItem {
             objectName: "fileTabMenuDiscard"
-            visible: !panel.toolsShown && !!menu.content && menu.content.modified
+            visible: !!menu.content && menu.content.modified
             height: visible ? implicitHeight : 0
             enabled: !menu.busy
             text: qsTr("D&iscard the changes…")
@@ -988,7 +1022,7 @@ ThemedPane {
             visible: menu.older
             height: visible ? implicitHeight : 0
             enabled: !menu.busy
-            text: menu.content && own.facts[menu.content.localFile]?.downloaded ? qsTr("Show the do&wnloaded file") : qsTr("Show it as it is no&w")
+            text: menu.content && own.facts[menu.content.localFile]?.downloaded ? qsTr("S&how the downloaded file") : qsTr("S&how it as it is now")
             onTriggered: own.showAsItIs(menu.content)
         }
         MenuItem {
@@ -1016,6 +1050,7 @@ ThemedPane {
         files: panel.files
         onRefused: (words, link, again) => notice.say(words, link, again, { failed: !again })
     }
+    FilesLeaving { id: before; files: panel.files; panel: own }
     FilesQuestion {
         files: panel.files
         asks: own.asks

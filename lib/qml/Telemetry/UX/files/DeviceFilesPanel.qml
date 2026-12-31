@@ -41,6 +41,9 @@ ThemedPane {
     // Select all and Download all, how many are selected in a folder is said where it is folded, and the letters
     // of access are away until the user shows them. May still change.
     property bool quiet: false
+    // The letters of access are a column of the list, until the user hides it: a quiet one has them for a program that writes files.
+    // May still change.
+    property bool accessOffered: !quiet
     // Whether the host opens files. Without it a double click and Enter download, and the menu has no Open.
     // May still change.
     property bool openable: true
@@ -108,7 +111,7 @@ ThemedPane {
     // every width - unless the user showed or hid the column.
     readonly property bool kindByRoom: fileTree.width >= 360
     readonly property bool kindShown: { void columnLayout.revision; return columnLayout.shownWhen("kind", kindByRoom) }
-    readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", !panel.quiet) }
+    readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", panel.accessOffered) }
     readonly property real markWidth: Math.max(columnLeast.mark, userWidths.access || 0)
     QtObject {
         id: columnLeast
@@ -691,7 +694,7 @@ ThemedPane {
                     return last ? Math.max(0, fileTree.width - Type.padding - last.x - last.width) : 0
                 }
                 guideHeight: fileTree.height
-                automatic: ({kind: panel.kindByRoom, access: !panel.quiet})
+                automatic: ({kind: panel.kindByRoom, access: panel.accessOffered})
                 onLeave: fileTree.forceActiveFocus()
             }
             Rectangle {
