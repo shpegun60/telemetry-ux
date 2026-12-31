@@ -13,7 +13,13 @@ namespace qt = integration::qt;
 
 namespace {
 const QString connectionKey = QStringLiteral("session.connection");
+
+// It broke off in the middle of a request, and is to go on there and nowhere else until a person says so.
+bool waitsForTheLast(const qt::ConnectionSession& session)
+{
+	return session.recoveryRequired() && session.lastError().contains(QLatin1String("giveUpRecovery()"));
 }
+} // namespace
 
 SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* problems, QObject* parent)
     : QObject(parent), session_(session), problems_(problems)
@@ -34,6 +40,12 @@ SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* 
 	update();
 }
 
+QString SessionProblems::reason(const qt::ConnectionSession& session)
+{
+	// Of the address alone: nobody has looked which device is there.
+	return waitsForTheLast(session) ? tr("This is not where the connection was that broke off. To connect here, press Connect.") : session.lastError();
+}
+
 void SessionProblems::setTryingEvery(int milliseconds)
 {
 	if (std::exchange(tryingEvery_, milliseconds) != milliseconds && !why_.isEmpty() && problems_)
@@ -43,7 +55,12 @@ void SessionProblems::setTryingEvery(int milliseconds)
 void SessionProblems::setAgainText(const QString& words)
 {
 	if (std::exchange(againText_, words) != words && !why_.isEmpty() && problems_)
-		problems_->offer(connectionKey, tryingEvery_ > 0 ? QString{} : againText_);
+		offerAgain();
+}
+
+void SessionProblems::offerAgain()
+{
+	problems_->offer(connectionKey, tryingEvery_ > 0 && !(session_ && waitsForTheLast(*session_)) ? QString{} : againText_);
 }
 
 void SessionProblems::setEndSaid(bool said)
@@ -62,7 +79,7 @@ void SessionProblems::raiseConnection()
 	const QPointer<SessionProblems> alive(this);
 	problems_->raise(connectionKey, Severity::Error, tr("Connection"), words, QString::fromLatin1(scope));
 	if (alive && problems_ && !againText_.isEmpty())
-		problems_->offer(connectionKey, tryingEvery_ > 0 ? QString{} : againText_);
+		offerAgain();
 }
 
 void SessionProblems::update()
@@ -75,7 +92,7 @@ void SessionProblems::update()
 	const auto device = QString::fromLatin1(scope);
 	const bool ready = session->ready() || session->filesOnly();
 	const bool recovery = session->recoveryRequired();
-	const auto why = session->lastError();
+	const auto why = reason(*session);
 	// Files-only connections have no same-peer recovery obligation even when
 	// their link fails. The recorded error distinguishes that failure from
 	// closing a working connection deliberately.

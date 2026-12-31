@@ -4,12 +4,16 @@
 //   TelemetryConnectionBar { session: dev; Layout.fillWidth: true; links: [SerialLink {}] }
 //
 // - The network alone, or the links beside it: a SerialLink of Telemetry.Serial gives
-//   the computer's ports by what they are, and one typed.
+//   the computer's ports by what they are, and one typed. The only port on USB is put
+//   into the empty field, once: it is likely the device. Connecting stays the person's.
 // - The reason stays said while reconnectInterval tries again, and what the program
 //   names and this device does not have (TelemetrySession.missing) stands under
 //   "Connected".
 // - A device with another firmware than a program with types was built for is refused: what
 //   changed in it stands under the bar, and Save (TelemetryRefusal).
+// - The address has a list of the last eight devices there were, by their own names, with where and when; a row
+//   fills the fields and connects nothing. "192.168.1.10:5577", typed or pasted, fills both.
+// - How much of a slow device's description has come is said after a second.
 // - What a person chose last is there at the next start, from the program's own
 //   settings (QCoreApplication::setOrganizationName and setApplicationName give them
 //   their place), and wins over the address the program begins with; with autoConnect
@@ -72,12 +76,27 @@ ThemedPane {
         // A link with a port and a baud rate, as SerialLink has; another is only named.
         readonly property bool serial: !!link && link.portName !== undefined && link.baudRate !== undefined
         readonly property var ports: serial ? link.ports ?? [] : []
+        // A driver may be slow to say which ports there are. A link that does not say so knows them.
+        readonly property bool portsKnown: !serial || link.portsKnown !== false
         readonly property bool connected: !!bar.session && bar.session.connected
+        // It says its name a moment after it is there: ConnectionSession.IdentityState.Reading.
+        readonly property bool naming: connected && bar.session.connection.identityState === 1
         // Files and no values: a connection too, and it is ended the same way.
         readonly property bool held: connected || (!!bar.session && (bar.session.trying || bar.session.connection.filesOnly))
         readonly property bool refused: !!bar.session && bar.session.refused
         readonly property string problem: bar.session ? bar.session.problem : ""
         readonly property var missing: connected ? bar.session.missing : []
+        // The devices there were, the newest first: [{ host, port, id, name, at }]. today: when their list was
+        // opened last, for the words of when.
+        property var devices: []
+        property date today: new Date()
+        // One that has said its name, or that it has none.
+        readonly property bool known: connected && !naming
+        onKnownChanged: remember()
+        // How much of its description has come, once that has taken a second; -1 while nothing is said.
+        property bool slow: false
+        readonly property int percent: slow && !!bar.session && bar.session.connecting && bar.session.connection.descriptorTotal > 0
+            ? Math.floor(100 * bar.session.connection.descriptorReceived / bar.session.connection.descriptorTotal) : -1
         property var settings: null
         property string name: ""
         property TelemetrySession keeper: null
@@ -92,12 +111,14 @@ ThemedPane {
         // controls on a line of theirs.
         readonly property real gap: Type.groupSpacing
         readonly property real room: Math.floor(bar.availableWidth)
-        readonly property real least: Math.round(Type.bodyPixels * 8.5)
+        // An address whole, beside the arrow of its list.
+        readonly property real least: Math.round(Math.max(Type.bodyPixels * 8.5, address.visible && address.listOffered
+            ? metrics.advanceWidth("255.255.255.255") + address.leftPadding + address.rightPadding + 2 : 0))
         // The state's own words, a long name of a device only so far; then it is cut and hovered.
         readonly property real stateLeast: Math.round(Math.max(Type.bodyPixels * 12,
-            Math.min(Type.bodyPixels * 24, metrics.advanceWidth(standing.text) + 2)))
+            Math.min(Type.bodyPixels * 24, metrics.advanceWidth(standing.words) + 2)))
         readonly property real extra: extras.implicitWidth > 0 ? Math.ceil(extras.implicitWidth) + gap : 0
-        readonly property real beside: serial ? Math.ceil(baud.implicitWidth) + gap : link || given ? 0 : port.width + gap
+        readonly property real beside: serial ? baud.width + gap : link || given ? 0 : port.width + gap
         readonly property real wayWidth: wayBox.visible ? Math.ceil(wayBox.implicitWidth) + gap : 0
         readonly property real fields: wayWidth + least + beside
         readonly property real tail: button.width + gap + stateLeast + extra
@@ -151,7 +172,7 @@ ThemedPane {
             way = Math.max(nearest, keeper.link ? ways.indexOf(keeper.link) + 1 : 0)
             if (first || writer !== keeper) {
                 writer = keeper
-                written = JSON.stringify([way, keeper.host, keeper.port].concat(ways.map(link => [link.portName ?? "", link.baudRate ?? 0])))
+                written = JSON.stringify([way, keeper.host, keeper.port].concat(ways.map(link => [onlyOffered(link) ? "" : link.portName ?? "", link.baudRate ?? 0])))
             }
             if (name.length > 0) {
                 if (Memory.take(name, keeper))
@@ -163,16 +184,22 @@ ThemedPane {
                 else
                     settings = kept.createObject(bar, { category: name })
             }
+            devices = lastOnes()
+            remember()
             const before = target()
             // It has its device, or looks for the one the program named: what was kept is for another time.
             if (!held || first && keeper.autoConnect && !keeper.connected)
                 recall()
+            else
+                recallLinks(keeper.link)
             show()
             // The session began before there was a bar to say where, or could not: no port was named.
             if (first && keeper.autoConnect && !keeper.connected && target() !== before) {
                 keeper.close()
                 Qt.callLater(connect)
             }
+            // Not before the program has its say about the port, and so that nothing connects by it.
+            Qt.callLater(offerPort)
         }
         function target() {
             const link = keeper.link
@@ -187,14 +214,25 @@ ThemedPane {
             way = last >= nearest && last <= ways.length ? last : way
             keeper.host = String(stored("host", keeper.host))
             keeper.port = Number(stored("port", keeper.port))
+            recallLinks(null)
+            choose()
+        }
+        // What was chosen of the links, but for one that the session is on: its port is the connection's.
+        function recallLinks(besides) {
+            const stored = (key, otherwise) => settings ? settings.value(key, otherwise) : otherwise
+            if (String(stored("program", written)) !== written)
+                return
             for (let at = 0; at < ways.length; ++at) {
                 const link = ways[at]
-                if (link.portName === undefined || link.baudRate === undefined)
+                if (link.portName === undefined || link.baudRate === undefined || link === besides)
                     continue
-                link.portName = String(stored("serialPort" + (at + 1), link.portName))
+                const was = stored("serialPort" + (at + 1), null) ?? null
+                if (was !== null) {
+                    settle(link)
+                    link.portName = String(was)
+                }
                 link.baudRate = Number(stored("baudRate" + (at + 1), link.baudRate))
             }
-            choose()
         }
         // The way is the session's next open().
         function choose() {
@@ -207,34 +245,105 @@ ThemedPane {
                 return
             if (address.text !== keeper.host)
                 address.text = keeper.host
+            address.lastLength = address.text.length
             if (Number(port.text) !== keeper.port)
                 port.text = keeper.port
             if (!serial || !link)
                 return
-            list()
-            if (Number(baud.editText) !== link.baudRate)
-                baud.editText = link.baudRate
+            if (serialPort.text !== link.portName)
+                serialPort.text = link.portName
+            if (Number(baud.text) !== link.baudRate)
+                baud.text = link.baudRate
         }
-        // The computer's ports as they are now, and the one chosen, be it there or not.
-        // A new list would put its first port into the field.
-        function list() {
-            // Another way was chosen, or the link has just gone: the rest hears of it later.
-            if (!link)
+        // "192.168.1.10:5577" and "[fe80::1]:5577" are an address and a port; an address with more colons and no
+        // brackets is one by itself. null: it is not both.
+        function both(text) {
+            const parts = /^\[([^\]]+)\]:(\d{1,5})$/.exec(text.trim()) ?? /^([^:]+):(\d{1,5})$/.exec(text.trim())
+            const number = parts ? Number(parts[2]) : 0
+            return number > 0 && number <= 65535 ? { host: parts[1], port: number } : null
+        }
+        function joined(host, port) {
+            return host.indexOf(":") >= 0 ? "[" + host + "]:" + port : host + ":" + port
+        }
+        // Both fields from one text; false for a text that is not both.
+        function split(text) {
+            const place = both(text)
+            if (!place || !keeper)
+                return false
+            keeper.host = place.host
+            keeper.port = place.port
+            show()
+            return true
+        }
+        function lastOnes() {
+            try {
+                const all = JSON.parse(String((settings ? settings.value("devices", "[]") : "[]") ?? "[]"))
+                return Array.isArray(all) ? all.filter(each => !!each && typeof each.host === "string" && each.port > 0) : []
+            } catch (error) {
+                return []
+            }
+        }
+        // The device that is there now goes first: one row for an address, whoever was there before, and one
+        // for a device that says which one it is, wherever it was. The serial ports have a list of their own.
+        function remember() {
+            if (!known || !settings || keeper.link)
                 return
-            const rows = Array.from(link.ports ?? [], (name, at) => ({ name: name, words: (link.portDescriptions ?? [])[at] ?? "" }))
-            serialPort.listing = true
-            if (JSON.stringify(rows) !== JSON.stringify(serialPort.model))
-                serialPort.model = rows
-            serialPort.currentIndex = rows.findIndex(row => row.name === link.portName)
-            serialPort.editText = link.portName
-            serialPort.listing = false
+            const connection = bar.session.connection
+            const place = /^tcp:(.+):(\d+)$/.exec(connection.target())
+            if (!place)
+                return
+            const now = { host: place[1], port: Number(place[2]), id: connection.deviceId, name: bar.session.deviceName, at: Date.now() }
+            const others = lastOnes().filter(each => !(each.host === now.host && each.port === now.port) && !(now.id.length > 0 && each.id === now.id))
+            devices = [now].concat(others).slice(0, 8)
+            settings.setValue("devices", JSON.stringify(devices))
+        }
+        // "12:04", "yesterday", "24/12/2026".
+        function when(at) {
+            const day = new Date(at), before = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+            return day.toDateString() === today.toDateString() ? day.toLocaleTimeString(Qt.locale(), "HH:mm")
+                 : day.toDateString() === before.toDateString() ? qsTr("yesterday") : day.toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+        }
+        // Whether two texts name one port: /dev/ttyACM0 is ttyACM0, and Windows takes com6 for COM6.
+        function same(one, other) {
+            const plain = name => {
+                const last = name.replace(/^\/dev\//, "")
+                return Qt.platform.os === "windows" ? last.toUpperCase() : last
+            }
+            return plain(one) === plain(other)
         }
         // Whether the computer has that port, as far as its list can say: a path like
-        // /dev/serial/by-id/... is another name of one, and Windows takes com6 for COM6.
+        // /dev/serial/by-id/... is another name of one.
         function listed(name) {
-            const plain = name.replace(/^\/dev\//, "")
-            const same = Qt.platform.os === "windows" ? port => port.toUpperCase() === plain.toUpperCase() : port => port === plain
-            return plain.indexOf("/") >= 0 || ports.some(same)
+            return name.replace(/^\/dev\//, "").indexOf("/") >= 0 || ports.some(port => same(port, name))
+        }
+        function look() {
+            if (link.lookForPorts !== undefined)
+                link.lookForPorts()
+            else
+                link.refreshPorts()
+        }
+        // Somebody has chosen or cleared the link's port, now or at an earlier start: none is
+        // offered there.
+        function settle(link) {
+            Memory.note(link, "")
+        }
+        // A port that nobody has typed, picked or connected with yet. It is not kept, or
+        // autoConnect would open next time what stands at that port then.
+        function onlyOffered(link) {
+            const offered = Memory.noted(link) ?? ""
+            return offered.length > 0 && link.portName === offered
+        }
+        // A person's choice, typed or taken from the list; "" is one too.
+        function choosePort(name) {
+            settle(link)
+            type("portName", name)
+        }
+        function offerPort() {
+            const likely = serial ? link.likelyPort ?? "" : ""
+            if (!begun || held || likely.length === 0 || link.portName.length > 0 || Memory.noted(link) !== undefined)
+                return
+            Memory.note(link, likely)
+            link.portName = likely
         }
         function type(property, value) {
             typing = true
@@ -250,8 +359,24 @@ ThemedPane {
             settings.setValue("port", keeper.port)
             if (!serial)
                 return
-            settings.setValue("serialPort" + way, link.portName)
+            // One that nobody has chosen yet is not kept as one that was cleared, and what is
+            // there from a program that began elsewhere is not this one's.
+            const key = "serialPort" + way
+            if (Memory.noted(link) === "" || link.portName.length > 0 && !onlyOffered(link))
+                settings.setValue(key, link.portName)
+            else if ((settings.value(key, null) ?? null) !== null)
+                settings.setValue(key, null)
             settings.setValue("baudRate" + way, link.baudRate)
+        }
+        // A person connects, not autoConnect: that is a choice of the port that stands there. And
+        // a field that was emptied says again what is used.
+        function press() {
+            if (keeper && serial && link.portName.length > 0)
+                settle(link)
+            if (address.visible)
+                split(address.text)
+            show()
+            connect()
         }
         function connect() {
             if (!keeper || held)
@@ -274,19 +399,22 @@ ThemedPane {
     Connections {
         target: bar.session
         function onAddressChanged() { own.show() }
+        // Renamed while it is there.
+        function onDeviceChanged() { own.remember() }
         function onLinkChanged() {
             // The program chose one of them itself.
             const at = bar.session.link ? own.ways.indexOf(bar.session.link) : -1
             if (own.begun && own.ways.length > 0 && (at >= 0 || !bar.session.link)) {
                 own.way = Math.max(own.nearest, at + 1)
                 own.show()
+                Qt.callLater(own.offerPort)
             }
         }
     }
     Connections {
         target: own.serial ? own.link : null
         function onChanged() { if (!own.typing) own.show() }
-        function onPortsChanged() { own.list() }
+        function onPortsChanged() { Qt.callLater(own.offerPort) }
     }
     // A device plugged in, or out, while its port is being chosen.
     Timer {
@@ -294,7 +422,13 @@ ThemedPane {
         repeat: true
         triggeredOnStart: true
         running: own.serial && !own.held && bar.visible
-        onTriggered: own.link.refreshPorts()
+        onTriggered: own.look()
+    }
+    Timer {
+        interval: 1000
+        running: !!bar.session && bar.session.connecting
+        onRunningChanged: if (running) own.slow = false
+        onTriggered: own.slow = true
     }
     FontMetrics { id: metrics; font: bar.font }
 
@@ -317,20 +451,46 @@ ThemedPane {
                 own.choose()
                 own.show()
                 own.keep()
+                Qt.callLater(own.offerPort)
             }
             Accessible.name: qsTr("Way to the device")
         }
-        TextField {
+        ChoiceField {
             id: address
             objectName: "connectionAddress"
+            // A paste is split at once, what is typed when the field is left: the port's digits come one by one.
+            property int lastLength: 0
             visible: !own.link && !own.given
             enabled: !own.held
             width: own.where
+            listWidth: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
             placeholderText: qsTr("Address")
+            listName: qsTr("Last devices")
+            same: (one, other) => one === other || one === own.joined(other, Number(port.text))
+            choices: own.devices.map(each => {
+                const where = own.joined(each.host, each.port), name = each.name || each.id
+                return { value: where, title: name || where, detail: name ? qsTr("%1, %2").arg(where).arg(own.when(each.at)) : own.when(each.at) }
+            })
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
-            onTextEdited: if (bar.session) bar.session.host = text
-            onEditingFinished: own.keep()
-            onAccepted: own.connect()
+            onListOpening: {
+                own.today = new Date()
+                own.devices = own.lastOnes()
+            }
+            onTextEdited: {
+                const pasted = text.length - lastLength > 1
+                lastLength = text.length
+                if (bar.session && !(pasted && own.split(text)))
+                    bar.session.host = text
+            }
+            onPicked: value => {
+                own.split(value)
+                own.keep()
+            }
+            onEditingFinished: {
+                own.split(text)
+                own.keep()
+            }
+            onAccepted: own.press()
             Accessible.name: qsTr("Address of the device")
         }
         TextField {
@@ -344,80 +504,58 @@ ThemedPane {
             inputMethodHints: Qt.ImhDigitsOnly
             onTextEdited: if (bar.session) bar.session.port = Number(text)
             onEditingFinished: own.keep()
-            onAccepted: own.connect()
+            onAccepted: own.press()
             Accessible.name: qsTr("Port of the device")
         }
-        ComboBox {
+        ChoiceField {
             id: serialPort
             objectName: "connectionSerialPort"
-            // While the list changes under it its text is not a person's.
-            property bool listing: false
-            readonly property string words: currentIndex >= 0 && currentIndex < count && editText === currentText
-                                            ? model[currentIndex].words : ""
+            readonly property string words: choices.find(choice => own.same(choice.value, text))?.detail ?? ""
             visible: own.serial
             enabled: !own.held
             width: own.where
-            editable: true
-            textRole: "name"
-            model: []
             // Room for what each port is, whatever the field's own width.
-            popup.width: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
-            onEditTextChanged: if (!listing && own.serial) own.type("portName", editText)
-            onActivated: own.keep()
-            onAccepted: own.connect()
-            onActiveFocusChanged: if (!activeFocus && own.serial) own.keep()
+            listWidth: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
+            placeholderText: qsTr("Choose a port")
+            listName: qsTr("Ports on this computer")
+            noChoices: own.portsKnown ? qsTr("No serial port on this computer") : qsTr("Looking for ports…")
+            same: own.same
+            choices: Array.from(own.ports, (name, at) => ({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "" }))
+            inputMethodHints: Qt.ImhNoPredictiveText
+            onListOpening: own.look()
+            onTextEdited: own.choosePort(text)
+            onPicked: value => {
+                own.choosePort(value)
+                own.keep()
+            }
+            onEditingFinished: own.keep()
+            onAccepted: own.press()
             Accessible.name: qsTr("Serial port")
             Accessible.description: words
-            ToolTip.visible: hovered && words.length > 0 && !popup.visible
+            HoverHandler { id: overPort }
+            ToolTip.visible: overPort.hovered && words.length > 0 && !listOpen
             ToolTip.text: words
-            delegate: ItemDelegate {
-                id: row
-                required property var modelData
-                required property int index
-                width: ListView.view.width
-                implicitHeight: Type.rowHeight
-                verticalPadding: Type.tight
-                horizontalPadding: Type.padding
-                highlighted: serialPort.highlightedIndex === index
-                text: modelData.name
-                Accessible.name: modelData.words.length > 0 ? modelData.name + ", " + modelData.words : modelData.name
-                contentItem: RowLayout {
-                    spacing: Type.groupSpacing
-                    Label { text: row.modelData.name; font.weight: serialPort.currentIndex === row.index ? Font.DemiBold : Font.Normal }
-                    Label {
-                        text: row.modelData.words
-                        textFormat: Text.PlainText
-                        color: Theme.textSecondary
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                }
-            }
-            Label {
-                anchors { fill: parent; leftMargin: serialPort.leftPadding; rightMargin: serialPort.rightPadding }
-                visible: serialPort.editText.length === 0
-                text: qsTr("Choose a port")
-                color: Theme.textMuted
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                Accessible.ignored: true
-            }
         }
-        ComboBox {
+        ChoiceField {
             id: baud
             objectName: "connectionBaudRate"
             visible: own.serial
             enabled: !own.held
-            editable: true
-            implicitContentWidthPolicy: ComboBox.WidestText
-            width: Math.ceil(implicitWidth)
-            model: ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"]
+            width: Math.ceil(metrics.advanceWidth("00000000")) + leftPadding + rightPadding + 4
+            listName: qsTr("Usual baud rates")
+            choices: ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"]
+                     .map(rate => ({ value: rate, detail: "" }))
             validator: IntValidator { bottom: 1; top: 99999999 }
             inputMethodHints: Qt.ImhDigitsOnly
-            onEditTextChanged: if (own.serial && own.begun && editText.length > 0) own.type("baudRate", Number(editText))
-            onActivated: own.keep()
-            onAccepted: own.connect()
-            onActiveFocusChanged: if (!activeFocus && own.serial) own.keep()
+            onTextEdited: if (text.length > 0) own.type("baudRate", Number(text))
+            onPicked: value => {
+                own.type("baudRate", Number(value))
+                own.keep()
+            }
+            onEditingFinished: own.keep()
+            onAccepted: own.press()
+            // Emptied and left, it says again what is used.
+            onActiveFocusChanged: if (!activeFocus) own.show()
             Accessible.name: qsTr("Baud rate")
         }
         Label {
@@ -440,24 +578,26 @@ ThemedPane {
             // Connected again a refused device is refused again: the one thing to press is Save.
             highlighted: !own.held && !own.refused
             text: words[!own.held ? 0 : bar.session.trying ? 1 : 2]
-            onClicked: own.held ? bar.session.close() : own.connect()
+            onClicked: own.held ? bar.session.close() : own.press()
         }
         Label {
             id: standing
             objectName: "connectionState"
             width: own.said
             height: Type.controlHeight
-            text: !bar.session ? ""
+            readonly property string words: !bar.session ? ""
                 : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
-                                                                      : qsTr("Connected to a device without a name"))
+                                   : own.naming ? qsTr("Connected") : qsTr("Connected, no name"))
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
                 : own.held ? qsTr("Connected, without values")
                 : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")
+            text: own.percent < 0 || bar.session.connected || !bar.session.trying ? words : qsTr("%1 %L2 %", "Connecting… 40 %").arg(words).arg(own.percent)
             textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: !own.connected ? Theme.textSecondary : own.missing.length > 0 ? Theme.textPrimary : Theme.success
-            onTextChanged: if (own.begun) Accessible.announce(standing.text)
+            // Not each per cent.
+            onWordsChanged: if (own.begun) Accessible.announce(words)
             HoverHandler { id: over }
             ToolTip.visible: over.hovered && truncated
             ToolTip.text: text
@@ -504,8 +644,9 @@ ThemedPane {
             width: own.room
             text: !own.serial || own.held || own.problem.length > 0 ? ""
                 : own.link.portName.length === 0
-                  ? (own.ports.length === 0 ? qsTr("No serial port on this computer. Plug the device in, or type the port's name.") : "")
-                : own.listed(own.link.portName) ? ""
+                  ? (!own.portsKnown ? qsTr("Looking for ports…")
+                     : own.ports.length === 0 ? qsTr("No serial port on this computer. Plug the device in, or type the port's name.") : "")
+                : !own.portsKnown || own.listed(own.link.portName) ? ""
                 : qsTr("The computer does not list this port now. Plug the device in, or choose another.")
             color: Theme.textSecondary
             wrapMode: Text.Wrap

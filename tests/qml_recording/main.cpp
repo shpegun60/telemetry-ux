@@ -2865,7 +2865,20 @@ TelemetryWindow {
 		CHECK(await([&] { return recorder.recording() && drawn(past, counts).readings > 5; }));
 		goesOn("another choice of values", ++breaks);
 		CHECK(good && breaks == broken && drawn(past, modes).readings >= modesKept);
-		window->setProperty("keep", false);
+		// Stopped while another program holds the file: the last readings come into it, and so into the
+		// plot, after the recording is over.
+		{
+			auto holds = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("holds"));
+			holds.setDatabaseName(folder + QStringLiteral("/breaks.sqlite"));
+			CHECK(holds.open() && QSqlQuery(holds).exec(QStringLiteral("BEGIN IMMEDIATE")));
+			QTest::qWait(300);
+			window->setProperty("keep", false);
+			CHECK(await([&] { return !recorder.recording(); }));
+			QTest::qWait(300);
+			CHECK(QSqlQuery(holds).exec(QStringLiteral("ROLLBACK")));
+			holds.close();
+		}
+		QSqlDatabase::removeDatabase(QStringLiteral("holds"));
 		CHECK(await([&] { return !recorder.recording() && !past.writing() && !past.busy() && !past.loading(); }));
 		CHECK(await([&] { return !zoomed.busy() && !zoomed.loading() && drawn(zoomed, volts).readings == drawn(past, volts).readings; }));
 		whole = drawn(past, volts).readings;

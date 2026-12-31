@@ -2,6 +2,7 @@
 #ifndef TELEMETRY_UX_WATCH_TRACES_HPP
 #define TELEMETRY_UX_WATCH_TRACES_HPP
 #pragma once
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QHash>
@@ -13,7 +14,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <deque>
 #include <limits>
-#include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -346,8 +347,16 @@ public:
 	struct Pause {
 		qint64 fromNs = 0, toNs = 0;
 		PauseReason reason = PauseReason::Stopped;
+		// Whether the readings after it are of the device those before it are of; and the
+		// connections they came over (WatchFrame::source), 0: not known. May still change.
+		SameDevice next = SameDevice::Yes;
+		quint32 before = 0, after = 0;
 	};
 	void breakAll(PauseReason reason = PauseReason::Stopped);
+	// Which device a connection is to (its native session, as WatchFrame::source has it), once
+	// it has said it; a connection has one. A pause between the readings of two devices says
+	// so: the same path is another quantity there. May still change.
+	void setDevice(const DeviceSaid& device, quint32 connection);
 	// A recording's own pauses in place of the live ones (TR-4): the gaps
 	// between the runs it shows, in time order, each ended (toNs set).
 	void setRecordedPauses(std::deque<Pause> pauses);
@@ -396,6 +405,8 @@ private:
 	// The first colour no curve on the Plot uses.
 	int freeColor() const;
 	void enforceCap();
+	// What its two connections say of the devices, as far as they have said it; whether that is new.
+	bool judge(Pause& pause) const;
 	void announce();
 
 	// The readings and what they are, shared by every Plot made from one
@@ -410,6 +421,9 @@ private:
 		// Watchlist's membership says.
 		QSet<QString> fed;
 		std::deque<Pause> pauses;
+		// The devices by their connections, whose numbers only rise; and the one read last.
+		std::map<quint32, DeviceSaid> devices;
+		quint32 readOver = 0;
 		QHash<QString, bool> categorical;
 		QHash<QString, QHash<qint64, QString>> states;
 		QHash<QString, QString> units;

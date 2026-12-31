@@ -12,7 +12,7 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 
 ### The archive
 
-1. Take `telemetry-ux-1.11.1.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+1. Take `telemetry-ux-1.12.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
 2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
@@ -34,7 +34,7 @@ takes the minutes.
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout 2854d010b5ad2627af6e21a7ab34efa39311d0a9
+git -C telemetry-sdk checkout 419e4ce170dc17a57b41eb652ece14c127c618f7
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output C:/Telemetry --recording-and-serial --cobs-root cobs

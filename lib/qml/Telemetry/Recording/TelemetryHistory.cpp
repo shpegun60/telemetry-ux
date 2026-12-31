@@ -74,7 +74,7 @@ QString TelemetryHistory::open() const
 
 QString TelemetryHistory::writing() const
 {
-	return recorder_ && recorder_->recording() ? recorder_->runId() : QString{};
+	return recorder_ ? recorder_->writtenRun() : QString{};
 }
 
 qint64 TelemetryHistory::session() const
@@ -168,6 +168,9 @@ void TelemetryHistoryTraces::setHistory(TelemetryHistory* history)
 			if (auto* now = history_ ? history_->recorder() : nullptr) {
 				connect(now, &TelemetryRecorder::recordingChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
 				connect(now, &TelemetryRecorder::runIdChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
+				// The last readings are in the file.
+				connect(now, &TelemetryRecorder::savedChanged, this, &TelemetryHistoryTraces::settled, Qt::UniqueConnection);
+				connect(&now->store_, &recording::RecordingStore::finished, this, &TelemetryHistoryTraces::settled, Qt::UniqueConnection);
 			}
 			later();
 		};
@@ -233,6 +236,12 @@ void TelemetryHistoryTraces::componentComplete()
 	later();
 }
 
+void TelemetryHistoryTraces::settled()
+{
+	if (history_ && history_->recorder() && !history_->recorder()->recording())
+		later();
+}
+
 void TelemetryHistoryTraces::later()
 {
 	if (std::exchange(queued_, true))
@@ -251,7 +260,8 @@ void TelemetryHistoryTraces::look()
 	if (!complete_)
 		return;
 	const auto run = history_ ? history_->writing() : QString{};
-	const bool writing = !run.isEmpty();
+	// Not while only the last readings are on their way into the file: there is no new session to look for.
+	const bool writing = !run.isEmpty() && history_->session() > 0;
 	// Nobody chose the run shown - it was the newest of the file, from an earlier
 	// start of the program too - or it is the one written before: the new one is
 	// shown. A person who chose another stays there.

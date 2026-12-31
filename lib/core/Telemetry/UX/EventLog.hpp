@@ -366,6 +366,10 @@ public:
 	// and the current row hold the list.
 	Q_INVOKABLE void raise(const QString& key, int severity, const QString& source, const QString& text,
 	                       const QString& scope = {}, const QStringList& items = {});
+	// The same, and the Log hears nothing: whoever calls has said there what happened. May
+	// still change.
+	Q_INVOKABLE void raiseSaid(const QString& key, int severity, const QString& source, const QString& text,
+	                           const QString& scope = {}, const QStringList& items = {});
 	// What whoever raised it can do about it: the words of a link, "" for none, and whether
 	// it has a place to lead to. A view that is pressed calls fix() or goTo(), and
 	// fixAsked() or placeAsked() says so to him. Both stay when it is raised again.
@@ -421,6 +425,8 @@ private:
 		quint64 line = 0;
 	};
 	int rowOf(const QString& key) const;
+	void put(const QString& key, int severity, const QString& source, const QString& text, const QString& scope,
+	         const QStringList& items, bool told);
 	// Removes row; told, the Log hears words (with severity and items), or
 	// "Resolved: " and its summary when words are empty.
 	bool remove(int row, bool told, const QString& words = {}, int severity = Severity::Info,

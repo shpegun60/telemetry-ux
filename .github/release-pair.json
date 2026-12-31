@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sdkRevision": "2854d010b5ad2627af6e21a7ab34efa39311d0a9",
-  "sdkVersion": "1.4.0",
-  "uxVersion": "1.11.1",
+  "sdkRevision": "419e4ce170dc17a57b41eb652ece14c127c618f7",
+  "sdkVersion": "1.5.0",
+  "uxVersion": "1.12.0",
   "cobsRevision": "da93b2fc21c9bf098e3784c15c39df84f882ee67"
 }

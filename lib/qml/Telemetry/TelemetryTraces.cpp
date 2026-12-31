@@ -74,8 +74,23 @@ void TelemetryTraces::moved()
 	if (reader_) {
 		reader_->add(*client_);
 		connect(session(), &TelemetrySession::stateChanged, this, &TelemetryTraces::later);
+		connect(session(), &TelemetrySession::deviceChanged, this, &TelemetryTraces::named);
+		named();
 	}
 	say();
+}
+
+// Which device its curves go on with.
+void TelemetryTraces::named()
+{
+	using Identity = integration::qt::ConnectionSession::IdentityState;
+	const auto* connection = session() ? session()->connection() : nullptr;
+	if (!connection || !connection->ready())
+		return;
+	const auto state = connection->identityState();
+	// One that cannot be read has not said which one it is either.
+	traces_.setDevice({connection->deviceId(), connection->deviceName(), {}, state == Identity::Reading || state == Identity::Unreadable},
+	                  connection->storage()->inspector.session());
 }
 
 void TelemetryTraces::lost()

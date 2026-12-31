@@ -650,6 +650,49 @@ void downloaded()
 }
 
 // ---- a failure ----
+// The files of another session put under the panel while the desktop's window is open: each session is over its first
+// connection, and what was chosen of the one is not saved from the other.
+void anotherSession()
+{
+	Address second(Who::Kitchen);
+	Shown shown(QStringLiteral(R"(    property bool turned: false
+    TelemetrySession { id: other; objectName: "other"; host: "127.0.0.1"; port: %1; files.folder: "" }
+    TelemetryFilesPanel { files: root.turned ? other.files : dev.files; anchors.fill: parent })").arg(second.port()));
+	auto* other = shown.root->findChild<ux::TelemetrySession*>(QStringLiteral("other"));
+	CHECK(other && files::connects(*other) && other->files()->connectionNumber() == shown.files->connectionNumber() && other->files()->connectionNumber() != 0);
+	const auto turn = [&](bool on) {
+		shown.root->setProperty("turned", on);
+		calm(shown.window);
+	};
+	const auto place = shown.dir.filePath(QStringLiteral("late.txt"));
+	shown.press(shown.listed(files::notes));
+	shown.click("filesDownload");
+	turn(true);
+	shown.chooses("filesSaveOne", "selectedFile", place);
+	CHECK(files::idle(*other->files()) && shown.idle() && !QFileInfo::exists(place));
+	CHECK(shown.text("noticeText") == QStringLiteral("notes.txt not downloaded: the connection is another one now. Choose again."));
+	// Neither by the link that offers another place.
+	turn(false);
+	shown.press(shown.listed(files::notes));
+	shown.click("filesDownload");
+	shown.chooses("filesSaveOne", "selectedFile", shown.copyOf(QStringLiteral("/today.csv")));
+	CHECK(shown.text("noticeLink") == QStringLiteral("Choose another…"));
+	turn(true);
+	if (shown.item("noticeLink")) {
+		shown.click("noticeLink");
+		CHECK(!shown.root->findChild<QObject*>(QStringLiteral("filesSaveOne"))->property("visible").toBool());
+	}
+	// With its own files again it is as ever.
+	turn(false);
+	shown.press(shown.listed(files::notes));
+	shown.click("filesDownload");
+	shown.chooses("filesSaveOne", "selectedFile", place);
+	CHECK(shown.idle() && files::read(place) == files::bytesOf(Who::Kitchen, files::notes));
+	CHECK(other->files()->transfers()->rowCount() == 0);
+	other->close();
+	CHECK(await([&] { return !other->connected(); }));
+}
+
 void failed()
 {
 	Shown shown(row);
@@ -1979,7 +2022,7 @@ const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-signs", signs}, {"panel-write", writes}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
-	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
+	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-another-session", anotherSession}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};
 	return all;

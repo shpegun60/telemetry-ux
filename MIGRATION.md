@@ -37,6 +37,45 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A write or a read-back that its connection has ended no longer says "cancelled"**, which nobody has done: "the connection was lost", or "has ended", and the row is *Failed*. In a client that is seen as well.
 - `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write; `setWriteAgain()`: it takes *Write again* of its uploads and asks; `uploadBytes()` sends bytes that the host has read. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
 
+## 1.12.0, with SDK 1.5.0 (December 2026)
+
+Compatible: an application changes nothing, but one that takes the first of `SerialLink.ports` as the device's looks at their new order.
+
+- **A window with a serial port no longer stands still** while the port opens, which a driver can take seconds for, nor while the computer's ports are
+  listed. A driver that never answers is given up after 8 seconds. `SerialLink.refreshPorts()` has the ports in the next line as before and waits 0.1 s for
+  them at most; the bar does not wait at all.
+- **A serial port that does not work says why, to a person**: "COM6 is in use by another program. Close it there, then connect again." where "Cannot open serial
+  port: Access is denied" or "Serial Descriptor discovery timed out" stood. A device pulled out is said at once.
+- **The bar takes what is typed as it is.** COM1 became the COM10 that happened to be there, and 10000 baud 1000000: the lists completed it.
+- **The bar puts the only port on USB into its empty field**, once: it is likely the device. Connecting stays the person's, and until somebody has
+  typed it, picked it or connected with it the bar does not keep it: with `autoConnect` too the next start does not connect there.
+- **A baud rate that was deleted stands in the bar again** once the field is left or *Connect* is pressed: it connected with it while the field was empty.
+- **The bar no longer says "Connected to a device without a name" for a moment at every connection**, before the device has said its name: it says
+  "Connected" until then. One that has none is "Connected, no name", which fits a bar of 280 pixels.
+- **`SerialLink.ports` has those on USB first, then COM9 before COM10**; it was COM10 before COM9. A program that takes the first one has another one perhaps.
+  `portDescriptions` has the maker's name in front where the description itself does not say it.
+- **After a break any device can be connected.** A connection that ended with a request on its way, as a pulled cable mostly does, held the window to that
+  device until the program was started again. `open()`, and with it the bar's *Connect*, now takes whatever device is there. What tries again by itself,
+  `reconnectInterval`, goes on where the connection was, and says so when it was given another address meanwhile.
+- **A change without an answer is not lost in the Log.** A write, a Command, a Service or items of a Batch whose answer was lost stand in *Problems* with the
+  device's name and address, the time and the value: "Pump 3 (COM6), 14:32: room/Limit = 24, the reply was lost; it may have been written". *Put away* takes it out. A
+  write leaves by itself once that very device, known by its ID, is back and its value was read again; the Log then has what it is. Nothing is sent again by itself, and
+  before the panels send a Command, a Service or a Batch again that may have run on this device, they ask. A program that connects in C++ has it with a
+  `TelemetrySession` over its connection. (`problems.count` counts them: a program that shows the count shows more.)
+- **The bar has the last eight devices** in a list under the address, by their own names, with where and when; a row fills the fields and connects nothing. The
+  list is kept with the bar's `category`. "192.168.1.10:5577", typed or pasted, fills both fields. While a slow device's description comes, the bar says how much
+  of it is there: "Connecting… 40 %".
+- **The last readings of a recording are in the History plot that follows it.** Stopped, the plot could miss the last ones until the recording was opened
+  again: they came into the file a moment after the plot had read it for the last time.
+- **A lost connection is a gap in the panels' Plot.** The band "Disconnected 14:32:07" was missing there, and a break of less than two seconds was drawn over as if it had been
+  read. The band also says "then another device", or "then perhaps another device" where that does not say which one it is: the same path is another quantity there.
+- **A file is saved from the device it was chosen on.** With the files of another session put under `TelemetryFilesPanel` while the window for the place was open, the file of
+  the same path was saved from the other device. It is not begun now, and a line says so.
+- **For a program that tells a panel's backend apart from this library's:** `ProblemsModel.raiseSaid()`, a problem the Log has a line of already; `CallActions.repeatWords()`, what to
+  ask before a call is sent again; `changes` and `why` in `operationOutcome()` and `batchOutcome()`; `setUnanswered()` and `callRepeatWords()` of the provider. *They may still change.*
+- **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for
+  nothing, `portsKnown`, and `likelyPort`, the only one on USB. *They may still change.*
+
 ## 1.11.1, with SDK 1.4.0 (December 2026)
 
 **A Debug build of the library on Windows works again.** Built inside a project of one's own (`add_subdirectory`), or as part of the Telemetry client in Qt Creator, 1.10.0 and

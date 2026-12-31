@@ -219,6 +219,14 @@ public:
 	// that end in the question to ask first ("Items 33-64 may already have
 	// run on the device. Send them again?"); empty when nothing would be.
 	QString batchRepeatWords(int row) const;
+	// The same of the selected Command or Service, answered by this device in doubt the last time or
+	// not at all. Of those without an answer a TelemetrySession keeps account (its log's Problems).
+	// May still change.
+	QString callRepeatWords() const;
+	// Who keeps the account: words that name every one of these changes (1 a Field, 2 a Command, 3 a
+	// Service, and its path) that may have run on this device already, and end in the question; ""
+	// when none has. May still change.
+	void setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words);
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
 	// request at its initial values or at those typed after it in its own
@@ -649,6 +657,9 @@ Q_SIGNALS:
 	// program said no, or nothing was sent) - and text its words: Details' verb in the past and " · " a detail ("written · read
 	// back 2", "executed", "called · 19 ms", "refused · the device does not
 	// take this value"); past LogModel::progressThresholdMs the time it took.
+	// changes, which may still change: what was sent, for whoever keeps account of what was not answered - a list of
+	// {category, path, values, lost}, lost for one whose answer did not come, a write of those with `wrote`, the
+	// values by their paths; and beside it `why`. None of it for one that was never sent or that the device refused.
 	// One key per operation, of all providers of the program: its start, its outcome and a later word on it
 	// (what the device holds after a refused write) share it, so the Log
 	// keeps one line. A host passes it on as it is and decides nothing from

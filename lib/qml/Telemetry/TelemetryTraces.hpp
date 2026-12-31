@@ -101,6 +101,7 @@ private:
 	static TelemetryCurve* at(QQmlListProperty<TelemetryCurve>* list, qsizetype index);
 	static void clear(QQmlListProperty<TelemetryCurve>* list);
 	void moved() override;
+	void named();
 	void lost() override;
 	QStringList wanted() const;
 	void draw();

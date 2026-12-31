@@ -2730,9 +2730,13 @@ void TraceView::compose()
 				                      ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm");
 				return tr("No recording %1\u2013%2").arg(from.toString(form), till.toString(form));
 			};
-			const auto words = pause.reason == WatchTraces::PauseReason::NotRecorded    ? span()
-			                   : pause.reason == WatchTraces::PauseReason::Disconnected ? tr("Disconnected %1").arg(at)
-			                                                                            : tr("Watchlist stopped %1").arg(at);
+			const auto why = pause.reason == WatchTraces::PauseReason::NotRecorded    ? span()
+			                 : pause.reason == WatchTraces::PauseReason::Disconnected ? tr("Disconnected %1").arg(at)
+			                                                                          : tr("Watchlist stopped %1").arg(at);
+			// One curve over two devices is no curve of either.
+			const auto words = pause.next == SameDevice::No        ? tr("%1, then another device").arg(why)
+			                   : pause.next == SameDevice::NotSaid ? tr("%1, then perhaps another device").arg(why)
+			                                                       : why;
 			drawnGapWords_.push_back({x0, x1, words});
 			if (metrics.horizontalAdvance(words) + 2 * pad <= band.width()) {
 				painter->setPen(labelColor_);

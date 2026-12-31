@@ -21,17 +21,22 @@ target_link_libraries(telemetry_qml_session_check PRIVATE TelemetryUX::qml Telem
 
 # What Details and the Batch keep when the link ends (DE-5): a program of its
 # own, for its devices cut the link in the middle of their work.
-qt_add_executable(telemetry_qml_kept_details KeptDetails.cpp)
-qt_add_qml_module(telemetry_qml_kept_details URI KeptDetails VERSION 1.0 NO_CACHEGEN
-    QML_FILES Kept.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
-target_compile_features(telemetry_qml_kept_details PRIVATE cxx_std_20)
-target_compile_definitions(telemetry_qml_kept_details PRIVATE QT_NO_KEYWORDS)
-target_compile_options(telemetry_qml_kept_details PRIVATE -Wall -Wextra -Werror)
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    target_compile_options(telemetry_qml_kept_details PRIVATE -Wno-maybe-uninitialized)
-endif()
-target_link_libraries(telemetry_qml_kept_details PRIVATE TelemetryUX::qml Telemetry::qt_device_server
-    Qt6::QuickControls2 Qt6::Network Qt6::Test)
+# And what is said of the changes among it that were not answered.
+qt_add_executable(telemetry_qml_kept_details KeptDetails.cpp KeptBench.hpp)
+qt_add_executable(telemetry_qml_unanswered Unanswered.cpp KeptBench.hpp)
+foreach(kept telemetry_qml_kept_details telemetry_qml_unanswered)
+    qt_add_qml_module(${kept} URI KeptDetails VERSION 1.0 NO_CACHEGEN
+        OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${kept}_qml"
+        QML_FILES Kept.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+    target_compile_features(${kept} PRIVATE cxx_std_20)
+    target_compile_definitions(${kept} PRIVATE QT_NO_KEYWORDS)
+    target_compile_options(${kept} PRIVATE -Wall -Wextra -Werror)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${kept} PRIVATE -Wno-maybe-uninitialized)
+    endif()
+    target_link_libraries(${kept} PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+        Qt6::QuickControls2 Qt6::Network Qt6::Test)
+endforeach()
 
 # The arrays' pictures: TelemetryArrayPanel, and what sends an array to it.
 qt_add_executable(telemetry_qml_array_panel ArrayPanel.cpp)

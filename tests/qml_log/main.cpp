@@ -419,6 +419,8 @@ void ranThere()
 	CHECK(each.value(0) == QStringLiteral("system/Breaks  failed on the device") && each.value(1).startsWith(QStringLiteral("system/Stray  not confirmed · ")));
 	tell(log);
 	CHECK(!has(log, QStringLiteral("refused")) && ran == 8);
+	// The device has answered each of them: nothing of it is without a reply, and nothing stands in Problems for that.
+	CHECK(!has(log, QStringLiteral("had no reply")) && log->problems()->keys(QStringLiteral("lost:")).isEmpty());
 	session.close();
 	CHECK(await([&] { return !session.connected(); }));
 }

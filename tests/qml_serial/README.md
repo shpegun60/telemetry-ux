@@ -5,6 +5,10 @@ runs it. First, what a `SerialLink` says before anything is opened: no port, a b
 rate it does not take, its target. A session says why it opens nothing, and a port
 this computer does not have is a connection that could not be made, said as one.
 
+Then, with `TELEMETRY_SDK_SOURCE` set, the ports of a computer that is not there, whose driver can be slow or stuck:
+`refreshPorts()` has them in the next line and is held for a tenth of a second at most, `lookForPorts()` not at all, the
+only one on USB is the likely one.
+
 Then, on Linux with `TELEMETRY_SDK_SOURCE` and `COBS_ROOT` set, a device on the far end
 of a PTY: the SDK's board protocol over its COBS profile, fed byte by byte. A
 `TelemetrySession` with a `SerialLink` connects to it. A `TelemetryField` reads the

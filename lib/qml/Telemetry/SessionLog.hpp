@@ -9,10 +9,12 @@
  *   each attempt.
  * - What the elements name and the device does not have, as a problem.
  * - Each write and each call of the elements: quick writes of one value join, a refusal never does.
+ * - What of all this was sent and not answered, as problems until each is settled (LostChanges).
  */
 #ifndef TELEMETRY_UX_SESSION_LOG_HPP
 #define TELEMETRY_UX_SESSION_LOG_HPP
 #pragma once
+#include "LostChanges.hpp"
 #include "TelemetryLog.hpp"
 #include <Telemetry/UX/Status.hpp>
 #include <QtCore/QElapsedTimer>
@@ -39,6 +41,8 @@ public:
 	SessionLog(TelemetrySession& session, bool again, TelemetryLog* programs);
 
 	TelemetryLog& log() { return log_; }
+	// A provider whose panels may lose an answer, too: its lines are in the log already.
+	void follow(DynamicConfiguratorProvider* provider) { lost_.follow(provider); }
 	// open() begins: where the device is. And has begun: how it ends is said, whatever stood there before.
 	void opening(const QString& where);
 	void opened();
@@ -48,7 +52,8 @@ public:
 	void wrote(const WriteNews& news);
 	void began(LoggedCall& call);
 	// words: "refused · ...", or how else it was not done or is not known; not looked at when it was.
-	void ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer = {});
+	// lost: it was sent, and the answer that somebody waited for never came.
+	void ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer = {}, bool lost = false);
 
 private:
 	void look();
@@ -64,6 +69,7 @@ private:
 	const bool again_;
 	const std::unique_ptr<TelemetryLog> own_;
 	TelemetryLog& log_;
+	LostChanges lost_;
 	SessionProblems* connection_ = nullptr;
 	// asked_: open() was called, and nothing has come of it yet.
 	bool there_ = false, named_ = false, asked_ = false;

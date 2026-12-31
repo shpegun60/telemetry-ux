@@ -110,9 +110,9 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | --- | --- |
 | `host`, `port` | where the device answers, `127.0.0.1` and `5577`; a change is for the next `open()` |
 | `link` | another way to the device, a `TelemetryLink`: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
-| `open()`, `close()` | connect and disconnect |
+| `open()`, `close()` | connect and disconnect. `open()` takes whatever device is there now, also after a connection that broke in the middle of a request |
 | `autoConnect` | `open()` once at start |
-| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it |
+| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it. After a break in the middle of a request it goes on where that connection was: given another address meanwhile, it says so in `problem` and waits for `open()` |
 | `connected`, `connecting`, `problem` | the state, and why there is no device. While `reconnectInterval` tries again the last reason stays, until there is a device or another reason |
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
@@ -186,18 +186,36 @@ TelemetrySession {
 ComboBox { model: uart.ports; onActivated: uart.portName = currentText }
 ```
 
+For a port that may also be typed, `ChoiceField` of `Telemetry.UX` (it may still change) is a text field with a list:
+
+```qml
+ChoiceField {
+    text: uart.portName
+    choices: uart.ports.map((port, at) => ({ value: port, detail: uart.portDescriptions[at] }))
+    onListOpening: uart.lookForPorts()
+    onEditingFinished: uart.portName = text
+    onPicked: port => uart.portName = port
+}
+```
+
+An editable `ComboBox` completes what is typed from its list: COM1 becomes the COM10 that happens to be there. The list opens at the row of
+what stands in the field, "com6" at COM6; `same: (one, other) => ...` says it where two texts are one value in another way.
+
 | | |
 | --- | --- |
 | `portName` | `COM6`, `/dev/ttyACM0`; a change is for the next `open()` |
 | `baudRate` | 115200 by default; 8 data bits, no parity, one stop bit, no flow control |
-| `ports`, `refreshPorts()` | this computer's serial ports, as `refreshPorts()` last found them |
+| `ports`, `refreshPorts()` | this computer's serial ports, those on USB first, then COM9 before COM10. `refreshPorts()` looks for them, and `ports` has them in the next line: it takes some 10 ms, and 0.1 s at most when a driver is slow; then they come later |
+| `lookForPorts()`, `portsKnown` | the same without waiting at all, for a list on screen; false until the ports were found once. May still change |
+| `likelyPort` | the only one on USB, which is likely the device; "" when there is none or more than one. May still change |
 | `portDescriptions` | what each of `ports` is, in the same order: "STMicroelectronics STLink Virtual COM Port"; "" where the system says nothing. May still change |
 | `label`, `problem` | "COM6 at 115,200 baud"; why it cannot be opened, "" when it can |
 
 The device speaks the SDK's serial profile: COBS frames with a CRC, as the NUCLEO
 example does. The session and its elements are the same over it as over TCP.
 A port that cannot be opened is a connection that could not be made, said
-in `problem` ("Cannot open serial port: ..."); `reconnectInterval` tries it again.
+in `problem` ("COM6 is in use by another program. Close it there, then connect again."); `reconnectInterval` tries it again.
+The window goes on while a port opens, however long its driver takes.
 
 `Telemetry.Serial` is a module of its own, in the package's `qml_serial` component
 (`TELEMETRY_UX_BUILD_SERIAL`): a program without it links no Qt Serial Port.
@@ -239,12 +257,18 @@ Where the device is, the button, how the connection stands and why there is no d
 | `category` | where its memory is among the program's settings: `"Connection"`. `""`: it remembers nothing |
 | `content` | what is written inside it, after the state |
 
+- **The only port on USB is put into the empty field**, for it is likely the device: once, and never over what a person or the
+  program said. Nothing connects by it, and it is not remembered until a person has typed it, picked it or connected with it.
 - **It remembers what a person chose**, and that wins over the address the program begins with, until the program itself names
   another one: change the `port` in the code, and the next start begins there. With `autoConnect` the session
   connects there at the next start. The settings are the program's own: `QCoreApplication::setOrganizationName()` and
   `setApplicationName()` in `main()` say whose.
 - **A second device has a bar of its own, with a `category` of its own.** Two bars of two sessions under one name are a
   warning in the program's output, for each would open the other's device next time.
+- **The last eight devices are a list under the address**, each by its own name, with where it was and when: one row for a device
+  that has an ID, wherever it was, and one for an address. A row fills the fields and connects nothing. They are kept under `category`.
+- **"192.168.1.10:5577" fills both fields**, pasted at once, typed when the field is left or with Enter. An IPv6 address has brackets then: "[fe80::1]:5577".
+- **A slow device says how far it is**: "Connecting… 40 %", once its description has taken a second.
 - **The reason stands still** while `reconnectInterval` tries again, and the button is *Cancel* all that time.
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
   room/Limit" ([`missing`](#telemetrysession)).
@@ -373,6 +397,13 @@ Label { text: scale.response?.result ?? "–" }
 | `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
 
+**`execute()` and `call()` ask nobody.** Is the reply lost, `outcome` is `Telemetry.Unknown`: the device may have run it. The library's panels ask before they send the same
+once more ([a change without an answer](#a-change-without-an-answer)); a button of your own sends it. For a Command that must not run twice ask yourself:
+
+```qml
+Button { text: "Dose"; onClicked: dose.outcome === Telemetry.Unknown ? sure.open() : dose.execute() }
+```
+
 ## The log, and what is wrong now
 
 ```qml
@@ -451,7 +482,8 @@ A button with the count, beside the state of the connection. A press shows the l
 TelemetryConnectionBar { session: dev; Layout.fillWidth: true; TelemetryProblemsButton { log: dev.log } }
 ```
 
-The connection that is lost, paths that the device does not have and watched values out of their range are there by themselves. One of your own is
+The connection that is lost, paths that the device does not have, watched values out of their range and [changes without an answer](#a-change-without-an-answer) are there by
+themselves. One of your own is
 there while `when` is true, says since when, and leaves two seconds after:
 
 ```qml
@@ -485,6 +517,27 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 | `focusList()` | of the panel: the keys go into it |
 | `opensList` | of the button: `false` where the program has a panel for it, with `onClicked: pages.currentIndex = 1` |
 | `quiet` | of the button: both counts always and no fill, for a status bar |
+
+#### A change without an answer
+
+New in 1.12.0, and it may still change.
+
+A cable is pulled while a write is on its way. Whether the device has it, nobody can say, and it is not sent again. So it stands there:
+
+> Pump 3 (COM6), 14:32: room/Limit = 24, the reply was lost; it may have been written
+
+- **A write** leaves by itself when that device is back and its value was read again, which the session does once. The Log then says what it is, and not whose write that
+  was: "Pump 3 (COM6): room/Limit is 24 now; 24 was sent at 14:32 and had no reply". That device is the one with the same [ID](#which-device-it-is); one that says none
+  may be another, and there the line stands until a person puts it away, or sends the same again from a panel and it is answered. So it is where the connection was gone before the
+  device had said its ID: the line has the address and says so, and an address is no device.
+- **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
+  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" For a Batch the question names every
+  one in it, the first five of many. On another device they do not ask; on one without an ID they do, once. They ask as well after an answer that leaves it open, an internal error;
+  that is not in Problems, for the device did answer.
+- **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
+- A read that was lost is not there, and neither is a call that was given up because its element went, or one that the device did answer, with an internal error: its line in the Log has that.
+
+They are in memory, as the log is, and end with the program.
 
 In C++ the same is `session->log()->problems()->raise("pump.dry", telemetry::ux::Severity::Error, "Pump", "The pump runs dry")`, and
 `resolve("pump.dry")` when it is over. A program that has its connection and provider in C++ makes a `TelemetryLog` and gives them to `follow()`.
