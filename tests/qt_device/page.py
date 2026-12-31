@@ -543,6 +543,7 @@ def main():
                     ' console.log("recorded", recorder.filePath) }\n')
             plot = next(line for line in (project / 'Main.qml').read_text(encoding='utf8').splitlines() if 'TelemetryPlot {' in line)
             after('Main.qml', plot + '\n', blocks(recording, 'qml')[1])
+            pages = '        StackLayout {\n            currentIndex: pages.currentIndex\n'
             second = part('## A second device')
             change('CMakeLists.txt', 'telemetry_program(thermostat CONNECTION Device.qml)\n', blocks(second, 'cmake')[0])
             (project / 'Hall.qml').write_text('pragma Singleton\nimport Telemetry\nTelemetrySession {}\n', encoding='utf8')
