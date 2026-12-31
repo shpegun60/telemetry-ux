@@ -10,6 +10,7 @@
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
+#include <Telemetry/UX/DynamicConfiguratorBinding.hpp>
 #include "PanelChecks.hpp"
 #include <QtCore/QRegularExpression>
 #include <QtGui/QGuiApplication>
@@ -18,6 +19,7 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -44,6 +46,14 @@ struct Start {
 };
 struct Sum {
 	float value = 0, factor = 0;
+};
+struct Inner {
+	float gain = 0;
+};
+struct Load {
+	Inner inner;
+	std::array<float, 20> samples{};
+	std::uint32_t last = 0;
 };
 struct Answer {
 	float result = 0;
@@ -96,6 +106,7 @@ telemetry::CommandResult start(const Start& how) noexcept
 	told(onCall);
 	return telemetry::CommandResult::Executed;
 }
+telemetry::CommandResult load(const Load&) noexcept { return telemetry::CommandResult::Executed; }
 Answer scale(const Sum& request) noexcept
 {
 	++calls;
@@ -106,7 +117,7 @@ Answer scale(const Sum& request) noexcept
 constexpr telemetry::Model model{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 50000),
                      telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
-    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"))};
+    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&load>("Load"))};
 // Another device with a Field of the same path and place.
 constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
@@ -846,6 +857,319 @@ void doesNotSay()
 	CHECK(wrong == 0);
 }
 
+// A loose plug: the link goes again and again. What was typed is offered each time, with the
+// newer text of a value, or it is in the Log.
+void breaksAgain()
+{
+	unsigned wrong = 0;
+	const auto check = [&](const char* what, bool right, Bench& bench) {
+		std::printf("%s: \"%s\"; Log: %s\n", right ? "ok " : "BAD", qPrintable(bench.status()),
+		            qPrintable(logged(bench).filter(QStringLiteral("not sent")).join(QStringLiteral(" | "))));
+		if (!right)
+			std::printf("    %s\n", what);
+		wrong += !right;
+	};
+	const auto put = [](Bench& bench) {
+		CHECK(bench.provider->useTyped());
+		calm(bench.window);
+	};
+	// Changes are off after a break until a person allows them again.
+	const auto back = [](Bench& bench) {
+		bench.open(bench.address);
+		bench.provider->setAllowMutations(true);
+	};
+	const auto editor = [](Bench& bench, const char* path) { return bench.text(path, ux::ValueModel::EditorTextRole); };
+	// In the read that follows the return, with an ID and without one.
+	for (const char* id : {"KEPT-0001", static_cast<const char*>(nullptr)}) {
+		Bench bench(id);
+		bench.pick("control/Setpoint");
+		bench.type("", "2000");
+		bench.cut();
+		onRead = bench.cutter();
+		bench.session->setPort(int(bench.address));
+		const auto before = reads;
+		CHECK(bench.session->open() && await([&] { return reads > before; }));
+		onRead = {};
+		bench.gone();
+		check("shown while there is no device", bench.text("") == QStringLiteral("2000") && bench.provider->editing(), bench);
+		bench.open(bench.address);
+		QTest::qWait(100);
+		if (!id)
+			put(bench);
+		check("back after a break in the read", editor(bench, "") == QStringLiteral("2000") && bench.provider->editing(), bench);
+	}
+	// Another value is typed beside it, and the same one anew.
+	{
+		Bench bench(nullptr);
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		bench.cut();
+		back(bench);
+		bench.type("enabled", "false");
+		bench.cut();
+		back(bench);
+		check("two values", bench.status().contains(QStringLiteral("2 values")), bench);
+		bench.type("gain", "8.5");
+		bench.cut();
+		back(bench);
+		put(bench);
+		check("the newer text", editor(bench, "gain") == QStringLiteral("8.5") && editor(bench, "enabled") == QStringLiteral("false"), bench);
+	}
+	// A Command's arguments the same.
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		bench.cut();
+		back(bench);
+		bench.type("times", "7");
+		bench.cut();
+		back(bench);
+		check("two arguments", bench.status().contains(QStringLiteral("2000")) && bench.status().contains(QLatin1Char('7')), bench);
+		bench.type("rate", "3000");
+		bench.cut();
+		back(bench);
+		put(bench);
+		check("the newer argument", editor(bench, "rate") == QStringLiteral("3000") && editor(bench, "times") == QStringLiteral("7"), bench);
+	}
+	// Something else is sent, or Cancel is pressed: the line is of that, and what was typed
+	// before is in the Log, once.
+	{
+		Bench bench(nullptr);
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		bench.cut();
+		back(bench);
+		bench.type("enabled", "false");
+		CHECK(bench.provider->apply());
+		bench.settle();
+		check("applied beside it", bench.status().startsWith(QStringLiteral("Applied")) && !bench.provider->useTyped() &&
+		                               logged(bench).filter(QStringLiteral("4.25")).size() == 1, bench);
+	}
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Setpoint");
+		bench.type("", "2000");
+		bench.cut();
+		back(bench);
+		bench.type("", "3000");
+		bench.provider->cancelEdit();
+		calm(bench.window);
+		check("cancelled", !bench.status().contains(QStringLiteral("before the break")) && editor(bench, "") == QStringLiteral("1000") &&
+		                       logged(bench).filter(QStringLiteral("= 2000")).size() == 1, bench);
+	}
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		bench.cut();
+		back(bench);
+		// Not with its start values, by one press.
+		const auto before = starts;
+		check("at its start values", !press(bench) && starts == before && !bench.provider->executeCommand() &&
+		                                 bench.status().contains(QStringLiteral("2000")), bench);
+		bench.type("times", "7");
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		check("executed with another", bench.status().startsWith(QStringLiteral("Executed")) && starts == before + 1 &&
+		                                   logged(bench).filter(QStringLiteral("not sent")).size() == 1, bench);
+	}
+	CHECK(wrong == 0);
+}
+
+// What has no place any more is in the Log with its value, whichever way it went.
+void leftInTheLog()
+{
+	const auto said = [](Bench& bench, const char* path, const char* text) {
+		const auto lines = logged(bench).filter(QLatin1String(path)).filter(QLatin1String(text));
+		std::printf("%s\n", qPrintable(lines.join(QStringLiteral(" | "))));
+		return lines.size() == 1;
+	};
+	const auto editor = [](Bench& bench, const char* path) { return bench.text(path, ux::ValueModel::EditorTextRole); };
+	// Another endpoint is picked while it is offered.
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Setpoint");
+		bench.type("", "2000");
+		bench.cut();
+		bench.open(bench.address);
+		CHECK(bench.status().contains(QStringLiteral("2000")) && bench.provider->selectionRequiresDiscard());
+		bench.pick("device/Config");
+		CHECK(!bench.status().contains(QStringLiteral("before the break")) && said(bench, "control/Setpoint", "= 2000"));
+	}
+	// A Batch outdates the request it stands beside: nothing to put it into until the Command
+	// is picked again, and it is there then.
+	{
+		Bench bench(nullptr);
+		auto& provider = *bench.provider;
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		bench.cut();
+		bench.open(bench.address);
+		CHECK(await([&] { return provider.batchSupported(); }));
+		provider.setAllowMutations(true);
+		CHECK(provider.addBatchPaths({QStringLiteral("control/Setpoint = 2500")}).value(QStringLiteral("refused")).toList().isEmpty());
+		CHECK(provider.executeBatch());
+		bench.settle();
+		CHECK(await([&] { return !provider.batchPending(); }) && writes == 1);
+		calm(bench.window);
+		if (!provider.useTyped()) {
+			CHECK(bench.status().contains(QStringLiteral("2000")));
+			bench.pick("control/Start");
+			CHECK(!provider.canExecute() && provider.useTyped());
+		}
+		CHECK(editor(bench, "rate") == QStringLiteral("2000") && provider.canExecute() && logged(bench).filter(QStringLiteral("not sent")).isEmpty());
+	}
+	// Arguments in a struct and in an array, for another device and for one that does not say.
+	for (const char* id : {"KEPT-0001", static_cast<const char*>(nullptr)}) {
+		Bench bench(id);
+		bench.pick("device/Load");
+		bench.type("inner.gain", "4.25");
+		bench.type("samples[15]", "77");
+		bench.cut();
+		if (id) {
+			Device<model> second("KEPT-0002", "Second");
+			bench.open(second.listener.port());
+			CHECK(said(bench, "device/Load.inner.gain", "= 4.25") && said(bench, "device/Load.samples[15]", "= 77"));
+			continue;
+		}
+		bench.open(bench.address);
+		CHECK(bench.status().contains(QStringLiteral("2 values")) && bench.provider->useTyped());
+		CHECK(editor(bench, "inner.gain") == QStringLiteral("4.25") && editor(bench, "samples[15]") == QStringLiteral("77"));
+	}
+	// One that was executed is not told as not sent, though more of its rows are on show by now.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Load");
+		bench.type("inner.gain", "4.25");
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		CHECK(!editor(bench, "samples[15]").isEmpty());
+		bench.cut();
+		Device<model> second("KEPT-0002", "Second");
+		bench.open(second.listener.port());
+		CHECK(logged(bench).filter(QStringLiteral("not sent")).isEmpty());
+	}
+	// Two sent without an answer, one of them typed anew: the other is not lost at the next break.
+	{
+		Bench bench(nullptr);
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		bench.type("enabled", "false");
+		onWrite = bench.cutter();
+		CHECK(bench.provider->apply());
+		bench.gone();
+		onWrite = {};
+		config = {};
+		bench.open(bench.address);
+		bench.provider->setAllowMutations(true);
+		CHECK(says(bench.status(), "Sent # before the break, no answer: 2 values*"));
+		bench.type("gain", "8.5");
+		bench.cut();
+		CHECK(said(bench, "device/Config.enabled", "no answer"));
+		bench.open(bench.address);
+		CHECK(bench.status().contains(QStringLiteral("8.5")));
+	}
+}
+
+// The same one, in a program that picks its Field as soon as it is connected.
+void pickedOnConnect()
+{
+	Bench bench;
+	bench.pick("control/Setpoint");
+	bench.type("", "2000");
+	QObject::connect(bench.provider, &ux::DynamicConfiguratorProvider::stateChanged, bench.window, [&] {
+		if (bench.provider->connected() && bench.provider->selection().isEmpty())
+			bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), Setpoint));
+	});
+	bench.cut();
+	bench.open(bench.address);
+	QTest::qWait(200);
+	CHECK(bench.provider->editing() && bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("2000"));
+	CHECK(logged(bench).filter(QStringLiteral("not sent")).isEmpty() && writes == 0);
+}
+
+// Two boards with the name their firmware gives them: their IDs are in the Log.
+void sameName()
+{
+	Bench bench;
+	bench.pick("control/Setpoint");
+	bench.type("", "2000");
+	bench.cut();
+	Device<model> second("KEPT-0002", "Bench");
+	bench.open(second.listener.port());
+	CHECK(logged(bench).filter(QStringLiteral("typed for Bench (KEPT-0001) and not sent; this is Bench (KEPT-0002)")).size() == 1);
+}
+
+// The calls of 1.9 with the fingerprint alone: they compile, and do as they did.
+void oldCalls()
+{
+	Bench bench(nullptr);
+	onTheList(bench);
+	auto* list = qobject_cast<ux::WatchlistModel*>(bench.provider->watchlist());
+	const auto one = QStringLiteral("one"), another = QStringLiteral("another");
+	CHECK(list && list->setHeld(0, QStringLiteral("2000"), QStringLiteral("why"), QStringLiteral("invalid"), one));
+	list->dropHeldExcept(one);
+	CHECK(heldIn(bench) == QStringLiteral("2000"));
+	list->dropHeldExcept(another);
+	CHECK(heldIn(bench).isEmpty());
+}
+
+// A host with bindings of its own: an identity is of one binding, in whatever order the two
+// are told. In no order one press writes what was typed for the first into the second.
+void hostSwaps()
+{
+	static const char* const names[]{"identity, binding", "binding, identity", "none, identity, binding", "none, binding, identity"};
+	for (int order = 0; order < 4; ++order) {
+		Bench bench;
+		Device<model> second("KEPT-0002", "Second");
+		ux::TelemetrySession other;
+		other.setReconnectInterval(0);
+		other.setPort(int(second.listener.port()));
+		CHECK(other.open());
+		CHECK(await([&] { return other.connected() && !other.connection()->deviceId().isEmpty(); }));
+		const auto a = bench.session->connection()->storage(), b = other.connection()->storage();
+		const auto print = [](const auto& s) { return QStringLiteral("0x%1").arg(s->schema.fingerprint(), 16, 16, QLatin1Char('0')); };
+		ux::DynamicConfiguratorBinding first(a->inspector, a, nullptr, print(a)), next(b->inspector, b, nullptr, print(b));
+		first.setSchemaSource([a] { return a->schema; });
+		next.setSchemaSource([b] { return b->schema; });
+		QObject::connect(bench.session->connection(), &qt::ConnectionSession::progressed, &first, [&] { first.poll(); });
+		QObject::connect(other.connection(), &qt::ConnectionSession::progressed, &next, [&] { next.poll(); });
+		QObject::connect(&first, &ux::DynamicConfiguratorBinding::submitted, bench.session->connection(), [&] { bench.session->connection()->wake(); });
+		QObject::connect(&next, &ux::DynamicConfiguratorBinding::submitted, other.connection(), [&] { other.connection()->wake(); });
+		ux::DynamicConfiguratorProvider panel;
+		const auto tell = [&](const char* id, const char* name) { panel.setDeviceIdentity(QLatin1String(id), QLatin1String(name), false); };
+		tell("KEPT-0001", "Bench");
+		panel.setBinding(&first);
+		first.setMutationsAllowed(true);
+		next.setMutationsAllowed(true);
+		CHECK(panel.connected() && panel.selectEndpoint(endpoint(panel.endpoints(), Setpoint)));
+		CHECK(panel.refresh() && await([&] { return !panel.busy(); }));
+		panel.setAllowMutations(true);
+		auto* values = qobject_cast<ux::ValueModel*>(panel.values());
+		CHECK(panel.setScalarText(values->index(0, 0), QStringLiteral("2000")));
+		if (order >= 2)
+			panel.setBinding(nullptr);
+		if (order % 2 == 0)
+			tell("KEPT-0002", "Second");
+		panel.setBinding(&next);
+		if (order % 2)
+			tell("KEPT-0002", "Second");
+		CHECK(await([&] { return !panel.busy(); }));
+		QTest::qWait(50);
+		panel.setAllowMutations(true);
+		const auto before = writes;
+		const bool applied = panel.apply();
+		CHECK(await([&] { return !panel.busy(); }));
+		std::printf("%s: selection \"%s\", one press %d\n", names[order], qPrintable(panel.selection()), applied);
+		CHECK(!applied && writes == before && panel.selection().isEmpty());
+		panel.setBinding(nullptr);
+		first.retire();
+		next.retire();
+	}
+}
+
 // A Batch needs no more: nothing in it is sent on another connection than the one it was
 // put together on, of whichever device.
 void batchStays()
@@ -882,5 +1206,9 @@ int main(int argc, char** argv)
 	    {"answer-stays", answerStays},       {"another-device", anotherDevice},
 	    {"two-of-one-kind", twoOfOneKind},   {"the-same-one", theSameOne},
 	    {"does-not-say", doesNotSay},        {"batch-stays", batchStays},
+	    {"breaks-again", breaksAgain},       {"picked-on-connect", pickedOnConnect},
+	    {"same-name", sameName},             {"host-swaps", hostSwaps},
+	    {"left-in-the-log", leftInTheLog},
+	    {"old-calls", oldCalls},
 	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

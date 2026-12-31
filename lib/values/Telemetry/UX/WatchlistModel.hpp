@@ -217,12 +217,20 @@ public:
 	// was typed for). A new one replaces it.
 	bool setHeld(int row, const QString& text, const QString& reason, const QString& kind,
 	             const DeviceSaid& whose = {});
+	// As before 1.10: device, the binding's fingerprint alone.
+	bool setHeld(int row, const QString& text, const QString& reason, const QString& kind,
+	             const QString& device);
 	bool dropHeld(int row);
 	// Drops what is held for another device than now, and tells what that was.
 	struct Left {
-		QString path, text, whose;
+		QString path, text;
+		DeviceSaid whose;
 	};
 	QVector<Left> dropHeldExcept(const DeviceSaid& now);
+	// As before 1.10: what is held for another description than device goes.
+	void dropHeldExcept(const QString& device);
+	// Whose a text is that was typed before its device had said which one it is.
+	void nameHeld(const DeviceSaid& whose);
 	// Another reason under everything held.
 	void doubtHeld(const QString& reason);
 	[[nodiscard]] QString heldText(int row) const;
