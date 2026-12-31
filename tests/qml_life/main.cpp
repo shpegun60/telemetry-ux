@@ -674,7 +674,7 @@ void sessionLife()
 				     std::initializer_list<ux::SessionElement*>{&field, &array, &command, &traces})
 					element->setSession(session.get());
 				// A link that cannot be opened, then no port: open() says why not.
-				const std::array<std::function<void()>, 21> steps{
+				const std::array<std::function<void()>, 22> steps{
 				    // Types this program has not, and none again.
 				    [&] {
 					    session->setTypes(QStringLiteral("nobody"));
