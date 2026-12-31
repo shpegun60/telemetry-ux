@@ -520,6 +520,8 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 
 #### A change without an answer
 
+New in 1.12.0, and it may still change.
+
 A cable is pulled while a write is on its way. Whether the device has it, nobody can say, and it is not sent again. So it stands there:
 
 > Pump 3 (COM6), 14:32: room/Limit = 24, the reply was lost; it may have been written

@@ -42,6 +42,8 @@ Compatible: an application changes nothing, but one that takes the first of `Ser
   again: they came into the file a moment after the plot had read it for the last time.
 - **A lost connection is a gap in the panels' Plot.** The band "Disconnected 14:32:07" was missing there, and a break of less than two seconds was drawn over as if it had been
   read. The band also says "then another device", or "then perhaps another device" where that does not say which one it is: the same path is another quantity there.
+- **A file is saved from the device it was chosen on.** With the files of another session put under `TelemetryFilesPanel` while the window for the place was open, the file of
+  the same path was saved from the other device. It is not begun now, and a line says so.
 - **For a program that tells a panel's backend apart from this library's:** `ProblemsModel.raiseSaid()`, a problem the Log has a line of already; `CallActions.repeatWords()`, what to
   ask before a call is sent again; `changes` and `why` in `operationOutcome()` and `batchOutcome()`; `setUnanswered()` and `callRepeatWords()` of the provider. *They may still change.*
 - **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for
