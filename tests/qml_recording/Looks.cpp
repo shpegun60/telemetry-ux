@@ -111,6 +111,11 @@ QtObject {
 	int runs() const { return count("SELECT count(*) FROM runs"); }
 	int sessions() const { return count("SELECT count(*) FROM sessions"); }
 };
+// Never much earlier than this: a timer of seconds is right to a twentieth. How much later is the computer's affair.
+double least(int tries)
+{
+	return ux::LookAgain::pauseBefore(tries) * 0.94;
+}
 // Each try begins this long after the one before had failed, and how long one takes is the system's affair.
 bool grows(const QList<qint64>& asked)
 {
@@ -120,7 +125,7 @@ bool grows(const QList<qint64>& asked)
 	std::printf("asked for after %s ms\n", qPrintable(said.join(QStringLiteral(", "))));
 	qint64 before = 0;
 	for (qsizetype i = 0; i < asked.size(); ++i) {
-		if (asked[i] - before < ux::LookAgain::pauseBefore(int(i)) - 50)
+		if (double(asked[i] - before) < least(int(i)))
 			return false;
 		before = asked[i];
 	}
@@ -141,10 +146,9 @@ void looksInTime(const QString&)
 	look.start();
 	look.start(); // it is looked for already
 	CHECK(look.looking() && await([&] { return due.size() == 4; }, 30000));
-	const qint64 wanted[]{1000, 3000, 8000, 18000};
-	// Never earlier; how much later is the computer's affair.
+	const int wanted[]{1000, 2000, 5000, 10000};
 	for (int i = 0; i < 4; ++i)
-		CHECK(due[i] >= wanted[i] - 50);
+		CHECK(ux::LookAgain::pauseBefore(i) == wanted[i] && double(due[i] - (i ? due[i - 1] : 0)) >= least(i));
 	CHECK(ux::LookAgain::pauseBefore(4) == 10000 && ux::LookAgain::pauseBefore(1000) == 10000);
 	look.stop();
 	due.clear();
@@ -270,9 +274,9 @@ void looksFlaps(const QString& folder)
 	for (int i = 0; i < 4; ++i) {
 		program.goes();
 		program.comes();
-		CHECK(program.records(1) && program.asked.size() == 1 && program.asked.front() >= ux::LookAgain::pauseBefore(i) - 50);
+		CHECK(program.records(1) && program.asked.size() == 1 && double(program.asked.front()) >= least(i));
 	}
-	CHECK(all.elapsed() >= 17500);
+	CHECK(all.elapsed() >= 16500);
 }
 // Another device at the same address, and one that says no ID: they are connected and looked for no more. What the
 // recording makes of them is the recorder's, as after an open() by hand.
