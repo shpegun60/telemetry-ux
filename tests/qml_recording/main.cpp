@@ -3524,10 +3524,11 @@ TelemetryWindow {
 	// Neither the program nor the computer stopped, and the file cannot say what did: what it knows is until when it goes.
 	CHECK(await([&] { return run().value(QStringLiteral("unclean")).toBool(); }, 2000));
 	std::printf("told to stop then: \"%s\"\n", qPrintable(run().value(QStringLiteral("detail")).toString()));
-	// The last reading that is in the file, which the plot may read a moment later: at 19:37:59 the two said another minute.
-	const auto end = run().value(QStringLiteral("endUtcMs")).toDouble();
-	CHECK(std::abs(end - double(drawn().last)) < 3000 &&
-	      run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Cut short: nothing was written after %1. ")
+	// The last reading that is in the file, which the plot reads a moment later: at 19:37:59 the two said another minute.
+	const auto last = [&] { return run().value(QStringLiteral("endUtcMs")).toDouble(); };
+	CHECK(await([&] { return std::abs(last() - drawn().last) < 5; }));
+	const auto end = last();
+	CHECK(run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Cut short: nothing was written after %1. ")
 	                                                                      .arg(QDateTime::fromMSecsSinceEpoch(qint64(end)).toString(QStringLiteral("HH:mm")))));
 	SlowDriver::failCode = 0;
 	window->setProperty("keep", true);

@@ -717,6 +717,7 @@ void sessionLife()
 				    },
 				    [&] {
 					    session->setReconnectInterval(5000);
+					    session->setReconnect(ux::TelemetrySession::WhileRecording);
 				    },
 				    [&] {
 					    session->setFieldInterval(20);
