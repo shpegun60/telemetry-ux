@@ -140,6 +140,7 @@ qml Telemetry.UX TracePlot.qml signal savingRequested(string what)
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * size*
 member Telemetry.Recording Telemetry.Recording/TelemetryHistoryTraces * missing*
 member Telemetry.Recording telemetry::ux::RecordedTraces * savings*
+member Telemetry.Recording telemetry::ux::RecordedTraces property wholeRuns: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces method countSavings()
 member Telemetry.Recording telemetry::ux::RecordedTraces method saveReadings(*
 member Telemetry.Recording telemetry::ux::RecordedTraces method fileBytes()*

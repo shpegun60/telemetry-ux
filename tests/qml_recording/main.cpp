@@ -2726,7 +2726,7 @@ void everyValue(const QString& root)
 		return std::any_of(values.begin(), values.end(), [&](const auto& each) { return each.toMap().value(QStringLiteral("path")) == gone; });
 	};
 	ManyTraces traces(folder);
-	CHECK(traces.open(file) && traces.settled() && traces.runs().size() == 2 && traces.valuesOf(1).isEmpty());
+	CHECK(traces.open(file) && traces.settled() && traces.runs().size() == 2 && traces.valuesOf(1).size() == 5000);
 	CHECK(await([&] { return traces.valuesOf(1).size() == 5001; }) && has(traces.valuesOf(1)) && traces.addFromRun(1, gone).isEmpty() && traces.settled());
 	CHECK(traces.selectRun(1) && traces.settled() && await([&] { return traces.values().size() == 5001; }) && has(traces.values()));
 	std::printf("offered: %d values of the run, one of them of its first session alone\n", int(traces.values().size()));

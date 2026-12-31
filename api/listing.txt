@@ -763,6 +763,7 @@ member Telemetry.Recording telemetry::ux::RecordedTraces property savings: QVari
 member Telemetry.Recording telemetry::ux::RecordedTraces property traces: QObject readonly pointer
 member Telemetry.Recording telemetry::ux::RecordedTraces property values: QVariantList readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property view: QObject pointer
+member Telemetry.Recording telemetry::ux::RecordedTraces property wholeRuns: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property writing: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces signal changed()
 member Telemetry.Recording telemetry::ux::RecordedTraces signal refreshed()
