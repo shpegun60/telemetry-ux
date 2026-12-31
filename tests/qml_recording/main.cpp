@@ -3544,9 +3544,10 @@ void nameless(const QString& root)
 	std::printf("the same place: \"%s\"\n%s\n", qPrintable(run().value(QStringLiteral("detail")).toString()), qPrintable(run().value(QStringLiteral("tooltip")).toString()));
 	CHECK(look.watchTraces().pauses()[0].why == unsure && !look.watchTraces().pauses()[0].wrong);
 	CHECK(run().value(QStringLiteral("detail")).toString().endsWith(QStringLiteral(": ") + unsure));
-	// Another choice of values on the same connection says nothing of the device.
+	// Another choice of values on the same connection says nothing of the device, and is no break of its own.
 	recorder.setPaths({QLatin1String(voltagePath), QLatin1String(modePath)});
-	CHECK(await([&] { return run().value(QStringLiteral("sessions")).toInt() == 3; }, 15000) && recorder.runId() == first && !why().contains(QStringLiteral("no ID")));
+	CHECK(await([&] { return run().value(QStringLiteral("sessions")).toInt() == 3; }, 15000) && recorder.runId() == first &&
+	      run().value(QStringLiteral("breaks")).toList().size() == 1 && look.watchTraces().pauses().size() == 1);
 	// The same firmware somewhere else.
 	Device other(nullptr);
 	CHECK(goes());
