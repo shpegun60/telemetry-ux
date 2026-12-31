@@ -516,6 +516,14 @@ QString TelemetryRecorder::openRun() const
 	return state == RecordingStore::State::Starting || state == RecordingStore::State::Recording ? runId_ : QString{};
 }
 
+QString TelemetryRecorder::writtenRun() const
+{
+	const auto progress = store_.progress();
+	const bool on = progress.state == RecordingStore::State::Draining ||
+	                (progress.state == RecordingStore::State::Recording && progress.accepted > progress.committed);
+	return state_.recording || on ? runId_ : QString{};
+}
+
 double TelemetryRecorder::saved() const
 {
 	return state_.saved;
