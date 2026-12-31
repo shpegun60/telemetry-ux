@@ -3314,6 +3314,7 @@ TelemetryWindow {
 				std::printf("while the connection is away the run is called \"%s\"\n", qPrintable(now.value(QStringLiteral("title")).toString()));
 				good = false;
 			}
+			CHECK(time < 1000 || past.run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Goes on when the device is connected again")));
 			CHECK(session.open() && await([&] { return recorder.recording(); }) && recorder.runId() == run);
 			goesOn(qPrintable(QStringLiteral("a break of %1 ms").arg(time)), ++breaks);
 		}

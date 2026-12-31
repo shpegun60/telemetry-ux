@@ -33,7 +33,7 @@ The numbers are in `RecordingStore.hpp`, once; the reader's catalogue and the Tr
 | Runs and sessions one `Catalog` lists, however many values each has | 4,096 (`recordingSessions`). Of their values it brings the newest 8,192 and says which sessions are whole; `Values` reads another session's, or with session 0 every path one run ever had, `paths` finds up to 64 values in every run |
 | Sessions a frame may belong to | the last 4 (`recordingOpenSessions`): a frame of an older one is refused, and what that one declared is no longer kept |
 | What waits for the disk | 32 MiB (`recordingQueueBytes`, `RecordingLimits::queuedBytes`), some 30,000 requests of up to 32 values, and no count of requests unless the host asks for one |
-| A file another program holds locked | asked for again for 30 s (`RecordingLimits::lockedMs`) at the start of each transaction, then the recording ends with SQLite's words |
+| A file another program holds locked | asked for again for 30 s (`RecordingLimits::lockedMs`) at the start of each transaction, then the recording ends with SQLite's words. Opening the file waits a second, or as long as `RecordingLimits::openLockedMs` says: for a run that goes on after a break, so that a backup at that moment does not end it |
 
 At the worst a recording holds these 32 MiB, one more description of a list while it is written, and the 16 MiB of
 the file's pages the writer keeps in memory. The full queue was measured as 36 MiB of the process.
@@ -66,6 +66,10 @@ it holds and ends as `RetainedAtCapacity`. A store being destroyed waits for a l
 **A table of every reading** (`HistoryReader::write`): ten million rows of two values, 455 MiB, took 24.5 s on that computer
 (27 December 2026), and the process 5 MiB more than before. The thread that asked stood 8 ms at most; other questions to the same
 reader were answered within 20 ms as a rule and once within a second, while the rows were counted.
+
+**A computer that sleeps** stops the steady clock on Linux, and with it the times of the frames. The store adds what was slept since the run
+began (`CLOCK_BOOTTIME` less `CLOCK_MONOTONIC`), so that the readings after a night are drawn in the morning and not on the evening before. On
+Windows and macOS that clock goes on, and nothing is added.
 
 **What is waited out** is a disk that is slow or pauses, and SQLite's own lock, as another program holds it that
 writes the database or copies it with SQLite. A program that locks bytes of the file or of its `-wal` for itself, which

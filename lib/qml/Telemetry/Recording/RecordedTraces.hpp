@@ -230,7 +230,9 @@ protected:
     // The run this program goes on with when its device is back: open in the file, and not one that
     // ended unexpectedly. May still change.
     // stopped: why it is not written though the device is there, "the disk is full".
-    void setOpenRun(const QString& runId, const QString& stopped = {});
+    // goesOn: what it waits for in the host's own words, "Goes on once you connect to the device
+    // again": who looks for the device is another matter in each program.
+    void setOpenRun(const QString& runId, const QString& stopped = {}, const QString& goesOn = {});
     // The run another program is writing now, "" without one. May still change.
     QString runElsewhere() const { return elsewhere_; }
     // Reads through another's reader from now on, kept for as long as this does.
@@ -487,7 +489,7 @@ private:
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
     TableSaver saver_; // what is saved of them is every reading, though traces_ has not all
-    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, openStop_, elsewhere_, preferredRun_;
+    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, openStop_, openWaits_, elsewhere_, preferredRun_;
     qint64 preferredSession_ = 0;
     // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and
     // not come to by following the recorder.

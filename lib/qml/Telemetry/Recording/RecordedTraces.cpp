@@ -1229,7 +1229,9 @@ QVariantList RecordedTraces::listWhole() const
         if (elsewhere)
             detail << tr("Another program is recording it");
         if (waits)
-            detail << (openStop_.isEmpty() ? tr("Goes on when the device is back") : tr("Not recording: %1").arg(openStop_));
+            detail << (!openStop_.isEmpty()    ? tr("Not recording: %1").arg(openStop_)
+                       : !openWaits_.isEmpty() ? openWaits_
+                                               : tr("Goes on when the device is connected again"));
         if (cut)
             detail << tr("Cut short: nothing was written after %1").arg(end.toString(QStringLiteral("HH:mm")));
         if (!breaks.isEmpty())
@@ -1450,12 +1452,13 @@ void RecordedTraces::setLiveRunId(const QString& runId)
     notify();
 }
 
-void RecordedTraces::setOpenRun(const QString& runId, const QString& stopped)
+void RecordedTraces::setOpenRun(const QString& runId, const QString& stopped, const QString& goesOn)
 {
-    if (runId == openRun_ && stopped == openStop_)
+    if (runId == openRun_ && stopped == openStop_ && goesOn == openWaits_)
         return;
     openRun_ = runId;
     openStop_ = stopped;
+    openWaits_ = goesOn;
     // The file says nothing new of it, so nobody reads it again: what is said of the run is another thing now.
     refreshLists();
 }

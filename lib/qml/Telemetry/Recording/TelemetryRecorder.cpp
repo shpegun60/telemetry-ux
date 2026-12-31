@@ -128,8 +128,8 @@ public:
 		for (auto& out : held) {
 			out.session = session_;
 			out.sequence = ++sequence_;
-			waits_.emplace_back(sequence_, startedUtcMs_ + (out.completedNs - origin_) / 1'000'000);
 			const auto taken = owner_.store_.submit(out);
+			waits_.emplace_back(sequence_, startedUtcMs_ + (out.completedNs + owner_.store_.sleptNs() - origin_) / 1'000'000);
 			if (taken == RecordingStore::Submission::Refused)
 				return owner_.end(QStringLiteral("stopped:disk"), tr("a read could not be recorded"), {});
 			if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity())

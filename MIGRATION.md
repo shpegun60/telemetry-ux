@@ -36,8 +36,11 @@ Compatible: an application changes nothing. All that is new *may still change*.
   the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings, by how often it was read there, it is
   a break, and says "other values were chosen"; a hiccup of the computer of a quarter of a second is none.
   *+ Value* has every value the run ever recorded, those that are not recorded any more too.
+- **A night on Linux is as long as it was.** The steady clock of a recording's times stands still there while the computer sleeps, so whatever was recorded after a sleep
+  in the same run was drawn that much too early, and had that time in the CSV. What was slept is added now. On Windows that clock goes on, and nothing changed.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began,
-  and `goesOnFrom` that it is no break. `HistoryRequest::Mode::Values` with session 0 lists every path of a run.
+  and `goesOnFrom` that it is no break. `RecordingLimits::openLockedMs` waits for a file that another program holds as it is opened, too.
+  `HistoryRequest::Mode::Values` with session 0 lists every path of a run.
 - **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is a window for a recording: its runs to
   choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows
   said beforehand, and in words whether the program records, what stopped it and what to do. From 280 px on.

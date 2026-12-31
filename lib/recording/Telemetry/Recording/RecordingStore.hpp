@@ -119,6 +119,9 @@ struct RecordingContext {
     // A run that is in the file goes on, with initialSession as one session more of it: of
     // the same source, the same start. Its sequence goes on where it was. May still change.
     QString runId, sourceId, sourceConfidence;
+    // The start by both clocks, and every time after it by std::chrono::steady_clock, as a WatchFrame
+    // has it. On Linux that clock stands still while the computer sleeps: the store adds what was
+    // slept since the run began, so that what comes after it is at its time of day.
     qint64 startedUtcMs = 0, monotonicOriginNs = 0;
     RecordedSession initialSession;
 };
@@ -135,6 +138,10 @@ struct RecordingLimits {
     // reads wait in the queue meanwhile and are bounded as above. Opening the file does not
     // wait for it (1 s), nor does a store being destroyed.
     int lockedMs = 30000;
+    // The same for the opening, at most 10 minutes, where a second is not enough: a run that goes
+    // on after a break would end at a backup that has the file just then. Progress::lockedMs says it,
+    // the state is Starting, and stop() ends the wait: the file stays as it was. May still change.
+    int openLockedMs = 0;
 };
 // How many of a session's values, counted from its first, one recording takes: all of them,
 // or as many as recordingValues and recordingDescriptionBytes leave room for. What may be wrong
@@ -180,6 +187,9 @@ public:
     Progress progress() const;
     // True only for Recording with ordinary room for another maximum-size frame.
     bool hasCapacity() const;
+    // What the computer has slept since the run began, as it was added to the last time that was
+    // given (RecordingContext); 0 where the steady clock goes on meanwhile. May still change.
+    qint64 sleptNs() const { return slept_; }
     // Back to Idle, forgetting a finished or failed run's progress and path:
     // after its file was removed. False, and nothing changes, while a run is
     // still starting, recording or draining.
@@ -198,6 +208,10 @@ private:
     std::shared_ptr<Shared> state_;
     QThread* thread_ = nullptr;
     Widths widths_; // owner thread: the sessions queued so far, for submit()
+    // The run of this store, what the computer had slept as it began, and since.
+    qint64 slept();
+    QString run_;
+    qint64 sleptBefore_ = 0, slept_ = 0;
 };
 namespace detail {
 // NOT API, and may change or go: what the first 100 bytes of a file say of it,
@@ -216,6 +230,9 @@ bool holdsDatabase(const QString& path);
 // the owner, and before its thread returns - the window in which a run is over and
 // its thread is not. Empty by default.
 void setWorkerExitHook(std::function<void()> hook);
+// NOT API, and may change or go: what this computer has slept since it was started, ns, as far as its
+// steady clock stood still meanwhile, in place of what the system says; empty: the system's again.
+void setSleptClock(std::function<qint64()> sleptNs);
 } // namespace detail
 } // namespace telemetry::recording
 #endif
