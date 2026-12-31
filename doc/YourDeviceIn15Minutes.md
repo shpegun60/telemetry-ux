@@ -34,7 +34,7 @@ takes the minutes.
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout 0d56306772dd93b8054732edb0a813b7b9e725a3
+git -C telemetry-sdk checkout 419e4ce170dc17a57b41eb652ece14c127c618f7
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output C:/Telemetry --recording-and-serial --cobs-root cobs
@@ -356,7 +356,7 @@ Each goes into `Main.qml` with a line.
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
 
 ```cmake
-find_package(TelemetryUX 1.12 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.11 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
@@ -394,7 +394,7 @@ without them works the same. The lines below stand in [`examples/into_your_progr
 
 ```cmake
 list(APPEND CMAKE_PREFIX_PATH "C:/Telemetry/sdk" "C:/Telemetry/ux")
-find_package(TelemetryUX 1.12 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.11 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
 and at its end:
@@ -498,7 +498,7 @@ A window of Qt Widgets, or none at all, needs the SDK alone. *Qt Widgets Applica
 
 ```cmake
 list(APPEND CMAKE_PREFIX_PATH "C:/Telemetry/sdk")
-find_package(Telemetry 1.5 CONFIG REQUIRED COMPONENTS qt_connection)
+find_package(Telemetry 1.4 CONFIG REQUIRED COMPONENTS qt_connection)
 ```
 
 ```cmake
@@ -764,7 +764,7 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.12 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.11 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
 | a window with a file and a line | that is the mistake; the same is in the program's output |
 | a panel that says "This panel was not told whose files to show" | write `files: Device.files` into it; the program's output has its file and line |
