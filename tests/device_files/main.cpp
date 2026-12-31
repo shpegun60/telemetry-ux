@@ -1432,12 +1432,12 @@ void uploads(const QString& folder)
 	// Allowed again, the same row writes it.
 	transfers.setAllowChanges(true);
 	CHECK(retried(behind, false) == State::Written && outcome(behind) == Outcome::Checked && keptStore.bytes[0] == std::byte{'o'});
-	// A connection that ends says what it said: the lock that comes with it is not why.
+	// A connection that ends says so: neither the lock that comes with it is why, nor a person who has cancelled.
 	CHECK(put(local, QByteArray(65536, 'q')) && put(small, QByteArray(16, 'r')));
 	const auto cut = upload("/cfg/big.bin", local), after = upload("/cfg/kept.bin", small);
 	session.disconnect();
 	transfers.setAllowChanges(false);
-	CHECK(ended(transfers, cut) == State::Cancelled && result(cut) == QStringLiteral("Cancelled · nothing written") &&
+	CHECK(ended(transfers, cut) == State::Failed && outcome(cut) == Outcome::Failed && result(cut) == QStringLiteral("Not written: the connection was lost") &&
 	      ended(transfers, after) == State::Failed && result(after).contains(QStringLiteral("the connection changed")));
 	CHECK(transfers.activeCount() == 0 && keptStore.bytes[0] == std::byte{'o'} && bigStore.bytes[0] == std::byte{'p'});
 }
