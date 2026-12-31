@@ -607,6 +607,12 @@ void panelStops(const QString& root)
 	CHECK(await([&] { return after().contains(QStringLiteral("another program held the file")); }, 15000));
 }
 
+// A day as the names of runs say it: with the year where it is another one than this.
+QString dayNamed(const QDate& day)
+{
+	return QLocale().toString(day, day.year() == QDate::currentDate().year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
+}
+
 // Every time has its day: under the first label and each day's, and beside the run where another day is in view. A press on a
 // day shows it from midnight to midnight, also the one of 23 hours; D and the Page keys turn them.
 void panelDays(const QString& root)
@@ -639,10 +645,10 @@ TelemetryWindow {
 		return nullptr;
 	};
 	const auto run = [&] { return shown.text("trendRunPicker"); };
-	CHECK(run() == QStringLiteral("%1 08:00").arg(name(first)) && await([&] { return dayLink(first.addDays(3)); }));
+	CHECK(run() == QStringLiteral("%1 08:00").arg(dayNamed(first)) && await([&] { return dayLink(first.addDays(3)); }));
 	shown.press(dayLink(first.addDays(3)));
 	std::printf("a day pressed: \"%s\"\n", qPrintable(run()));
-	SOON(shows(first.addDays(3)) && run() == QStringLiteral("%1 08:00, at %2").arg(name(first), name(first.addDays(3))));
+	SOON(shows(first.addDays(3)) && run() == QStringLiteral("%1 08:00, at %2").arg(dayNamed(first), dayNamed(first.addDays(3))));
 	graph.forceActiveFocus(Qt::TabFocusReason);
 	shown.key(Qt::Key_PageDown);
 	SOON(shows(first.addDays(4)));
@@ -655,7 +661,7 @@ TelemetryWindow {
 	SOON(std::abs(graph.rightUtcMs() - double(start) - 7'200'000) < 2 && !shown.find("historyPlot")->property("cursorInView").toBool());
 	QTest::qWait(60);
 	shown.key(Qt::Key_D);
-	SOON(shows(first) && run() == QStringLiteral("%1 08:00").arg(name(first)));
+	SOON(shows(first) && run() == QStringLiteral("%1 08:00").arg(dayNamed(first)));
 	shown.key(Qt::Key_4);
 	SOON(graph.showAll());
 	// The spans are the week's: "1 day" is one from midnight to midnight.
