@@ -238,6 +238,14 @@ void filesOnlyLoss()
 	CHECK(!session.recoveryRequired() && problems.errorCount() == 1 &&
 	      problems.has(QStringLiteral("session.connection")));
 	CHECK(log.newest() == session.lastError());
+	// Given up by hand in the middle of the next attempt: it stands there no more, and nobody says that it was
+	// put right, for there is still no connection.
+	const auto until = resolved();
+	QTcpServer mute;
+	CHECK(mute.listen(QHostAddress::LocalHost) && session.connectTcpReference(QStringLiteral("127.0.0.1"), mute.serverPort()));
+	CHECK(session.connecting() && problems.has(QStringLiteral("session.connection")));
+	session.disconnect();
+	CHECK(await([&] { return !session.connecting(); }) && !problems.has(QStringLiteral("session.connection")) && resolved() == until);
 }
 
 void sessionPublicationLifetime()
