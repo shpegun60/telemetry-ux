@@ -38,7 +38,7 @@ Compatible: an application changes nothing. All that is new *may still change*.
   device stays connected, is a straight line on the plot, and two rows with their times far apart in the CSV: nothing marks it.
   *+ Value* has every value the run ever recorded, those that are not recorded any more too.
 - **The device is looked for again by itself while something is recorded:** `TelemetrySession { reconnect: TelemetrySession.WhileRecording }`. After a break the
-  session tries after 1, 2, 5 and 10 seconds and every 10 from then on, says "Looking for Pump 3 on COM6…" (`lookingFor`) with *Stop looking* in the
+  session tries again after a pause of 1, 2, 5 and 10 seconds and of 10 from then on, says "Looking for Pump 3 on COM6…" (`lookingFor`) with *Stop looking* in the
   connection bar, and the recording goes on in its run. `Always` does it for every connection, and `reconnectInterval` alone is as it was. In C++, for a program
   that opens its connections itself, it is `LookAgain`.
 - **A device that comes and goes has one line in the Log** and not four for each time: "The connection broke off 10 times since 22:14:03, …". The first break has its

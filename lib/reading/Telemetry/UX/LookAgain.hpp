@@ -1,6 +1,6 @@
 /*
  * @file LookAgain.hpp
- * @brief When a connection that is gone is asked for again: after 1, 2, 5 and 10 seconds, and every ten from then on.
+ * @brief When a connection that is gone is asked for again: after a pause of 1, 2, 5 and 10 seconds, and of ten from then on.
  * @author Ruslan Kovtun (shpegun60)
  * SPDX-License-Identifier: MIT
  */
@@ -18,7 +18,8 @@ namespace telemetry::ux {
 // Whoever lost a connection and wants it back calls start(); each time one is to be asked for, due() says so, and
 // whoever hears it opens the connection as he did before. It ends by itself once a device is there, and with stop().
 // The first try is soon, for a cable is often put back at once, and the later ones are far apart, for a device that is
-// off is off for hours. One that comes and goes does not begin the row anew: only a connection that held for as long as
+// off is off for hours; each pause begins with the end of the try before, which takes some ten seconds itself where nobody
+// answers. One that comes and goes does not begin the row anew: only a connection that held for as long as
 // the longest pause does, so that nothing that begins with a connection begins more often than that.
 //
 // Nothing is sent from here, and nothing that was sent is sent again. One per ConnectionSession, made by its owner and

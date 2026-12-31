@@ -306,6 +306,7 @@ header Telemetry/Recording/LocalPath.hpp
 header Telemetry/Recording/RecordedTraces.hpp
 header Telemetry/Recording/RecordedValues.hpp
 header Telemetry/Recording/RecordingHistory.hpp
+header Telemetry/Recording/RecordingStop.hpp
 header Telemetry/Recording/RecordingStore.hpp
 header Telemetry/Recording/TableSaver.hpp
 header Telemetry/Recording/TelemetryHistory.hpp
