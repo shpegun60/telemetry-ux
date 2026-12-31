@@ -1370,10 +1370,14 @@ void DeviceFileTransfers::poll()
 				discard(job.file);
 				end(job, State::Failed, kept);
 			} else if (state == files::ReadState::Complete) {
+				// What a person wrote to the device, and the device has it still: its record goes on saying that it is his, and when it went there. The device may forget
+				// it at its restart, and here is the only one then.
+				const auto record = same ? DeviceBytes::find(job.localFile) : std::nullopt;
+				const bool his = record && record->written && record->devicePath == job.path && record->sha256 == job.sum.result();
 				if (same) {
 					discard(job.file);
 					// It was read now, as the times beside it say.
-					if (QFile there(job.localFile); there.open(QIODevice::ReadWrite))
+					if (QFile there(job.localFile); !his && there.open(QIODevice::ReadWrite))
 						(void)there.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
 				}
 				const bool written = same || (looked.isEmpty() ? job.file.commit() : putOver(job.file, job.localFile, looked, changed));
@@ -1414,12 +1418,12 @@ void DeviceFileTransfers::poll()
 					for (auto* other : others)
 						if (ours)
 							other->place = now;
-					if (keeps)
+					if (!keeps)
+						DeviceBytes::forget(job.localFile);
+					else if (!his)
 						notKept = ours ? DeviceBytes::keepBytes(job.deviceFolder, job.localFile, job.path, bytes, QDateTime::currentDateTime())
 						          : there.isOpen() ? tr("it was changed on this computer as it came")
 						                           : there.errorString();
-					else
-						DeviceBytes::forget(job.localFile);
 					if (!notKept.isEmpty())
 						DeviceBytes::forget(job.localFile);
 				}

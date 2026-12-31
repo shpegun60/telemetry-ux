@@ -501,6 +501,11 @@ void deviceForgets()
 	auto again = mine;
 	again[7] = 'Z';
 	CHECK(files::write(copy, again) && writes() && files::read(copy) == again);
+	// Read in between, more than once: the device has it, and it is still what a person wrote there, and when.
+	const auto at = Transfers::copyState(copy, settings).value(QStringLiteral("readAt"));
+	QTest::qWait(20);
+	CHECK(p.files.open(settings) && p.idle() && p.files.open(settings) && p.idle() && files::read(copy) == again && kept.isEmpty());
+	CHECK(Transfers::copyState(copy, settings).value(QStringLiteral("written")).toBool() && Transfers::copyState(copy, settings).value(QStringLiteral("readAt")) == at);
 	p.address.change(Who::Pump, settings, '!');
 	CHECK(p.files.open(settings) && p.idle() && files::read(copy).startsWith('!'));
 	CHECK(versions().size() == 1 && files::read(versions().value(0)) == again && kept == QStringList({settings, versions().value(0)}));
