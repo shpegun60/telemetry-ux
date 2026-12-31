@@ -175,6 +175,9 @@ void edits()
 	shown.key(Qt::Key_Z, Qt::ControlModifier);
 	shown.key(Qt::Key_Z, Qt::ControlModifier);
 	CHECK(content->modified() && shown.text("hexFindField").isEmpty());
+	shown.key(Qt::Key_Y, Qt::ControlModifier);
+	shown.key(Qt::Key_Y, Qt::ControlModifier);
+	CHECK(content->modified() && shown.text("hexFindField") == QStringLiteral("7"));
 	shown.key(Qt::Key_Escape);
 	// Saved here, and the device has what it had. While it is edited the key is never the download's.
 	shown.key(Qt::Key_S, Qt::ControlModifier);
@@ -338,6 +341,28 @@ void leaves()
 		QTimer::singleShot(8000, shown.window, [] { QCoreApplication::exit(7); });
 		CHECK(QCoreApplication::exec() == 0 && asked && stayed && told(shown) == once && shown.quiet());
 	}
+	// The same with two windows, and the files in either: to Cancel leaves both as they were.
+	for (const bool second : {false, true}) {
+		const auto label = QStringLiteral("Label { text: 'values' }");
+		Shown shown((second ? label : files::tabsAlone) + QStringLiteral("\n    property alias second: second\n    TelemetryWindow { id: second; transientParent: null; width: 600; height: 400; visible: true\n") + (second ? files::tabsAlone : label) + QStringLiteral(" }"),
+		            {.who = Who::Store, .more = changes});
+		auto* other = shown.root->property("second").value<QQuickWindow*>();
+		auto* content = opens(shown, files::plan);
+		content->setEditing(true);
+		CHECK(content->overwrite(0, "MINE"));
+		const auto dialog = [&] { return unsaved(shown.window) ? unsaved(shown.window) : unsaved(other); };
+		bool stayed = false;
+		QTimer::singleShot(0, shown.window, [] { QCoreApplication::quit(); });
+		QTimer::singleShot(300, shown.window, [&] {
+			stayed = dialog() && shown.window->isVisible() && other->isVisible();
+			answer(dialog(), "reject");
+			stayed = stayed && shown.window->isVisible() && other->isVisible();
+			QCoreApplication::quit();
+		});
+		QTimer::singleShot(700, shown.window, [&] { answer(dialog(), "discarded"); });
+		QTimer::singleShot(8000, shown.window, [] { QCoreApplication::exit(7); });
+		CHECK(QCoreApplication::exec() == 0 && stayed && shown.quiet());
+	}
 }
 
 // ---- two windows ----
@@ -473,6 +498,17 @@ void leavesWriting()
 		CHECK(!shown.window->close() && asked(shown));
 		shown.click("filesCutNow");
 		CHECK(gone(shown.window, 500) && shown.files->writing().size() == 1 && told(shown) == once && shown.quiet());
+	}
+	// To close now, and the program itself does not let it: that was said of this once, and it is asked again.
+	{
+		Shown shown(row + QStringLiteral("\n    onClosing: close => { root.told = root.told.concat(['closing']); close.accepted = root.told.length > 1 }"), with);
+		(void)begins(shown, Wrong::Nothing, 500);
+		CHECK(!shown.window->close() && asked(shown));
+		shown.click("filesCutNow");
+		CHECK(await([&] { return told(shown) == once; }, 500) && shown.window->isVisible() && !in(shown.window, "filesCutNow") && shown.files->writing().size() == 1);
+		CHECK(!shown.window->close() && asked(shown) && told(shown) == once);
+		shown.click("filesCutNow");
+		CHECK(gone(shown.window, 500) && told(shown).size() == 2 && shown.quiet());
 	}
 	// Waited for, and it is cut or refused: the window stays and asks what is to be done.
 	for (const auto wrong : {Wrong::RefusesLater, Wrong::LosesLater}) {

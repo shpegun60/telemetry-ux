@@ -374,8 +374,9 @@ ThemedPane {
                 return () => readAgain(at)
             if (control && !alt && event.key === Qt.Key_S && (shift || panel.toolsShown))
                 return () => shift ? saveShown() : panel.current.edited ? save() : download()
+            // A field that somebody types in keeps them for that.
             const back = event.key === Qt.Key_Z && !shift, again = event.key === Qt.Key_Z && shift || event.key === Qt.Key_Y && !shift
-            if (panel.takesUndoKey && control && !alt && (back || again) && !typing()) {
+            if (panel.takesUndoKey && control && !alt && (back || again)) {
                 const history = panel.current.content.history
                 return (back ? history.canUndo : history.canRedo) ? () => panel.current.undo(back) : null
             }
@@ -384,12 +385,6 @@ ThemedPane {
             if (alt && shift && !control && event.key === Qt.Key_R)
                 return () => showInFolder()
             return null
-        }
-
-        // A field has an Undo of its own for what is typed in it.
-        function typing() {
-            const now = panel.Window.activeFocusItem
-            return (now instanceof TextInput || now instanceof TextEdit) && !now.readOnly
         }
 
         // ---- what is done with a file ----
