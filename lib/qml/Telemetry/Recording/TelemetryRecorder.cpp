@@ -522,8 +522,8 @@ void TelemetryRecorder::tell()
 	                                                                  : deviceStatus_;
 	const State was = std::exchange(state_, now);
 	const Telling say(*this);
-	if (!active_ || (now.recording && session() && session()->connected()))
-		wants(false);
+	if (!active_ || now.recording)
+		wants(active_);
 	say(&TelemetryRecorder::runIdChanged, was.runId != now.runId);
 	say(&TelemetryRecorder::recordingChanged, was.recording != now.recording);
 	say(&TelemetryRecorder::savedChanged, was.saved != now.saved);
@@ -538,11 +538,6 @@ void TelemetryRecorder::moved()
 	reading_ = false;
 	reader_ = session() ? session()->reader() : nullptr;
 	if (session()) {
-		// At once: whoever hears of the lost connection next is told that it is looked for.
-		connect(session(), &TelemetrySession::stateChanged, this, [this] {
-			if (state_.recording && !session()->connected())
-				wants(true);
-		});
 		connect(session(), &TelemetrySession::stateChanged, this, &TelemetryRecorder::later);
 		connect(session(), &TelemetrySession::deviceChanged, this, &TelemetryRecorder::later);
 	}

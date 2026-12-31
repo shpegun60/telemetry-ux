@@ -214,6 +214,8 @@ void looksNot(const QString& folder)
 	CHECK(session.trying());
 	session.close();
 	CHECK(still());
+	// By hand it is one attempt, whatever was recorded before.
+	CHECK(session.open() && await([&] { return !session.connecting(); }) && still());
 	again();
 	// In the middle of a try.
 	program.goes();

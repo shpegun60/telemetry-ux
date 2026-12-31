@@ -289,8 +289,8 @@ private:
 	void tellDevice();
 	// What one element names and this device does not have; none once it goes.
 	void lacks(const QObject* element, const QStringList& paths);
-	// The connection broke off in the middle of what this element did, and it goes on when the
-	// device is back (WhileRecording); no more once it does, or nobody wants it.
+	// What this element does goes on over a break when the device is back (WhileRecording): from its
+	// first reading on until nobody wants it any more.
 	void wants(const QObject* element, bool wanted);
 	void putWatchPaths();
 	void findArrays();

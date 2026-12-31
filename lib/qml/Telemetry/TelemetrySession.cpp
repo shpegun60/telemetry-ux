@@ -724,7 +724,8 @@ void TelemetrySession::asked(bool begun)
 
 bool TelemetrySession::triesAgain() const
 {
-	return reconnect_ == Always || (reconnect_ == WhileRecording ? !wanting_.isEmpty() : reconnectInterval_ > 0);
+	// Of a recording only one that broke off: went_ is there from the first device on until close().
+	return reconnect_ == Always || (reconnect_ == WhileRecording ? !wanting_.isEmpty() && !went_.isEmpty() : reconnectInterval_ > 0);
 }
 
 // Wanted and not there: made again after a while, where the program asked for it.
@@ -790,7 +791,6 @@ void TelemetrySession::close()
 		return;
 	sessionLog_->cancelled();
 	wanted_ = false;
-	wanting_.clear();
 	went_.clear();
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
