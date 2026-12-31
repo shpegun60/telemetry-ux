@@ -16,7 +16,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 
 - **A copy that you changed goes back to the device**, where the session says `allowChanges: true`: *Write to the device…* beside *Download* on the open file's line and in the menus. It asks each time, with
   how many bytes are different, to whom it goes, and what is not known of a device without an ID. The device's file is looked at first; what it has then is kept on this computer, in `device versions`, before the first byte goes, and the question says how many of them there are and what they take
-  (`files.keptFiles()`); what was written is read back. Without `allowChanges` nothing is there, and no word of it.
+  (`files.keptFiles()`); what was written is read back. Without `allowChanges` nothing is there, and no word of it. **A program that has the two panels and
+  `allowChanges: true` already has the button by itself.**
   - **When it does not end well** that is said with whose it is and where, and it stays among the problems until the file is written whole. After a cut in the middle: *Write again*, or *Put back what it had*. Where somebody changed the
     file on the device meanwhile: *Open the device's file*, *Write anyway*. Nothing goes again by itself.
   - In C++ and QML: `files.write("/cfg/settings.csv")`, `whyNotWrite(path)`, `writeAgain(id)`, `writeBlocked` for a reason of the program's own, `writes`; `question.what` is `"write"`, and its answers are `TelemetryFiles.Write` and

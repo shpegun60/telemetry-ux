@@ -2,7 +2,7 @@
 
 What `TelemetrySession.files` gives a program ([TelemetryFiles.hpp](../../lib/qml/Telemetry/TelemetryFiles.hpp)), and the two panels over it, over the
 installed packages: two pumps, one of them with another firmware too, two that do not say who they are, and a thermostat with a day's work of
-files, at one address on localhost. No board, and no window on the desktop.
+files, at one address on localhost; and a store whose files can be written, which does wrong on purpose. No board, and no window on the desktop.
 
 ```sh
 python3 -B tests/qml_files/run.py --build-dir /tmp/qml-files \
@@ -22,10 +22,20 @@ environment tries every pair with all of them.
 | Scenario | The copy was changed |
 | --- | --- |
 | `copies` | by another program; the device's file opens beside it |
-| `copies-ask-first` | the same, in a program that asks before that; every answer, at once and late |
-| `copies-tab`, `copies-edits`, `copies-edits-ask-first` | in its tab and saved; with more edits not saved |
+| `copies-tab`, `copies-edits` | in its tab and saved; with more edits not saved |
 | `copies-unknown` | and nobody knows what the device had |
 | `copies-nameless` | and the device does not say who it is |
+
+**The second: nothing goes to the device that a person did not order.** [`writes.cpp`](writes.cpp) counts every byte that a file of the device receives, and compares after each step what the device
+holds, the copy, and what was kept of the device's.
+
+| Scenario | It holds |
+| --- | --- |
+| `write` | asked each time, and written after *Write* alone; about other bytes by then, asked anew; edits go along; each reason why not; nobody there to ask |
+| `write-over` | a colleague changed the file there: nothing goes; from the problem and from Transfers a press asks; what the device has cannot be kept: nothing goes |
+| `write-cut` | the line cut at every place, a refusal at the first piece and later, a device that cannot keep it, one that starts anew: what is said, that nothing goes by itself, and both ways on |
+| `write-other` | another device at that address, and one that says no ID |
+| `write-goodbye` | the session taken away by whoever hears of a write, at each step |
 
 [`main.cpp`](main.cpp) has the rest:
 
@@ -35,7 +45,7 @@ environment tries every pair with all of them.
 | `nothing-kept` | `folder: ""` writes nothing anywhere, whatever is called, but a download, where it is told to |
 | `place` | where the copies go, and that nothing is made before the device has said who it is |
 | `versions` | the device's file beside a changed copy: three readings with one change keep two; what is edited there, and what changes while it is read |
-| `questions`, `ask-first` | one question at a time, what waits behind it, answers that come too late or for something else, a device that goes meanwhile, and nobody there to ask |
+| `questions`, `behind` | one question at a time, what waits behind it, answers that come too late or for something else, a device that goes meanwhile, and nobody there to ask |
 | `downloads` | one file and several, what is there already, never onto a copy whatever it is called, a file that is open, the lines in the log |
 | `failures` | a failure is a problem with *Try again* until it went well or its row is cleared; on another connection it says so |
 | `lock` | the session's `allowChanges` reaches the writes in Transfers |
@@ -72,6 +82,7 @@ looked for.
 | `panel-copies`, `panel-days`, `panel-followed` | the device's file beside a changed copy, *Replace your copy…* and *Cancel*, five files at once, the bytes on the disk after each; a copy of yesterday; one that another program changes |
 | `panel-queue`, `panel-awaited` | a file that waits, for others, for the device to say who it is, for a folder; *Cancel* and *Cancel all* |
 | `panel-downloads`, `panel-failed` | one file and several, what is asked first, never among the copies; a reason and how often it was tried |
+| `panel-write` | no word of writing where the program does not change the device; the button and why it is off, the question by values, and after a stop and a colleague's change; narrow |
 | `panel-menus`, `panel-keys`, `panel-folded` | a menu whose row or tab goes; the keys, also beside a window's own; the list on one line |
 | `panel-unset`, `panel-few` | a line without `files`; no files of the firmware's own, no connection, one panel alone, a low window, a window with tools of its own |
 | `panel-narrow`, `panel-large`, `panel-longer`, `panel-wide` | every state at 320, 520 and 1,200 px, in letters of 13 pt and in words 40 % longer: nothing that says why or can be pressed is cut, and no word lies over another |
