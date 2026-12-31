@@ -21,6 +21,13 @@ add_library(TelemetryUX::dynamic_configurator ALIAS telemetry_ux_dynamic_configu
 set_target_properties(telemetry_ux_dynamic_configurator PROPERTIES
     EXPORT_NAME dynamic_configurator AUTOMOC ON)
 target_compile_features(telemetry_ux_dynamic_configurator PUBLIC cxx_std_20)
+# On Windows an object file holds 32,768 sections, and DynamicConfiguratorProvider.cpp has more
+# in a Debug build, where every small function is one of its own: "too many sections".
+if(MINGW)
+    target_compile_options(telemetry_ux_dynamic_configurator PRIVATE -Wa,-mbig-obj)
+elseif(MSVC)
+    target_compile_options(telemetry_ux_dynamic_configurator PRIVATE /bigobj)
+endif()
 target_include_directories(telemetry_ux_dynamic_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
