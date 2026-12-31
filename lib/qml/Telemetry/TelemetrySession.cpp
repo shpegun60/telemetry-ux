@@ -742,8 +742,10 @@ void TelemetrySession::note()
 {
 	if (!session_.ready() && !session_.filesOnly())
 		return;
-	const auto name = deviceName();
-	went_ = name.isEmpty() ? place_ : tr("%1 on %2").arg(name, place_);
+	// "serial:COM6" is COM6 to a person, "tcp:10.0.0.5:5577" is 10.0.0.5:5577.
+	const auto name = deviceName(), target = session_.target();
+	const auto where = target.mid(target.indexOf(QLatin1Char(':')) + 1);
+	went_ = name.isEmpty() ? where : tr("%1 on %2").arg(name, where);
 }
 
 int TelemetrySession::reconnectInterval() const
