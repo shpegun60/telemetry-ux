@@ -300,6 +300,9 @@ public:
 	// keeps the Watchlist's readings, as a recording does, and has to know when they end.
 	bool watchlistActive() const;
 	bool watchlistPending() const;
+	// Polling was started and nobody has stopped it since: true while the device is away, false
+	// at once after stopWatch(), though a last request may still be on its way. May still change.
+	bool watchlistPolls() const;
 	bool canAddWatch() const;
 	int watchCount() const;
 	// RD-1a: how many plotted values the Plot reads itself - those the
