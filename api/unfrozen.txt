@@ -12,6 +12,12 @@
 header Telemetry/UX/SameDevice.hpp
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 
+# What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
+# pulled a cable with them. Without a line of their own: `changes` and `why` in
+# operationOutcome() and batchOutcome(), setUnanswered(), callRepeatWords(), WatchTraces::setDevice() and Pause::next.
+member Telemetry Telemetry/ProblemsModel 1.0 method raiseSaid(*
+member Telemetry.UX Telemetry.UX/CallActions 1.0 method repeatWords() -> QString
+
 # The defaults under a table (1.4.0): no backend but the library's own answers them yet.
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
@@ -69,6 +75,12 @@ member Telemetry Telemetry/TelemetrySession 1.0 property savable: *
 member Telemetry Telemetry/TelemetrySession 1.0 property saved: *
 member Telemetry Telemetry/TelemetrySession 1.0 method saveDescription(*
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions *
+# The only port on USB, and a list that holds nobody up: the bar alone uses them yet.
+source Telemetry.Serial SerialLink Q_PROPERTY(QString likelyPort *
+source Telemetry.Serial SerialLink Q_PROPERTY(bool portsKnown *
+source Telemetry.Serial SerialLink Q_INVOKABLE void lookForPorts();
+# A field to type in with a list beside it: the bar and the client's form alone use it yet.
+qml* Telemetry.UX ChoiceField*
 # A program of one's own from the device's descriptor.bin asks the host (1.8.0): until the client's window has been used.
 qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(*
 qml Telemetry.UX FileViewer.qml signal programRequested(*

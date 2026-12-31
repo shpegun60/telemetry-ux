@@ -108,7 +108,16 @@ nothing typed is lost: it is offered again, the newer text of a value first, or 
 Log (`breaks-again`), with its value also from inside a struct or an array (`left-in-the-log`). A program that picks its Field on connecting has it back as well
 (`picked-on-connect`); two boards with one name are told apart in the Log by their IDs
 (`same-name`); a host with bindings of its own tells the identity and the binding in any
-order (`host-swaps`). A Batch is of its connection alone (`batch-stays`). `TELEMETRY_SHOTS=<folder>` keeps a picture of that line.
+order (`host-swaps`). A curve goes on over the break, and its band says whether by the same device (`the-curve`). A Batch is of its connection alone (`batch-stays`). `TELEMETRY_SHOTS=<folder>` keeps a picture of that line.
+
+What was sent and not answered (`telemetry_qml_unanswered`), over the same window, the link cut in the middle of the
+device's work: a write from Details, of a struct, from a row and from an element stands in Problems with whose it is and
+where, and leaves once that device is back and was read again, the Log then saying what it holds (`a-write`,
+`of-elements`); a Command and a Service stand, and are asked about before they go to that device again and to no other
+(`a-call`), as a Batch with one of them in it (`a-batch`); another device is connected at once by a person
+(`another-one`) and not by the session, which says so (`by-itself`); *Put away* (`put-away`); a device without an ID
+settles nothing (`does-not-say`); a lost read is not there (`a-read`). Nothing is ever sent again by itself.
+`TELEMETRY_SHOTS=<folder>` keeps the question.
 
 Where Details' parts stand (`telemetry_qml_details_places`, DE-3): the buttons, the
 facts and the first row at the same place in every state, at 700 and 1,100 px and in

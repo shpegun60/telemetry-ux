@@ -11,11 +11,15 @@ sys.path.insert(0, str(HERE.parent / 'support'))
 from installed import Installed
 
 with Installed(__doc__) as check:
-    # The device on a PTY is the SDK's board protocol over its COBS profile.
+    # The ports of a computer that is not there are put in the place of this one's by the SDK's sources;
+    # the device on a PTY is the SDK's board protocol over its COBS profile.
     options = []
-    if os.name != 'nt' and os.environ.get('TELEMETRY_SDK_SOURCE') and os.environ.get('COBS_ROOT'):
-        options = ['-DTELEMETRY_SDK_SOURCE=' + os.environ['TELEMETRY_SDK_SOURCE'], '-DCOBS_ROOT=' + os.environ['COBS_ROOT']]
+    if os.environ.get('TELEMETRY_SDK_SOURCE'):
+        options = ['-DTELEMETRY_SDK_SOURCE=' + Path(os.environ['TELEMETRY_SDK_SOURCE']).as_posix()]
+    pty = os.name != 'nt' and bool(options) and bool(os.environ.get('COBS_ROOT'))
+    if pty:
+        options += ['-DCOBS_ROOT=' + os.environ['COBS_ROOT']]
     check.build('check', HERE, *options)
     text = check.run_check('check', 'telemetry_qml_serial_check', 'Qml serial', 6, timeout=300)
-    if options and 'ports=0' in text:
+    if pty and 'ports=0' in text:
         raise RuntimeError('No device was reached over a PTY')

@@ -19,6 +19,12 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#ifdef TELEMETRY_SERIAL_BENCH
+#include <integration/qt/SerialPort.hpp>
+#include <QtCore/QMutex>
+#include <QtCore/QThread>
+#include <QtCore/QWaitCondition>
+#endif
 #ifdef TELEMETRY_SERIAL_PEER
 #include <examples/nucleo_h7s3l8/Protocol.hpp>
 #include <integration/qt/SerialTransport.hpp>
@@ -276,6 +282,94 @@ void widgetsProgram(const QString& port)
 	pulled("Qt Widgets", port, [&] { bool number = false; (void)window.label->text.toDouble(&number); return number; }, [&] { return window.label->text; });
 }
 #endif
+#ifdef TELEMETRY_SERIAL_BENCH
+// The computer's ports as a program sees them, from a computer whose driver can be slow or stuck.
+void theList()
+{
+	namespace qt = telemetry::integration::qt;
+	struct Driver {
+		QMutex mutex;
+		QWaitCondition go;
+		QList<qt::SerialPorts::Port> there;
+		bool stuck = false;
+		int slowMs = 0;
+	};
+	// Its threads may outlive this.
+	static auto& driver = *new Driver;
+	const auto onSystem = [](const char* windows, const char* elsewhere) {
+#ifdef Q_OS_WIN
+		Q_UNUSED(elsewhere);
+		return QString::fromLatin1(windows);
+#else
+		Q_UNUSED(windows);
+		return QString::fromLatin1(elsewhere);
+#endif
+	};
+	const auto set = [](bool stuck, int slowMs, const QList<qt::SerialPorts::Port>& there) {
+		const QMutexLocker locker(&driver.mutex);
+		driver.stuck = stuck;
+		driver.slowMs = slowMs;
+		driver.there = there;
+		driver.go.wakeAll();
+	};
+	qt::SerialComputer::replace({[] {
+		                             QMutexLocker locker(&driver.mutex);
+		                             while (driver.stuck)
+			                             driver.go.wait(&driver.mutex);
+		                             const auto wait = driver.slowMs;
+		                             const auto found = driver.there;
+		                             locker.unlock();
+		                             QThread::msleep(static_cast<unsigned long>(wait));
+		                             return found;
+	                             },
+	                             {}});
+	const qt::SerialPorts::Port plain{onSystem("COM3", "/dev/ttyS0"), QStringLiteral("Communications Port"), false},
+	    tenth{onSystem("COM10", "/dev/ttyS10"), {}, false},
+	    board{onSystem("COM12", "/dev/ttyACM0"), QStringLiteral("STMicroelectronics STLink Virtual COM Port"), true},
+	    second{onSystem("COM14", "/dev/ttyACM1"), {}, true};
+	const auto three = onSystem("COM3", "ttyS0"), ten = onSystem("COM10", "ttyS10"), twelve = onSystem("COM12", "ttyACM0"), fourteen = onSystem("COM14", "ttyACM1");
+	// Known as it is made, and in the line after refreshPorts(): what is on USB first, 3 before 10.
+	set(false, 20, {tenth, plain});
+	ux::SerialLink link;
+	unsigned told = 0;
+	QObject::connect(&link, &ux::SerialLink::portsChanged, &link, [&] { ++told; });
+	CHECK(link.portsKnown() && link.ports() == QStringList({three, ten}) && link.likelyPort().isEmpty());
+	set(false, 20, {tenth, plain, board});
+	link.refreshPorts();
+	CHECK(link.ports() == QStringList({twelve, three, ten}) && told == 1 && link.likelyPort() == twelve);
+	CHECK(link.portDescriptions() == QStringList({board.description, plain.description, QString{}}));
+	link.refreshPorts();
+	QTest::qWait(50);
+	CHECK(told == 1);
+	set(false, 0, {tenth, second, board});
+	link.refreshPorts();
+	CHECK(link.ports() == QStringList({twelve, fourteen, ten}) && link.likelyPort().isEmpty() && told == 2);
+	// Without waiting: told of when it is there.
+	set(false, 30, {plain});
+	QElapsedTimer clock;
+	clock.start();
+	link.lookForPorts();
+	const auto asked = clock.elapsed();
+	CHECK(asked < 25 && told == 2);
+	CHECK(await([&] { return told == 3; }) && link.ports() == QStringList{three});
+	// A driver that does not answer holds nobody longer than a tenth of a second.
+	set(true, 0, {plain});
+	clock.restart();
+	link.refreshPorts();
+	const auto held = clock.restart();
+	ux::SerialLink another;
+	const auto made = clock.restart();
+	another.lookForPorts();
+	const auto looked = clock.elapsed();
+	std::printf("Qml serial: a stuck driver holds refreshPorts() %lld ms, a new SerialLink %lld ms, lookForPorts() %lld ms\n",
+	            static_cast<long long>(held), static_cast<long long>(made), static_cast<long long>(looked));
+	CHECK(held < 300 && made < 300 && looked < 50 && !another.portsKnown() && another.ports().isEmpty() && link.ports() == QStringList{three});
+	set(false, 0, {board});
+	CHECK(await([&] { return another.portsKnown() && another.likelyPort() == twelve; }));
+	QTest::qWait(50);
+	qt::SerialComputer::replace({});
+}
+#endif
 } // namespace
 
 int main(int argc, char** argv)
@@ -296,6 +390,9 @@ int main(int argc, char** argv)
 	CHECK(link.problem().isEmpty() && link.transport() && link.transport()->target() == QStringLiteral("serial:COM9"));
 	CHECK(link.label() == QStringLiteral("COM9 at 115,200 baud") || link.label() == QStringLiteral("COM9 at 115200 baud"));
 	link.refreshPorts();
+#ifdef TELEMETRY_SERIAL_BENCH
+	theList();
+#endif
 	// The session says why it opens nothing, and keeps to TCP without a link.
 	ux::TelemetrySession session;
 	ux::SerialLink none;

@@ -292,7 +292,7 @@ void ValueReader::follow(std::shared_ptr<integration::qt::ConnectionStorage> dev
 	writing_.clear();
 	if (onWay)
 		tell(*onWay, sent ? Outcome::Unknown : Outcome::Refused,
-		     sent ? said("not confirmed · the connection ended; it may have been written") : said("not sent · the connection ended"));
+		     sent ? said("not confirmed · the connection ended; it may have been written") : said("not sent · the connection ended"), sent);
 	for (const auto& write : unsent)
 		tell(write, Outcome::Refused, said("not sent · the connection ended"));
 }
@@ -647,7 +647,8 @@ void ValueReader::send(const Write& write, const QByteArray& field)
 				    const bool done = reply->status == client::Status::Ok && reply->dispatch == 0 && reply->endpoint == 0;
 				    reply->to->written(write, done ? status_words::NotDone{Outcome::Done, {}, said("written")}
 				                                   : status_words::notDone(reply->status, client::Operation::FieldWrite, reply->dispatch,
-				                                                           reply->endpoint, write.path));
+				                                                           reply->endpoint, write.path),
+				                       reply->status == client::Status::OutcomeUnknown);
 			    });
 	    });
 	if (submitted) {
@@ -678,20 +679,20 @@ void ValueReader::tellWrites(std::function<void(const WriteNews& news)> hear)
 	hear_ = std::move(hear);
 }
 
-void ValueReader::tell(const Write& write, Outcome outcome, const QString& words) const
+void ValueReader::tell(const Write& write, Outcome outcome, const QString& words, bool lost) const
 {
 	if (hear_)
-		hear_({write.number, write.path, write.text, outcome, words, write.begun.isValid() ? write.begun.elapsed() : 0});
+		hear_({write.number, write.path, write.text, outcome, words, write.begun.isValid() ? write.begun.elapsed() : 0, lost});
 }
 
 // Made or refused, what the device has now is read: until then the value goes on
 // being the one before, and the control stands where it was put.
-void ValueReader::written(const Write& write, const status_words::NotDone& end)
+void ValueReader::written(const Write& write, const status_words::NotDone& end, bool lost)
 {
 	writing_.clear();
 	onWay_.reset();
 	sent_ = false;
-	tell(write, end.outcome, end.words);
+	tell(write, end.outcome, end.words, lost);
 	if (const auto at = watched_.find(write.path); at != watched_.end()) {
 		at->state.writeOutcome = end.outcome;
 		at->state.writeOutcomeText = end.why;

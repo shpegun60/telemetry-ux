@@ -5,7 +5,24 @@
 #include <Telemetry/TelemetryLink.hpp>
 #include <integration/qt/TcpTransport.hpp>
 #include <QtCore/QStringList>
+#include <QtQml/QQmlProperty>
 #include <memory>
+
+// Everything a label has said, in its order, however short a time.
+class Heard : public QObject {
+	Q_OBJECT
+public:
+	explicit Heard(QObject* label) : label_(label)
+	{
+		QQmlProperty(label, QStringLiteral("text")).connectNotifySignal(this, SLOT(hear()));
+	}
+	QStringList words;
+public Q_SLOTS:
+	void hear() { words << label_->property("text").toString(); }
+
+private:
+	QObject* label_;
+};
 
 // A serial link as the bar sees one, with a device on TCP behind it.
 class Uart : public telemetry::ux::TelemetryLink {
@@ -62,9 +79,49 @@ public:
 Q_SIGNALS:
 	void portsChanged();
 
-private:
+protected:
 	QString port_;
 	QStringList known_, words_;
 	int baud_ = 115200;
+};
+
+// One that also says which port is likely the device, and looks for them without waiting.
+class UsbUart : public Uart {
+	Q_OBJECT
+	QML_ELEMENT
+	Q_PROPERTY(QString likelyPort READ likelyPort NOTIFY portsChanged)
+	Q_PROPERTY(bool portsKnown READ portsKnown NOTIFY portsChanged)
+public:
+	explicit UsbUart(QObject* parent = nullptr) : Uart(parent)
+	{}
+	QString likelyPort() const { return likely_; }
+	bool portsKnown() const { return known; }
+	Q_INVOKABLE void refreshPorts()
+	{
+		++waits;
+		find();
+	}
+	Q_INVOKABLE void lookForPorts()
+	{
+		++looks;
+		find();
+	}
+
+	static inline QString likely;
+	static inline bool known = true;
+	int waits = 0, looks = 0;
+
+private:
+	void find()
+	{
+		if (known_ == there && likely_ == likely)
+			return;
+		known_ = there;
+		words_ = said;
+		likely_ = likely;
+		Q_EMIT portsChanged();
+	}
+
+	QString likely_;
 };
 #endif

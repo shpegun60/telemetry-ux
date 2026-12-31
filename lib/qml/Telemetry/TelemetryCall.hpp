@@ -13,7 +13,10 @@
  *
  * The request is an object by its members' names, every one of them: what does
  * not fit the device's type is refused before anything is sent, with the reason.
- * One call at a time; nothing is ever repeated by itself. What is told here is
+ * One call at a time; nothing is ever repeated by itself. And nobody is asked: a
+ * Command whose reply was lost goes to the device once more with the next
+ * execute(), where the library's panels ask first. A button for one that must not
+ * run twice asks itself while outcome is Unknown. What is told here is
  * told from a turn of the event loop of its own, so a handler may call again,
  * take another path, destroy this or end the session.
  *

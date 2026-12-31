@@ -3,6 +3,7 @@
 #include "TraceDescription.hpp"
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include "RequestArguments.hpp"
+#include <Telemetry/UX/SentChange.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include "EndpointPreviews.hpp"
 #include <Telemetry/UX/DynamicWatchlist.hpp>
@@ -1143,6 +1144,7 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (!q || updating || !current() || who.reading)
 			return;
+		traces.setDevice(who, state->view.session());
 		// A text held in a row lives across a reconnect to the same device only (WL-9 C4).
 		if (auto* model = watchModel()) {
 			const auto left = model->dropHeldExcept(who);
@@ -1305,6 +1307,7 @@ struct DynamicConfiguratorProvider::Impl {
 	// refused Apply of one value, waiting for the read that says what the
 	// device holds (member: that value's path in the Field).
 	struct Logged {
+		int category = 0;
 		QString key, source, kind, path, values, member, text;
 		// The values an Apply sent: one names its path, several are counted.
 		int count = 0;
@@ -1320,6 +1323,29 @@ struct DynamicConfiguratorProvider::Impl {
 		enum class Fill { None, ReadBack, Response } fill = Fill::None;
 	};
 	Logged action, watchAction, refusedAction, batchAction;
+	// Of a Command or a Service that a device answered so that nobody knows whether it ran, by its category and
+	// path, until its next answer: what is asked before it goes to that device once more.
+	struct Doubt {
+		std::pair<int, QString> call;
+		DeviceSaid who;
+		quint32 session = 0;
+		QString words;
+	};
+	QList<Doubt> doubts;
+	void noteDoubt(const Logged& operation, const ins::OperationResult& result, quint32 session)
+	{
+		const std::pair call{operation.category, operation.path};
+		// The panel has asked, where nobody can say that it is that device, too.
+		doubts.removeIf([&](const Doubt& each) { return each.call == call && sameDevice(each.who, who, each.session == session) != SameDevice::No; });
+		// One without any answer is in the account of those.
+		if (!answeredInDoubt(result))
+			return;
+		const auto line = operation.values.isEmpty() ? operation.path : operation.path + QLatin1Char(' ') + operation.values;
+		doubts.append({call, who, session,
+		               said("%1 was sent at %2: %3. Send it again?").arg(line, QTime::currentTime().toString(QStringLiteral("HH:mm")), unsuccessfulEnd(result).why)});
+	}
+	// What the one who keeps account of them says of a change sent before and not answered.
+	std::function<QString(const QList<std::pair<int, QString>>&)> unanswered;
 	// One count for every provider there is: two of them may write to one Log.
 	static inline quint64 loggedSerial = 0;
 	// Outcomes taken off the queue in this turn, published once the state is.
@@ -1327,6 +1353,7 @@ struct DynamicConfiguratorProvider::Impl {
 	Logged startLogged(int category, const QString& kind, const QString& path, const QString& values)
 	{
 		Logged started;
+		started.category = category;
 		started.key = QStringLiteral("operation:%1").arg(++loggedSerial);
 		started.source = endpoint_paths::kindWord(category);
 		started.kind = kind;
@@ -1337,10 +1364,33 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 	static QVariantMap outcomeOf(const Logged& operation, OperationOutcome result, const QString& text)
 	{
-		return {{QStringLiteral("key"), operation.key},       {QStringLiteral("source"), operation.source},
-		        {QStringLiteral("kind"), operation.kind},     {QStringLiteral("path"), operation.path},
-		        {QStringLiteral("values"), operation.values}, {QStringLiteral("result"), int(result)},
-		        {QStringLiteral("text"), text}};
+		QVariantMap out{{QStringLiteral("key"), operation.key},       {QStringLiteral("source"), operation.source},
+		                {QStringLiteral("kind"), operation.kind},     {QStringLiteral("path"), operation.path},
+		                {QStringLiteral("values"), operation.values}, {QStringLiteral("result"), int(result)},
+		                {QStringLiteral("text"), text}};
+		if (operation.category > 0 && result != OperationOutcome::None && result != OperationOutcome::Refused)
+			out.insert(QStringLiteral("changes"), QVariantList{sent_change::map(operation.category, operation.path, operation.values, false)});
+		return out;
+	}
+	// The same for one that did not succeed; without any answer it says what was sent. typed:
+	// what an Apply of several values sent, by their places in the Field.
+	static QVariantMap endOf(const Logged& operation, const ins::OperationResult& result, const QHash<QString, QString>& typed = {})
+	{
+		const auto end = unsuccessfulEnd(result);
+		auto out = outcomeOf(operation, end.outcome, timed(operation, end.words));
+		if (result.status != cl::Status::OutcomeUnknown)
+			return out;
+		QVariantMap values;
+		if (operation.category == 1 && typed.size() > 1)
+			for (auto at = typed.cbegin(); at != typed.cend(); ++at)
+				values.insert(operation.path + memberSuffix(at.key()), at.value());
+		else if (operation.category == 1 && operation.values.startsWith(QLatin1String("= ")))
+			values.insert(operation.path, operation.values.mid(2));
+		auto change = sent_change::map(operation.category, operation.path, operation.values, true);
+		change.insert(QStringLiteral("wrote"), values);
+		out.insert(QStringLiteral("changes"), QVariantList{change});
+		out.insert(QStringLiteral("why"), end.why);
+		return out;
 	}
 	// An outcome's words with the time it took once it outlasted the
 	// progress threshold (it showed as pending): "executed · 2.6 s".
@@ -1367,6 +1417,8 @@ struct DynamicConfiguratorProvider::Impl {
 			return true;
 		auto outcome = outcomeOf(batchAction, told.outcome, begins ? told.text : timed(batchAction, told.text));
 		outcome.insert(QStringLiteral("items"), told.items);
+		if (!told.sent.isEmpty())
+			outcome.insert(QStringLiteral("changes"), told.sent);
 		if (!begins)
 			batchAction = {};
 		const QPointer<DynamicConfiguratorProvider> alive = q;
@@ -2457,9 +2509,10 @@ struct DynamicConfiguratorProvider::Impl {
 			watchWriteHolds = false;
 			OperationOutcome rowOutcome = OperationOutcome::None;
 			bool held = false;
-			// The Log's kind of outcome and its words (LG-1).
+			// The Log's kind of outcome and its words (LG-1); and whether the write itself did not succeed.
 			OperationOutcome logResult = OperationOutcome::None;
 			QString logText;
+			bool failed = false;
 			if (written && !back.isEmpty()) {
 				const bool same = back == writeIntended;
 				watchWrite = (same ? said("Wrote %1 · %2 = %3 · read back %4")
@@ -2493,6 +2546,7 @@ struct DynamicConfiguratorProvider::Impl {
 				watchWriteHolds = true;
 				logResult = OperationOutcome::Unknown;
 				logText = end.words;
+				failed = true;
 			} else {
 				const auto why = whyText(result.write);
 				watchWrite = said("Write refused %1 · %2 = %3 · %4").arg(at, writeName, intended, why);
@@ -2514,7 +2568,7 @@ struct DynamicConfiguratorProvider::Impl {
 			if (watchAction.active()) {
 				// The value as written, in the row's format.
 				watchAction.values = QStringLiteral("= ") + intended;
-				logged.push_back(outcomeOf(watchAction, logResult, timed(watchAction, logText)));
+				logged.push_back(failed ? endOf(watchAction, result.write) : outcomeOf(watchAction, logResult, timed(watchAction, logText)));
 				watchAction = {};
 			}
 		}
@@ -2611,8 +2665,7 @@ struct DynamicConfiguratorProvider::Impl {
 						if (one && rereadNow)
 							refusedAction = operation;
 					} else {
-						const auto end = unsuccessfulEnd(result.write);
-						logged.push_back(outcomeOf(operation, end.outcome, timed(operation, end.words)));
+						logged.push_back(endOf(operation, result.write, waiting.typed));
 					}
 				}
 			}
@@ -2633,14 +2686,14 @@ struct DynamicConfiguratorProvider::Impl {
 				saidLate(result.executed() || result.accepted());
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
-					const auto end = unsuccessfulEnd(result);
+					noteDoubt(operation, result, state->submittedSession);
 					// Accepted is not confirmed finished: a doubt.
 					logged.push_back(result.executed() ? outcomeOf(operation, OperationOutcome::Done,
 					                                               timed(operation, said("executed")))
 					                 : result.accepted()
 					                     ? outcomeOf(operation, OperationOutcome::Accepted,
 					                                 timed(operation, said("accepted · not confirmed finished")))
-					                     : outcomeOf(operation, end.outcome, timed(operation, end.words)));
+					                     : endOf(operation, result));
 				}
 			}
 			if (state->serviced) {
@@ -2670,6 +2723,7 @@ struct DynamicConfiguratorProvider::Impl {
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
 					const auto ms = operation.started.isValid() ? operation.started.elapsed() : 0;
+					noteDoubt(operation, result.operation, state->submittedSession);
 					// A Service always says how long it took: its answer is the point.
 					if (result.operation.succeeded() && result.published)
 						deferred.push_back({operation, OperationOutcome::Done, said("called · %1").arg(tookText(ms)),
@@ -2677,10 +2731,8 @@ struct DynamicConfiguratorProvider::Impl {
 					else if (result.operation.succeeded())
 						logged.push_back(outcomeOf(operation, OperationOutcome::Unknown,
 						                           said("called · %1 · the response could not be read").arg(tookText(ms))));
-					else {
-						const auto end = unsuccessfulEnd(result.operation);
-						logged.push_back(outcomeOf(operation, end.outcome, timed(operation, end.words)));
-					}
+					else
+						logged.push_back(endOf(operation, result.operation));
 				}
 			}
 			if (!current()) {
@@ -3294,6 +3346,9 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	p->watch.retire();
 	p->plotWatch.retire();
 	p->batch.retire();
+	// The time until another binding reads is a gap in every curve, however this one went.
+	if (p->binding)
+		p->traces.breakAll(WatchTraces::PauseReason::Disconnected);
 	if (!alive)
 		return;
 	// Host replacement settles the old owner first. Never move accepted work to
@@ -4799,7 +4854,28 @@ bool DynamicConfiguratorProvider::canExecuteBatchFrom(int row) const
 
 QString DynamicConfiguratorProvider::batchRepeatWords(int row) const
 {
-	return d->batch.repeatWords(row);
+	// What this Batch has sent already, and what was lost of it elsewhere: nothing goes twice that is not named.
+	const auto own = d->batch.repeatWords(row);
+	const auto lost = d->unanswered ? d->unanswered(d->batch.changesFrom(row, !own.isEmpty())) : QString{};
+	return own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost;
+}
+
+QString DynamicConfiguratorProvider::callRepeatWords() const
+{
+	if ((d->category != 2 && d->category != 3) || d->selection.isEmpty())
+		return {};
+	const std::pair call{d->category, d->selection};
+	if (const auto lost = d->unanswered ? d->unanswered({call}) : QString{}; !lost.isEmpty())
+		return lost;
+	for (auto at = d->doubts.crbegin(); d->state && at != d->doubts.crend(); ++at)
+		if (at->call == call && sameDevice(at->who, d->who, at->session == d->state->view.session()) != SameDevice::No)
+			return at->words;
+	return {};
+}
+
+void DynamicConfiguratorProvider::setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words)
+{
+	d->unanswered = std::move(words);
 }
 
 void DynamicConfiguratorProvider::setBatchSource(BatchSource source)

@@ -25,6 +25,8 @@ with Installed(__doc__) as check:
     check.run_check('check', 'telemetry_qml_session_check', 'Qml session crowded', 15, '--crowded')
     # What Details and the Batch keep and say when the link ends (DE-5).
     check.run_check('check', 'telemetry_qml_kept_details', 'Kept details', 490)
+    # What was sent and not answered: in Problems until it is settled, and asked about before it goes again.
+    check.run_check('check', 'telemetry_qml_unanswered', 'Unanswered', 100)
     # The arrays' pictures, and what sends an array to them.
     check.run_scenarios('check', 'telemetry_qml_array_panel', 'Array panel', 750)
     # Where Details' buttons, facts and columns stand, in every state (DE-3), and

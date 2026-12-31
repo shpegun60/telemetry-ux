@@ -220,6 +220,7 @@ public:
 	bool serviceOutcomeNeedsAttention() const override { return provider_->serviceOutcomeNeedsAttention(); }
 	bool executeCommand() override { return provider_->executeCommand(); }
 	bool callService() override { return provider_->callService(); }
+	QString repeatWords() const override { return provider_->callRepeatWords(); }
 };
 
 class ProviderEndpointDetails final : public ProviderDetailsFacet<EndpointDetails> {
