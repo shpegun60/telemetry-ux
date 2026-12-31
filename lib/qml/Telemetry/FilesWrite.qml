@@ -18,7 +18,8 @@ QtObject {
                                   : Panels.fill(qsTr("Write your copy of %1 to %2?"), name, to)
     // How it ended, as Transfers has it: a sentence, with its full stop.
     readonly property string why: it.why ? (it.why.endsWith(".") ? it.why : it.why + ".") : ""
-    readonly property string whole: Panels.fill(qsTr("The whole file, %1, goes to the device's %2."), it.sizeText || "", it.path || "")
+    // To whom, once more and whole: the title gives way where it is narrow.
+    readonly property string whole: Panels.fill(qsTr("The whole file, %1, goes to %2, as %3."), it.sizeText || "", it.device && it.place ? qsTr("%1 (%2)").arg(it.device).arg(it.place) : to, it.path || "")
     // Each write keeps one, and nobody but a person takes them away: so it is said what they take.
     readonly property string kept: {
         const count = it.kept ? it.kept.count : 0

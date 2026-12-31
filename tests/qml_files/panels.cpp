@@ -1582,7 +1582,7 @@ void writes()
 	const auto said = [&] { return dialog->property("title").toString() + QStringLiteral(" | ") + shown.text("filesQuestionWords"); };
 	std::printf("  %s\n", qPrintable(said()));
 	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store? | 02:34, limit: 22.0 on the device, ")) && said().contains(QStringLiteral(" in your copy, as it was read at ")) &&
-	      said().endsWith(QStringLiteral(". The whole file, 4.9\u00a0KiB, goes to the device's /cfg/plan.csv. What the device has now is kept on this computer.")));
+	      said().endsWith(QStringLiteral(". The whole file, 4.9\u00a0KiB, goes to Store (127.0.0.1:%1), as /cfg/plan.csv. What the device has now is kept on this computer.").arg(shown.address.port())));
 	CHECK(shown.item("filesQuestionCancel")->hasActiveFocus() && !shown.item("filesQuestionOver"));
 	shown.picture(QStringLiteral("write"));
 	// The gate closes under it.
@@ -2137,6 +2137,49 @@ void statesOf(const QString& name, int width, double body)
 		shown.address.breaks(files::day);
 		CHECK(shown.files->open(files::day) && shown.idle() && await([&] { return shown.item("fileViewerReadAgain"); }));
 		looks(shown, state("unread"), texts);
+		CHECK(shown.quiet());
+	}
+	// Written back: of a device that does not say which one it is, stopped in the middle, afterwards, and where another file stands there.
+	{
+		Shown shown(row, {.width = width, .height = 440, .who = Who::NamelessStore, .more = QStringLiteral("allowChanges: true;"), .body = body});
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle() && await([&] { return shown.item("fileViewerWrite"); }));
+		// As text: a table of so many rows keeps cells that nobody sees, one over the other.
+		shown.viewer()->setProperty("mode", QStringLiteral("text"));
+		looks(shown, state("same"), texts);
+		const auto copy = shown.files->deviceFolder() + files::plan;
+		auto bytes = files::read(copy);
+		bytes[2500] = '#';
+		const auto asks = [&](const char* button) {
+			CHECK(await([&] { return shown.item(button); }));
+			QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+		};
+		CHECK(files::write(copy, bytes) && shown.files->write(files::plan));
+		asks("filesQuestionWrite");
+		looks(shown, state("write"), texts);
+		shown.address.goesWrong(files::Wrong::RefusesLater);
+		shown.click("filesQuestionWrite");
+		asks("filesQuestionPutBack");
+		looks(shown, state("write-stopped"), texts);
+		shown.click("filesQuestionCancel");
+		CHECK(await([&] { return !shown.item("filesQuestionWords"); }));
+		looks(shown, state("write-after"), texts);
+		if (shown.item("tabFiles"))
+			shown.click("tabFiles");
+		looks(shown, state("write-after-list"), texts);
+		CHECK(shown.files->openBeside(files::plan) && shown.idle() && shown.files->replaceCopy(files::plan));
+		asks("filesQuestionReplace");
+		shown.click("filesQuestionReplace");
+		CHECK(shown.idle());
+		bytes[10] = '#';
+		CHECK(files::write(copy, bytes));
+		shown.address.change(Who::NamelessStore, files::plan, '!');
+		CHECK(shown.files->write(files::plan));
+		asks("filesQuestionWrite");
+		looks(shown, state("write-more"), texts);
+		shown.click("filesQuestionWrite");
+		asks("filesQuestionOpen");
+		looks(shown, state("write-changed"), texts);
+		shown.key(Qt::Key_Escape);
 		CHECK(shown.quiet());
 	}
 	{
