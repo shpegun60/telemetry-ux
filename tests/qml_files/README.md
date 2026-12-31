@@ -83,7 +83,7 @@ looked for.
 | `panel-queue`, `panel-awaited` | a file that waits, for others, for the device to say who it is, for a folder; *Cancel* and *Cancel all* |
 | `panel-downloads`, `panel-failed` | one file and several, what is asked first, never among the copies; a reason and how often it was tried |
 | `panel-write` | no word of writing where the program does not change the device; the button and why it is off, the question by values, and after a stop and a colleague's change; narrow |
-| `panel-edits`, `panel-own-undo` | *Edit*, *Save*, *Discard*, *Restore* and Undo, on the line and in the menus, no two on one letter; Ctrl+S never downloads over edits; what is kept is only looked at; a window with an Undo of its own ([`leaving.cpp`](leaving.cpp)) |
+| `panel-edits`, `panel-own-undo`, `panel-own-write` | *Edit*, *Save*, *Discard*, *Restore* and Undo, on the line and in the menus, no two on one letter; Ctrl+S never downloads over edits; what is kept is only looked at; a window with an Undo of its own, and one that writes by itself ([`leaving.cpp`](leaving.cpp)) |
 | `panel-leaves`, `panel-leaves-one` | a window that closes over edits, each answer and the file after it, one that cannot be saved, `Qt.quit()`, `mayClose()`; two windows, two devices |
 | `panel-leaves-writing` | the program ends in the middle of a write: to wait, to stay, to close now, and one that is cut or refused while it is waited for |
 | `panel-menus`, `panel-keys`, `panel-folded` | a menu whose row or tab goes; the keys, also beside a window's own; the list on one line |

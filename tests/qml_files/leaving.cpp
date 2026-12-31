@@ -239,6 +239,20 @@ void edits()
 	CHECK(versions == 2 && shown.quiet());
 }
 
+// A program that writes by itself: its files are edited here all the same, and Write is its own.
+void ownWrite()
+{
+	Shown shown(QStringLiteral("    TelemetryFilesTabs { files: dev.files; onWriteRequested: root.told = root.told.concat(['write']); anchors.fill: parent }"), {.who = Who::Store, .more = changes});
+	(void)opens(shown, files::plan);
+	types(shown, Qt::Key_4);
+	shown.key(Qt::Key_S, Qt::ControlModifier);
+	CHECK(files::read(copyIn(shown, files::plan)).startsWith('\x44') && !shown.item("fileViewerWrite"));
+	CHECK(menuOf(shown, false).contains(QStringLiteral("Write to the device…")));
+	QMetaObject::invokeMethod(shown.root->findChild<QObject*>(QStringLiteral("fileTabMenuWrite")), "triggered");
+	QTest::qWait(50);
+	CHECK(shown.root->property("told").toStringList() == QStringList{QStringLiteral("write")} && shown.files->question().isEmpty() && shown.quiet());
+}
+
 // A window that has an Undo of its own has the key.
 void ownUndo()
 {
@@ -553,6 +567,6 @@ void leavesWriting()
 
 const std::vector<std::pair<const char*, void (*)()>>& files::leavingScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}};
 	return all;
 }

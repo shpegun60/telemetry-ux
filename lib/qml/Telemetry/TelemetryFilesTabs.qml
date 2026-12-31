@@ -820,7 +820,7 @@ ThemedPane {
                     readonly property var facts: own.facts[content ? content.localFile : ""] || ({})
                     readonly property bool reloadable: !!facts.here && content.devicePath.length > 0
                     // Changed here. Not the device's own file beside a copy, nor what lies apart.
-                    readonly property bool editable: panel.toolsShown && own.offers && !facts.beside && !facts.yours
+                    readonly property bool editable: panel.toolsShown && !!panel.files && panel.files.writes && !facts.beside && !facts.yours
                     // Said to a screen reader; to be given to another program once it is read; read before, so Cancel leaves it.
                     property bool told: false
                     property bool outside: false
@@ -889,7 +889,7 @@ ThemedPane {
                         programShown: own.programs
                         onProgramRequested: place => panel.programRequested(place)
                         onDownloadRequested: own.download()
-                        writeOffered: page.editable && !!page.content && page.content.devicePath.length > 0
+                        writeOffered: page.editable && own.offers && !!page.content && page.content.devicePath.length > 0
                         writeBlocked: { void (page.content && page.content.modified); return writeOffered && page.visible ? own.whyNot(page.content) : "" }
                         onWriteRequested: own.write(page.content)
                         onReloadRequested: own.readAgain(page.index)
