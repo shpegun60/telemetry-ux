@@ -471,6 +471,36 @@ void justThen()
 	}
 }
 
+// A file of the one could not be read, and its copy was changed since. Another one of its kind is there when it is tried again: that one's file is not opened for it.
+void triedThere()
+{
+	Program p(Who::Pump, true);
+	CHECK(p.connects() && p.files.open(settings) && p.idle());
+	const auto copy = p.copyOf(settings);
+	p.address.slow(200);
+	CHECK(p.files.open(settings));
+	p.address.cut();
+	CHECK(p.idle() && await([&] { return !p.session.connected(); }));
+	p.address.slow(0);
+	QStringList ours;
+	for (const auto& key : p.session.log()->problems()->keys())
+		if (key.startsWith(QStringLiteral("transfer:")))
+			ours << key;
+	CHECK(ours.size() == 1 && files::write(copy, "mine"));
+	p.address.turn(Who::Other);
+	CHECK(p.connects());
+	const auto tabs = p.files.opened()->rowCount();
+	p.session.log()->problems()->fix(ours.value(0));
+	CHECK(p.idle());
+	QTest::qWait(20);
+	CHECK(p.files.opened()->rowCount() == tabs && p.session.log()->problems()->has(ours.value(0)) && files::read(copy) == "mine");
+	// The first one again: it is for that one.
+	p.address.turn(Who::Pump);
+	CHECK(p.closes() && p.connects());
+	p.session.log()->problems()->fix(ours.value(0));
+	CHECK(p.idle() && files::read(copy) == "mine" && files::read(p.latestOf(settings)) == bytesOf(Who::Pump, settings) && !p.session.log()->problems()->has(ours.value(0)));
+}
+
 // A change that a person wrote to the device, and that the device has forgotten at its restart: here is the only one left, and
 // it is kept before the device's file takes its place.
 void deviceForgets()
@@ -670,7 +700,7 @@ const std::vector<std::pair<const char*, void (*)()>>& files::edgeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"answer-holds", answerHolds}, {"next-question", nextQuestion}, {"folder-moves", folderMoves}, {"same-time", sameTime}, {"edits-stay", editsStay},
-	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"device-forgets", deviceForgets}, {"not-written", notWritten}, {"unsaid", unsaid}, {"nothing-recorded", nothingRecorded},
+	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"tried-there", triedThere}, {"device-forgets", deviceForgets}, {"not-written", notWritten}, {"unsaid", unsaid}, {"nothing-recorded", nothingRecorded},
 #ifdef Q_OS_WIN
 	    {"shortcut", shortcut},
 #endif

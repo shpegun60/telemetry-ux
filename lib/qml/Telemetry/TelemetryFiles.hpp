@@ -268,6 +268,9 @@ private:
 		// It is the device's own, next to a copy that stays.
 		bool beside = false;
 		QString path, folder;
+		// Whose it is.
+		DeviceSaid device;
+		int connection = 0;
 		// Where the version went that had its place.
 		QString older;
 		// Of the copy that gives way; and the edits of its tab that were given up with it.

@@ -937,7 +937,7 @@ void TelemetryFiles::read(const Wanted& wanted, const QString& folder, const Sta
 	for (int row = transfers_->rowCount() - 1; row >= 0; --row)
 		if (transfers_->localFileAt(row) == file) {
 			// Edits that were given up for it stay in the tab until it is there.
-			reading_.insert(transfers_->idAt(row), Reading{beside, path, folder, {}, stand.sum, stand.edited ? std::optional(stand.bytes) : std::nullopt});
+			reading_.insert(transfers_->idAt(row), Reading{beside, path, folder, here(), number_, {}, stand.sum, stand.edited ? std::optional(stand.bytes) : std::nullopt});
 			break;
 		}
 	Q_EMIT opening(path, file, wanted.view, beside);
@@ -1805,7 +1805,8 @@ void TelemetryFiles::tryAgain(const QString& key)
 	if (const auto reading = reading_.constFind(idOf(key)); reading != reading_.cend() && !reading->beside) {
 		const auto path = reading->path, file = transfers_->localFileAt(row);
 		DeviceBytes::changed();
-		if (there() && (!mayOpen(file).isEmpty() || diskStand(file, path).asks())) {
+		// Of the device that is there, wherever its copies are kept by now: the same path of another one is another file.
+		if (there() && known() && sameDevice(reading->device, here(), reading->connection == number_) != SameDevice::No && (!mayOpen(file).isEmpty() || diskStand(file, path).asks())) {
 			if (open(path) && alive) {
 				raised_.remove(key);
 				log_.problems()->resolve(key);
