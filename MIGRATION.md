@@ -29,8 +29,10 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - `FileViewer` has `undoOffered`, `edited` and `undo(back)`; its own *Edit* and *Save* go into the `⋯` menu where the row is too short. `DeviceFilesPanel.accessOffered` gives a `quiet` list the letters. In the menu of a file *Restore*, *Discard* and *Wrap lines* have
   letters of their own now: T, I and L.
 - What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before.
-- **What somebody writes into a copy in the very moment it is read again is not lost.** Whoever had opened it by then wrote, on Linux and macOS, into a file whose name the new one had taken; on Windows so did one who was quick, and a file that somebody had open could not be read again at all. Where the
-  device has the same bytes nothing takes the copy's place any more, and else it is looked at once more afterwards, and gets its place back. Only a program that holds the file open and writes into it later still is not seen, on Linux and macOS.
+- **What somebody writes into a copy in the very moment it is read again** was lost: whoever had opened it by then wrote, on Linux and macOS, into a file whose name the new one had taken; on Windows so did one who was quick, and a file that somebody had open could not be read again at all. Where the
+  device has the same bytes nothing takes the copy's place any more, and that is nearly every such moment. Where it has others the copy is looked at once more afterwards, and gets its place back. That closes it on Windows; on Linux and macOS a program that had opened the copy before, and writes into it after that look,
+  is still not seen.
+- **What was written to the device stays a person's change when the file is read again.** A device that forgets it at its restart has the old one then, and the copy was the only one left: read once in between, it was taken for the device's own and replaced. It goes to `your versions` now.
 - **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press. A host with models of its own keeps `writeAgainRequested()`.
 - `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
 
