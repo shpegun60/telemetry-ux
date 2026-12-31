@@ -22,11 +22,13 @@
 #include <Telemetry/TelemetryFiles.hpp>
 #include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/LookAgain.hpp>
 #include <Telemetry/UX/QuietClose.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QStringList>
 #include <QtCore/QTimer>
 #include <QtCore/QVariantList>
@@ -64,6 +66,13 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// in milliseconds; 0, the default: never, open() is the program's or the
 	// person's. From open() until close(). No write or call is ever repeated.
 	Q_PROPERTY(int reconnectInterval READ reconnectInterval WRITE setReconnectInterval NOTIFY reconnectIntervalChanged)
+	// Which connections are made again by themselves. ByInterval, the default: as reconnectInterval
+	// says, and none without one. WhileRecording: one that broke off while a TelemetryRecorder of
+	// this session recorded, until the recording goes on, so that a night with a loose cable is
+	// recorded; not one that nobody records, nor one that could not be made. Always: every one, from
+	// open() on. Without a reconnectInterval these two try after 1, 2, 5 and 10 seconds, and every 10
+	// from then on. close() ends it. No write, Command or Service is ever repeated. May still change.
+	Q_PROPERTY(Reconnect reconnect READ reconnect WRITE setReconnect NOTIFY reconnectChanged)
 	// Whether this application may change a device at all; off by default.
 	// On, a person still allows changes in a panel, for each connection.
 	Q_PROPERTY(bool allowChanges READ allowChanges WRITE setAllowChanges NOTIFY allowChangesChanged)
@@ -77,6 +86,9 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// will make the next. Unlike connecting it does not come and go with each
 	// attempt: what a Cancel button is there for. May still change.
 	Q_PROPERTY(bool trying READ trying NOTIFY stateChanged)
+	// While that is a device that was connected and went: which one and where, "Pump 3 on COM6", or
+	// where alone when it had no name; "" else. May still change.
+	Q_PROPERTY(QString lookingFor READ lookingFor NOTIFY stateChanged)
 	// The same for a program: Telemetry.Idle, Waiting, Ok, Failed.
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY stateChanged)
 	// The name the device says it has; empty when it says none.
@@ -149,6 +161,9 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// that writes or calls through it asks that first.
 	Q_PROPERTY(telemetry::integration::qt::ConnectionSession* connection READ connection CONSTANT)
 public:
+	enum Reconnect { ByInterval, WhileRecording, Always };
+	Q_ENUM(Reconnect)
+
 	explicit TelemetrySession(QObject* parent = nullptr);
 	// For a program in C++ that has its connection, its binding and a provider
 	// already: the same elements and panels over them (a TelemetryArrayPanel, a
@@ -180,6 +195,8 @@ public:
 	void setAutoConnect(bool automatic);
 	int reconnectInterval() const;
 	void setReconnectInterval(int milliseconds);
+	Reconnect reconnect() const;
+	void setReconnect(Reconnect which);
 	bool allowChanges() const;
 	void setAllowChanges(bool allowed);
 	QStringList watchPaths() const;
@@ -191,6 +208,7 @@ public:
 	bool connecting() const;
 	QString problem() const;
 	bool trying() const;
+	QString lookingFor() const;
 	Status status() const;
 	QString deviceName() const;
 	QStringList missing() const;
@@ -228,6 +246,8 @@ Q_SIGNALS:
 	void linkChanged();
 	void autoConnectChanged();
 	void reconnectIntervalChanged();
+	// May still change.
+	void reconnectChanged();
 	void allowChangesChanged();
 	void watchPathsChanged();
 	void fieldIntervalChanged();
@@ -241,6 +261,7 @@ Q_SIGNALS:
 private:
 	friend class ArrayReader;
 	friend class SessionElement;
+	friend class SessionLog;
 	friend class TelemetryFiles;
 	friend class TelemetryField;
 	friend class TelemetryArray;
@@ -259,12 +280,18 @@ private:
 	void readdressed();
 	bool begin();
 	void remember();
+	// Whether a connection that is not there is asked for again, as `reconnect` says.
+	bool triesAgain() const;
 	void keep();
+	void note();
 	void ask();
 	void asked(bool begun);
 	void tellDevice();
 	// What one element names and this device does not have; none once it goes.
 	void lacks(const QObject* element, const QStringList& paths);
+	// The connection broke off in the middle of what this element did, and it goes on when the
+	// device is back (WhileRecording); no more once it does, or nobody wants it.
+	void wants(const QObject* element, bool wanted);
 	void putWatchPaths();
 	void findArrays();
 	void followChanges();
@@ -274,6 +301,7 @@ private:
 
 	// Before the rest, so it goes last: an element may end with any of them.
 	QHash<const QObject*, QStringList> lacking_;
+	QSet<const QObject*> wanting_;
 	QStringList missing_;
 	bool missingQueued_ = false;
 	std::unique_ptr<Refusal> refused_;
@@ -319,8 +347,11 @@ private:
 	std::weak_ptr<integration::qt::ConnectionStorage> arraysOf_;
 	QPointer<TelemetryLink> link_;
 	int port_ = 5577, fieldInterval_ = 500;
-	QTimer again_;
+	LookAgain again_{&session_};
 	int reconnectInterval_ = 0;
+	Reconnect reconnect_ = ByInterval;
+	// What the last device was called and where it was, until it is there again or close().
+	QString went_;
 	// wanted_: from open() until close().
 	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false;
 	// The program's word; whether a device can be changed now is the binding's.

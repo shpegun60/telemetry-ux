@@ -38,7 +38,9 @@ QtObject {
                                 : kind === "waits" ? qsTr("The device is connected. Recording begins in a moment.")
                                 : kind === "other" ? qsTr("Another program is recording into this file. The graph grows with it.")
                                 : kind === "off" ? qsTr("This program is not recording now. What was recorded is here.")
-                                : kind === "away" ? qsTr("Recording goes on when the device is connected. The time between is a gap.")
+                                : kind === "away" ? (recorder.session && recorder.session.lookingFor.length > 0
+                                    ? qsTr("Looking for %1. Recording goes on when it is back. The time between is a gap.").arg(recorder.session.lookingFor)
+                                    : qsTr("Recording goes on when the device is connected. The time between is a gap."))
                                 : failed ? stopShort + "." : ""
 
     // "Not recording since 14:31: the disk is full": since the last reading in the file.

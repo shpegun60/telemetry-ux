@@ -247,6 +247,14 @@ struct Writer {
 	}
 };
 // The panel's own scenarios (Panel.cpp), each in a folder of its own.
+// Looks.cpp
+void looksInTime(const QString& folder);
+void looksSoon(const QString& folder);
+void looksLong(const QString& folder);
+void looksNot(const QString& folder);
+void looksFlaps(const QString& folder);
+void looksOther(const QString& folder);
+// Panel.cpp
 void panelSays(const QString& folder);
 void panelNarrow(const QString& folder);
 void panelSaves(const QString& folder);

@@ -571,13 +571,13 @@ ThemedPane {
         Button {
             id: button
             objectName: "connectionButton"
-            readonly property var words: [qsTr("Connect"), qsTr("Cancel"), qsTr("Disconnect")]
-            // One width for all three, so that nothing beside it moves.
+            readonly property var words: [qsTr("Connect"), qsTr("Cancel"), qsTr("Disconnect"), qsTr("Stop looking")]
+            // One width for all of them, so that nothing beside it moves.
             width: Math.ceil(Math.max(...words.map(each => metrics.advanceWidth(each)))) + leftPadding + rightPadding + 2
             enabled: !!bar.session
             // Connected again a refused device is refused again: the one thing to press is Save.
             highlighted: !own.held && !own.refused
-            text: words[!own.held ? 0 : bar.session.trying ? 1 : 2]
+            text: words[!own.held ? 0 : !bar.session.trying ? 2 : bar.session.lookingFor.length > 0 ? 3 : 1]
             onClicked: own.held ? bar.session.close() : own.press()
         }
         Label {
@@ -588,6 +588,7 @@ ThemedPane {
             readonly property string words: !bar.session ? ""
                 : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
                                    : own.naming ? qsTr("Connected") : qsTr("Connected, no name"))
+                : bar.session.lookingFor.length > 0 ? qsTr("Looking for %1…").arg(bar.session.lookingFor)
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
                 : own.held ? qsTr("Connected, without values")
                 : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")

@@ -79,7 +79,7 @@ TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
     : QObject(parent), own_(std::move(own)), session_(own_->session), binding_(own_->binding), provider_(binding_.createProvider())
 {
 	prepare(nullptr);
-	connect(&again_, &QTimer::timeout, this, &TelemetrySession::begin);
+	connect(&again_, &LookAgain::due, this, &TelemetrySession::begin);
 	connect(&own_->quiet, &QuietClose::closingChanged, this, [this] { refuse({}); });
 	// The panels' words name the device once it has said its name.
 	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
@@ -115,10 +115,11 @@ void TelemetrySession::prepareOver(TelemetryLog* log)
 
 void TelemetrySession::prepare(TelemetryLog* log)
 {
-	again_.setSingleShot(true);
 	// Before whoever hears of the state: with a device its arrays are there.
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::findArrays);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::remember);
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::note);
+	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::note);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::tellDevice);
@@ -518,7 +519,24 @@ void TelemetrySession::lacks(const QObject* element, const QStringList& paths)
 
 bool TelemetrySession::trying() const
 {
-	return session_.connecting() || (!session_.ready() && again_.isActive());
+	return session_.connecting() || (!session_.ready() && again_.looking());
+}
+
+QString TelemetrySession::lookingFor() const
+{
+	return again_.looking() ? went_ : QString{};
+}
+
+void TelemetrySession::wants(const QObject* element, bool wanted)
+{
+	const bool was = trying();
+	if (wanted)
+		wanting_.insert(element);
+	else if (!wanting_.remove(element))
+		return;
+	keep();
+	if (was != trying())
+		Q_EMIT stateChanged();
 }
 
 Status TelemetrySession::status() const
@@ -704,15 +722,28 @@ void TelemetrySession::asked(bool begun)
 		Q_EMIT stateChanged();
 }
 
+bool TelemetrySession::triesAgain() const
+{
+	return reconnect_ == Always || (reconnect_ == WhileRecording ? !wanting_.isEmpty() : reconnectInterval_ > 0);
+}
+
 // Wanted and not there: made again after a while, where the program asked for it.
 // A device that serves its files only is there, and one that was refused would be again.
 void TelemetrySession::keep()
 {
-	const bool missing = wanted_ && !session_.ready() && !session_.connecting() && !session_.filesOnly() && !refused_;
-	if (!missing || reconnectInterval_ <= 0)
+	if (!wanted_ || refused_ || !triesAgain())
 		again_.stop();
-	else if (!again_.isActive())
-		again_.start(reconnectInterval_);
+	else if (!session_.ready() && !session_.filesOnly() && !session_.connecting())
+		again_.start();
+}
+
+// It says its name a moment after it is there, and has none any more once it is gone.
+void TelemetrySession::note()
+{
+	if (!session_.ready() && !session_.filesOnly())
+		return;
+	const auto name = deviceName();
+	went_ = name.isEmpty() ? place_ : tr("%1 on %2").arg(name, place_);
 }
 
 int TelemetrySession::reconnectInterval() const
@@ -727,11 +758,28 @@ void TelemetrySession::setReconnectInterval(int milliseconds)
 		return;
 	reconnectInterval_ = milliseconds;
 	const bool was = trying();
-	again_.stop();
+	again_.setEvery(milliseconds);
 	keep();
 	const Telling tell(*this);
 	tell(&TelemetrySession::stateChanged, was != trying());
 	tell(&TelemetrySession::reconnectIntervalChanged);
+}
+
+TelemetrySession::Reconnect TelemetrySession::reconnect() const
+{
+	return reconnect_;
+}
+
+void TelemetrySession::setReconnect(Reconnect which)
+{
+	if (reconnect_ == which)
+		return;
+	reconnect_ = which;
+	const bool was = trying();
+	keep();
+	const Telling tell(*this);
+	tell(&TelemetrySession::stateChanged, was != trying());
+	tell(&TelemetrySession::reconnectChanged);
 }
 
 void TelemetrySession::close()
@@ -740,6 +788,8 @@ void TelemetrySession::close()
 		return;
 	sessionLog_->cancelled();
 	wanted_ = false;
+	wanting_.clear();
+	went_.clear();
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
 	refuse({});

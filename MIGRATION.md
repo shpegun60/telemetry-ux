@@ -36,6 +36,12 @@ Compatible: an application changes nothing. All that is new *may still change*.
   the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings, by how often it was read there, it is
   a break, and says "other values were chosen"; a hiccup of the computer of a quarter of a second is none.
   *+ Value* has every value the run ever recorded, those that are not recorded any more too.
+- **The device is looked for again by itself while something is recorded:** `TelemetrySession { reconnect: TelemetrySession.WhileRecording }`. After a break the
+  session tries after 1, 2, 5 and 10 seconds and every 10 from then on, says "Looking for Pump 3 on COM6…" (`lookingFor`) with *Stop looking* in the
+  connection bar, and the recording goes on in its run. `Always` does it for every connection, and `reconnectInterval` alone is as it was. In C++, for a program
+  that opens its connections itself, it is `LookAgain`.
+- **A device that comes and goes has one line in the Log** and not four for each time: "The connection broke off 10 times since 22:14:03, …". The first break has its
+  own lines as before. (`SessionProblems::repeats()` says it to a program that writes such lines itself.)
 - **A night on Linux is as long as it was.** The steady clock of a recording's times stands still there while the computer sleeps, so whatever was recorded after a sleep
   in the same run was drawn that much too early, and had that time in the CSV. What was slept is added now. On Windows that clock goes on, and nothing changed.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began,

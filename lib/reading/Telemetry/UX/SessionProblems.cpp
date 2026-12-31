@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "SessionProblems.hpp"
+#include <QtCore/QDateTime>
 #include <QtCore/QLocale>
 #include <utility>
 
@@ -60,7 +61,7 @@ void SessionProblems::setAgainText(const QString& words)
 
 void SessionProblems::offerAgain()
 {
-	problems_->offer(connectionKey, tryingEvery_ > 0 && !(session_ && waitsForTheLast(*session_)) ? QString{} : againText_);
+	problems_->offer(connectionKey, tryingEvery_ != 0 && !(session_ && waitsForTheLast(*session_)) ? QString{} : againText_);
 }
 
 void SessionProblems::setEndSaid(bool said)
@@ -71,15 +72,46 @@ void SessionProblems::setEndSaid(bool said)
 void SessionProblems::raiseConnection()
 {
 	auto words = why_;
-	if (tryingEvery_ > 0) {
+	if (tryingEvery_ != 0) {
 		if (!words.endsWith(QLatin1Char('.')))
 			words += QLatin1Char('.');
-		words = tr("%1 Trying again every %2 s.").arg(words, QLocale().toString(tryingEvery_ / 1000.0));
+		words = tryingEvery_ > 0 ? tr("%1 Trying again every %2 s.").arg(words, QLocale().toString(tryingEvery_ / 1000.0))
+		                         : tr("%1 Trying again by itself.").arg(words);
 	}
 	const QPointer<SessionProblems> alive(this);
-	problems_->raise(connectionKey, Severity::Error, tr("Connection"), words, QString::fromLatin1(scope));
+	const auto raise = repeats() ? &ProblemsModel::raiseSaid : &ProblemsModel::raise;
+	(problems_->*raise)(connectionKey, Severity::Error, tr("Connection"), words, QString::fromLatin1(scope), {});
 	if (alive && problems_ && !againText_.isEmpty())
 		offerAgain();
+}
+
+// The device was there and is gone, and nobody asked for that.
+void SessionProblems::broke()
+{
+	goneAt_ = QDateTime::currentDateTime();
+	if (breaks_ == 0 || !back_.isValid() || back_.hasExpired(spellMs)) {
+		breaks_ = 1;
+		spellSince_ = goneAt_;
+		++spell_;
+		return;
+	}
+	++breaks_;
+	sayBreaks({});
+}
+
+void SessionProblems::sayBreaks(const QString& ending)
+{
+	auto* log = problems_ ? problems_->log() : nullptr;
+	if (!log)
+		return;
+	LogEvent event;
+	event.severity = Severity::Warning;
+	event.source = tr("Connection");
+	event.text = tr("The connection broke off %1 times since %2, the last at %3.")
+	                 .arg(QString::number(breaks_), spellSince_.toString(QStringLiteral("HH:mm:ss")), goneAt_.toString(QStringLiteral("HH:mm:ss"))) +
+	             ending;
+	event.key = QStringLiteral("connection.breaks:%1.%2").arg(quintptr(this), 0, 16).arg(spell_);
+	log->post(std::move(event));
 }
 
 void SessionProblems::update()
@@ -89,6 +121,16 @@ void SessionProblems::update()
 	const auto problems = problems_;
 	if (!session || !problems)
 		return;
+	if (const bool there = session->ready() || session->filesOnly(); there != there_) {
+		there_ = there;
+		if (!there)
+			session->lastError().isEmpty() && !session->recoveryRequired() ? void(breaks_ = 0) : broke();
+		else if (breaks_ > 0) {
+			back_.start();
+			if (repeats())
+				sayBreaks(tr(" It is back after %1 s.").arg(QLocale().toString(double(goneAt_.msecsTo(QDateTime::currentDateTime())) / 1000, 'f', 1)));
+		}
+	}
 	const auto device = QString::fromLatin1(scope);
 	const bool ready = session->ready() || session->filesOnly();
 	const bool recovery = session->recoveryRequired();
@@ -118,7 +160,7 @@ void SessionProblems::update()
 		raiseConnection();
 	} else if (ready) {
 		why_.clear();
-		endSaid_ ? problems->withdraw(connectionKey) : problems->resolve(connectionKey);
+		endSaid_ || repeats() ? problems->withdraw(connectionKey) : problems->resolve(connectionKey);
 	}
 	// Model publication calls the host synchronously. It can close this
 	// adapter, the connection or Problems; later stages need live objects and
