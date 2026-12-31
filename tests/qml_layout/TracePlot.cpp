@@ -1320,7 +1320,7 @@ int main(int argc, char** argv)
 				                                                     {ux::SameDevice::No, "^Disconnected \\d\\d:\\d\\d:\\d\\d, then another device$"},
 				                                                     {ux::SameDevice::NotSaid, "^Disconnected \\d\\d:\\d\\d:\\d\\d, then perhaps another device$"}};
 				for (const auto& [next, form] : others) {
-					traces.setRecordedPauses({{now - 5'000'000'000, now - 1'000'000'000, ux::WatchTraces::PauseReason::Disconnected, next}});
+					traces.setRecordedPauses({{.fromNs = now - 5'000'000'000, .toNs = now - 1'000'000'000, .reason = ux::WatchTraces::PauseReason::Disconnected, .next = next}});
 					settle(300);
 					QString there;
 					for (double x = area.left(); x < area.right() && there.isEmpty(); x += 1)
