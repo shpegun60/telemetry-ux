@@ -341,6 +341,8 @@ public:
 	// provider begins it again on the same device; forgetResume drops it, on
 	// another device, and says why where there is something to say.
 	bool resumes() const;
+	// stop() ended it since it was begun last; it did not end by itself. May still change.
+	bool stopped() const;
 	void forgetResume(const QString& why = {});
 	// Whether the device says which one it is: of one that does not nothing promises
 	// that polling resumes when it is back.

@@ -47,6 +47,7 @@ Compatible: an application changes nothing. All that is new *may still change*.
   in the same run was drawn that much too early, and had that time in the CSV. What was slept is added now. On Windows that clock goes on, and nothing changed.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began,
   and `goesOnFrom` that it is no break. `RecordingLimits::openLockedMs` waits for a file that another program holds as it is opened, too.
+  `RecordingStop` says of a store that failed why, for the file and in words for a person, as `TelemetryRecorder` does.
   `HistoryRequest::Mode::Values` with session 0 lists every path of a run.
 - **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is a window for a recording: its runs to
   choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows

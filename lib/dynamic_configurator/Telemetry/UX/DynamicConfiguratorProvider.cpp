@@ -4989,9 +4989,9 @@ bool DynamicConfiguratorProvider::watchlistPending() const
 	return d->watch.pending();
 }
 
-bool DynamicConfiguratorProvider::watchlistPolls() const
+bool DynamicConfiguratorProvider::watchlistStopped() const
 {
-	return d->watch.resumes();
+	return d->watch.stopped();
 }
 
 bool DynamicConfiguratorProvider::canAddWatch() const

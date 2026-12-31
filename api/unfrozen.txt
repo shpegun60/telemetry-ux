@@ -122,6 +122,7 @@ type Telemetry.UX Telemetry.UX/ValuesSaver *
 member Telemetry.UX Telemetry.UX/WatchTraces * saver*
 member Telemetry.UX Telemetry.UX/TraceView * method saveRecorded(*
 header Telemetry/Recording/TableSaver.hpp
+header Telemetry/Recording/RecordingStop.hpp
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * saving*
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * signal finished(*
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * method saveValues(*

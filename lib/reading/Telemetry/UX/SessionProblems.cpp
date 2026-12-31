@@ -141,8 +141,10 @@ void SessionProblems::update()
 	const bool failed = !ready && !session->connecting() && !why.isEmpty();
 	if (!ready && !session->connecting() && !recovery && !failed) {
 		why_.clear();
-		// Where the end is said by another, what was wrong with the device goes with it: nothing was put right.
-		if (endSaid_)
+		// It is given up, and not put right: there is still no connection.
+		problems->withdraw(connectionKey);
+		// Where the end is said by another, what was wrong with the device goes with it, too.
+		if (alive && problems && endSaid_)
 			for (const auto& key : {connectionKey, QStringLiteral("session.limitation"), QStringLiteral("session.identity"), QStringLiteral("session.unsolicited")})
 				if (alive && problems)
 					problems->withdraw(key);

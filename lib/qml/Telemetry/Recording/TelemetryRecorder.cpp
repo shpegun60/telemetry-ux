@@ -6,6 +6,7 @@
  */
 #include "TelemetryRecorder.hpp"
 #include "RecordedValues.hpp"
+#include "RecordingStop.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
 #include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/Telling.hpp>
@@ -15,7 +16,6 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QLocale>
 #include <QtCore/QStandardPaths>
-#include <QtCore/QStorageInfo>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
 #include <QtCore/QtEndian>
@@ -132,9 +132,10 @@ public:
 			waits_.emplace_back(sequence_, startedUtcMs_ + (out.completedNs + owner_.store_.sleptNs() - origin_) / 1'000'000);
 			if (taken == RecordingStore::Submission::Refused)
 				return owner_.end(QStringLiteral("stopped:disk"), tr("a read could not be recorded"), {});
-			if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity())
-				return owner_.end(QStringLiteral("stopped:slow"), tr("the disk does not keep up with the recording"),
-				                  tr("Record fewer values, or less often, or on a faster disk."));
+			if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity()) {
+				const auto slow = RecordingStop::slow();
+				return owner_.end(slow.kind, slow.words, slow.advice);
+			}
 		}
 	}
 
@@ -312,7 +313,7 @@ TelemetryRecorder::TelemetryRecorder(QObject* parent) : SessionElement(parent), 
 	connect(&store_, &RecordingStore::changed, this, &TelemetryRecorder::later);
 	connect(&store_, &RecordingStore::finished, this, &TelemetryRecorder::later);
 	retry_.setSingleShot(true);
-	retry_.setInterval(10000);
+	retry_.setInterval(RecordingStop::retryMs);
 	connect(&retry_, &QTimer::timeout, this, &TelemetryRecorder::later);
 }
 
@@ -390,21 +391,8 @@ void TelemetryRecorder::look()
 		// Tried again after a while, its words kept until it records.
 		client_->over();
 		retry_.start();
-		// SQLite's own code says what it was; without one it is not the disk but another
-		// writer, or a file that is none of ours, and its own words say so.
-		const int code = progress.sqlErrorCode.toInt() & 0xff;
-		const auto disk = QDir::toNativeSeparators(QStorageInfo(QFileInfo(filePath()).absolutePath()).rootPath());
-		const auto place = disk.size() > 1 && disk.endsWith(QDir::separator()) ? disk.chopped(1) : disk;
-		const auto look = tr("Look whether %1 is there and may be written, and close what else has the file open.").arg(place);
-		Stop stop;
-		if (code == 13)
-			stop = {QStringLiteral("stopped:full"), tr("the disk is full"), tr("Make room on %1.").arg(place)};
-		else if (code == 8)
-			stop = {QStringLiteral("stopped:readonly"), tr("the file may not be written"), look};
-		else if (code == 5 || code == 6)
-			stop = {QStringLiteral("stopped:locked"), tr("another program holds the file"), tr("Close the other program: a backup or a database viewer, say.")};
-		else if (code || client_->isWritten())
-			stop = {QStringLiteral("stopped:disk"), tr("the file could not be written"), look};
+		const auto why = RecordingStop::of(progress, filePath(), client_->isWritten());
+		Stop stop{why.kind, why.words, why.advice};
 		if (stop.kind.isEmpty())
 			said_ = progress.error.isEmpty() ? tr("The recording failed.") : progress.error;
 		else

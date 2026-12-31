@@ -117,6 +117,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	{
 		return group + QChar(0x1f) + name;
 	}
+	// Somebody stopped it since it was begun last: it did not end by itself.
+	bool stopped = false;
 	bool enabled = false, attached = false, running = false, cycle = false, individual = false;
 	bool publishing = false, queued = false, retiring = false, clearRetiredRows = false;
 	bool deferredQueued = false;
@@ -2574,6 +2576,7 @@ bool DynamicWatchlist::begin(bool polling)
 	}
 	p->urgent.clear();
 	p->rerun = false;
+	p->stopped = false;
 	p->running = polling;
 	p->quiet = false;
 	p->cycleDue = Impl::longAgo; // the first is due now
@@ -2619,6 +2622,11 @@ bool DynamicWatchlist::readQuietly()
 bool DynamicWatchlist::resumes() const
 {
 	return d->resume;
+}
+
+bool DynamicWatchlist::stopped() const
+{
+	return d->stopped;
 }
 
 bool DynamicWatchlist::attached() const
@@ -2669,6 +2677,7 @@ void DynamicWatchlist::stop()
 		return;
 	p->endPush();
 	p->running = p->cycle = p->quiet = false;
+	p->stopped = true;
 	p->forgetUnsolicited();
 	p->resume = false;
 	p->urgent.clear();
