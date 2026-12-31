@@ -33,7 +33,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   another run; the description alone decided that. So is each connection that a program in C++ opened itself, for nobody has said where to.
   `HistoryRun::maybeAnother` has it from the file, of older recordings too.
 - **Other values to record are no break of a run.** `paths` changed while it records made a break "without a reason" of the time to the next reading, and broke
-  the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings it is a break, and says "other values were chosen".
+  the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings, by how often it was read there, it is
+  a break, and says "other values were chosen"; a hiccup of the computer of a quarter of a second is none.
   *+ Value* has every value the run ever recorded, those that are not recorded any more too.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began,
   and `goesOnFrom` that it is no break. `HistoryRequest::Mode::Values` with session 0 lists every path of a run.

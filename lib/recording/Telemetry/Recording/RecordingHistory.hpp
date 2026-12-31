@@ -93,7 +93,9 @@ struct HistoryRun {
     // tell whether it is the same one. May still change.
     bool maybeAnother = false;
     // The session it goes on from without a break: other values were chosen to be recorded, and the
-    // first reading of them came within about two of the ones before. 0 for any other. May still change.
+    // first reading of them came within about two of the ones before the change, or after it, by how often it
+    // was mostly read there; and a quarter of a second, for a computer that stands still. 0 for any other. With one
+    // reading on each side nobody can tell, and it is 0 until there are more. May still change.
     qint64 goesOnFrom = 0;
     bool operator==(const HistoryRun&) const = default;
 };

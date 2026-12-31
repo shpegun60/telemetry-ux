@@ -666,6 +666,9 @@ void RecordedTraces::showWholeRun(const QString& previousRun)
 
 void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
 {
+    QHash<QString, qint64> wentOn;
+    for (const auto& row : runs_)
+        wentOn.insert(row.key, row.goesOnFrom);
     runs_.clear();
     runs_.reserve(std::size_t(runs.size()));
     rowOf_.clear();
@@ -714,6 +717,11 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
             row.maybeAnother = row.maybeAnother || runs_[before].maybeAnother;
         }
     }
+    // Whether a session is a break of its run shows with its next readings: the lines that are drawn go by what it is now.
+    if (byParts_ && std::any_of(runs_.begin(), runs_.end(), [&](const RunRow& row) { return wentOn.value(row.key, row.goesOnFrom) != row.goesOnFrom; }))
+        for (const auto plotted = traces_.plotted(); const auto& path : plotted)
+            if (inParts(path))
+                queueJoin(path);
 }
 
 bool RecordedTraces::laid(const HistorySeries& series) const

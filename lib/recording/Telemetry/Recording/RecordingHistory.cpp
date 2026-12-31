@@ -252,27 +252,45 @@ HistorySeries series(QSqlQuery& query)
         fail(QStringLiteral("Invalid recording field metadata."));
     return result;
 }
-// How far apart the readings are at one end of a session: from the end of a cycle to that of the one beside
-// it. Where a device pushes, one cycle has all of them: the longest time between two of the last. 0 for a single one.
-qint64 stepOf(QSqlDatabase& db, qint64 run, qint64 session, bool newest)
+// How often a session was read at one end of it, its newest or its oldest: the middle one of the nine times beside that end
+// between two cycles, so that neither a silence or two among them counts, nor a pace of long before. Where a device pushes
+// all of its readings are of one cycle, and it is the times between those. 0 where that does not say it: one reading, or the
+// requests of one cycle, which follow one another as fast as they are answered.
+qint64 paceOf(QSqlDatabase& db, qint64 run, qint64 session, bool newest)
 {
-    auto rows = sql(db, QStringLiteral("SELECT end_ns,cycle FROM batches WHERE run=? AND session=? ORDER BY end_ns %1 LIMIT 300")
-        .arg(newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session});
-    if (!rows.next()) return 0;
-    const auto first = rows.value(0).toLongLong(), cycle = rows.value(1).toLongLong();
-    qint64 longest = 0;
-    for (auto at = first; rows.next();) {
-        const auto ns = rows.value(0).toLongLong();
-        if (rows.value(1).toLongLong() != cycle) return newest ? first - ns : ns - first;
-        longest = std::max(longest, std::abs(ns - at));
-        at = ns;
+    constexpr std::size_t taken = 10;
+    constexpr int requests = 300; // no cycle has as many: 8,192 values, 32 in each
+    auto rows = sql(db, QStringLiteral("SELECT end_ns,cycle,portion FROM batches WHERE run=? AND session=? ORDER BY end_ns %1 LIMIT ?")
+        .arg(newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session, int(taken) * requests});
+    std::vector<qint64> cycles, readings; // an end of each cycle, and the first of those of the one at the end
+    qint64 cycle = 0;
+    bool parts = false;
+    for (int read = 0; rows.next() && (read < requests || cycles.size() > 1); ++read) {
+        const auto ns = rows.value(0).toLongLong(), of = rows.value(1).toLongLong();
+        // One that ended out of its order is of a cycle that was there already.
+        if (cycles.empty() || (newest ? of < cycle : of > cycle)) {
+            cycles.push_back(ns);
+            cycle = of;
+            if (cycles.size() == taken) break;
+        }
+        if (cycles.size() > 1) continue;
+        parts = parts || rows.value(2).toLongLong() > 0;
+        if (readings.size() < taken && (readings.empty() || readings.back() != ns)) readings.push_back(ns);
     }
-    return longest;
+    auto& ends = cycles.size() > 1 ? cycles : readings;
+    if (ends.size() < 2 || (cycles.size() == 1 && parts)) return 0;
+    for (std::size_t i = 0; i + 1 < ends.size(); ++i) ends[i] = std::abs(ends[i + 1] - ends[i]);
+    ends.pop_back();
+    // Of two the shorter one: a silence is not the pace.
+    const auto middle = ends.begin() + std::ptrdiff_t((ends.size() - 1) / 2);
+    std::nth_element(ends.begin(), middle, ends.end());
+    return *middle;
 }
 // Which sessions are no break of their run (HistoryRun::goesOnFrom).
 void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QString>& connections, QVector<HistoryRun>& runs)
 {
-    constexpr qint64 alwaysNear = 1'000'000'000;
+    // What a computer may stand still between two readings: within a session the line goes over that as well.
+    constexpr qint64 hiccup = 250'000'000;
     const auto others = [&](qsizetype at) { return runs[at].reason == u"values" || runs[at].reason == u"watchlist"; };
     for (qsizetype i = 0; i < runs.size(); ++i) {
         if (!runs[i].hasSamples || !others(i)) continue;
@@ -281,8 +299,9 @@ void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QStrin
         while (before < runs.size() && keys[before] == keys[i] && !runs[before].hasSamples && others(before)) ++before;
         if (before == runs.size() || keys[before] != keys[i] || !runs[before].hasSamples || connections[before] != connections[i]) continue;
         const auto away = runs[i].firstSampleNs - runs[before].lastSampleNs;
-        if (away <= alwaysNear ||
-            2 * away <= 5 * std::max(stepOf(db, keys[i], runs[before].session, true), stepOf(db, keys[i], runs[i].session, false)))
+        // About two readings, by the pace before the change or by the one after it.
+        const auto within = [away](qint64 pace) { return away <= std::max(pace + hiccup, pace / 2 * 5); };
+        if (within(0) || within(paceOf(db, keys[i], runs[before].session, true)) || within(paceOf(db, keys[i], runs[i].session, false)))
             runs[i].goesOnFrom = runs[before].session;
     }
 }
@@ -294,7 +313,7 @@ bool writtenLately(QSqlDatabase& db, const HistoryRun& run)
     qint64 step = 0;
     if (run.hasSamples) {
         last = run.utcMs + (run.lastSampleNs - run.monotonicOriginNs) / 1'000'000;
-        step = stepOf(db, scalar(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {run.runId}).toLongLong(), run.session, true) / 1'000'000;
+        step = paceOf(db, scalar(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {run.runId}).toLongLong(), run.session, true) / 1'000'000;
     }
     return QDateTime::currentMSecsSinceEpoch() - last <= std::max(shortMs, 3 * step);
 }
