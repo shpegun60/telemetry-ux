@@ -10,6 +10,12 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.11.1, with SDK 1.4.0 (December 2026)
+
+**A Debug build of the library on Windows works again.** Built inside a project of one's own (`add_subdirectory`), or as part of the Telemetry client in Qt Creator, 1.10.0 and
+1.11.0 ended with "too many sections" and "file too big" at `DynamicConfiguratorProvider.cpp`. Release builds, and the libraries that `Install.bat` puts on the computer, are not concerned:
+a program that uses those needs nothing.
+
 ## 1.11.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing. All that is new *may still change*.
