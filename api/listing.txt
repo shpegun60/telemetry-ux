@@ -350,6 +350,7 @@ header Telemetry/UX/FileTextModels.hpp
 header Telemetry/UX/HexView.hpp
 header Telemetry/UX/JsonContent.hpp
 header Telemetry/UX/LazyTreeModel.hpp
+header Telemetry/UX/LookAgain.hpp
 header Telemetry/UX/ModbusMap.hpp
 header Telemetry/UX/ModbusMapContent.hpp
 header Telemetry/UX/ModbusMapFile.hpp
@@ -671,6 +672,7 @@ member Telemetry Telemetry/TelemetryService 1.0 method call() -> bool
 member Telemetry Telemetry/TelemetryService 1.0 method call(request: QVariant) -> bool
 member Telemetry Telemetry/TelemetryService 1.0 property response: QVariant readonly
 member Telemetry Telemetry/TelemetryService 1.0 signal responseChanged()
+member Telemetry Telemetry/TelemetrySession 1.0 enum Reconnect: ByInterval, WhileRecording, Always
 member Telemetry Telemetry/TelemetrySession 1.0 method close()
 member Telemetry Telemetry/TelemetrySession 1.0 method newProvider() -> telemetry::ux::DynamicConfiguratorProvider
 member Telemetry Telemetry/TelemetrySession 1.0 method open() -> bool
@@ -690,11 +692,13 @@ member Telemetry Telemetry/TelemetrySession 1.0 property files: telemetry::ux::T
 member Telemetry Telemetry/TelemetrySession 1.0 property host: QString
 member Telemetry Telemetry/TelemetrySession 1.0 property link: telemetry::ux::TelemetryLink pointer
 member Telemetry Telemetry/TelemetrySession 1.0 property log: telemetry::ux::TelemetryLog readonly pointer
+member Telemetry Telemetry/TelemetrySession 1.0 property lookingFor: QString readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property missing: QStringList readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property otherDevice: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property port: int
 member Telemetry Telemetry/TelemetrySession 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property provider: telemetry::ux::DynamicConfiguratorProvider readonly pointer
+member Telemetry Telemetry/TelemetrySession 1.0 property reconnect: Reconnect
 member Telemetry Telemetry/TelemetrySession 1.0 property reconnectInterval: int
 member Telemetry Telemetry/TelemetrySession 1.0 property refused: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property savable: bool readonly
@@ -711,6 +715,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 signal deviceChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal fieldIntervalChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal linkChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal missingChanged()
+member Telemetry Telemetry/TelemetrySession 1.0 signal reconnectChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal reconnectIntervalChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal stateChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal typesChanged()

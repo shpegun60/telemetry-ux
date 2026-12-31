@@ -197,3 +197,10 @@ member Telemetry telemetry::ux::OpenFiles *
 qml Telemetry.UX UnsavedChangesDialog.qml function askAll(files, then)
 type Telemetry telemetry::ux::OpenFiles *
 type Telemetry telemetry::ux::DeviceFile*
+
+# A device that went is looked for again (1.13.0): until a program of one's own has used it, and the client a release or two.
+header Telemetry/UX/LookAgain.hpp
+member Telemetry Telemetry/TelemetrySession 1.0 enum Reconnect: *
+member Telemetry Telemetry/TelemetrySession 1.0 property reconnect: *
+member Telemetry Telemetry/TelemetrySession 1.0 property lookingFor: *
+member Telemetry Telemetry/TelemetrySession 1.0 signal reconnectChanged()
