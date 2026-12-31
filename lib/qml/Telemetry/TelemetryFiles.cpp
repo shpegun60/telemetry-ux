@@ -147,6 +147,8 @@ bool sameBytes(const QString& one, const QString& other)
 }
 
 const QString versions = QStringLiteral("/device versions/");
+// What a person wrote to the device, which has another one now: no version of the device's.
+const QString written = QStringLiteral("/your versions/");
 
 // The device's own file, read last beside a copy: "<device>/device versions/latest/cfg/settings.csv".
 bool isLatest(const QString& root, const QString& file)
@@ -610,7 +612,12 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 		return facts;
 	// "<device>/device versions/<which>/cfg/settings.csv"
 	const auto parts = QDir(root).relativeFilePath(file).split(QLatin1Char('/'));
-	if (parts.size() < 4 || QLatin1Char('/') + parts[1] + QLatin1Char('/') != versions) {
+	const auto among = parts.size() < 4 ? QString{} : QLatin1Char('/') + parts[1] + QLatin1Char('/');
+	if (among == written) {
+		const auto rest = QLatin1Char('/') + parts.mid(3).join(QLatin1Char('/'));
+		facts.insert(QVariantMap{{QStringLiteral("yours"), true}, {QStringLiteral("path"), rest}, {QStringLiteral("name"), nameOf(rest)}, {QStringLiteral("now"), root + QLatin1Char('/') + parts[0] + rest}});
+	}
+	if (among != versions) {
 		if (unsure && content && !content->devicePath().isEmpty())
 			facts.insert(QStringLiteral("unsure"), unsureOf(file, content->devicePath()));
 		return facts;
@@ -724,6 +731,8 @@ void TelemetryFiles::decide(Wanted wanted)
 	                         {QStringLiteral("edited"), stand.edited},
 	                         {QStringLiteral("changed"), content && content->hasReference() ? QVariant(content->referenceDiffers())
 	                                                                                      : stand.state.value(QStringLiteral("differs"))}});
+	if (unsaid())
+		facts.insert(QStringLiteral("unsure"), unsureOf(file, path));
 	ask(std::move(wanted), stand, std::move(facts));
 }
 
@@ -927,11 +936,11 @@ QString TelemetryFiles::latestFile(const QString& folder, const QString& path)
 	return DeviceFileTransfers::localPathFor(folder + versions + QStringLiteral("latest"), path);
 }
 
-QString TelemetryFiles::versionFile(const QString& folder, const QString& path, const QDateTime& readAt)
+QString TelemetryFiles::versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours)
 {
 	const auto time = readAt.toString(QStringLiteral("yyyy-MM-dd HH-mm-ss"));
 	for (int again = 1;; ++again) {
-		const auto file = DeviceFileTransfers::localPathFor(folder + versions + (again == 1 ? time : QStringLiteral("%1 (%2)").arg(time).arg(again)), path);
+		const auto file = DeviceFileTransfers::localPathFor(folder + (yours ? written : versions) + (again == 1 ? time : QStringLiteral("%1 (%2)").arg(time).arg(again)), path);
 		if (file.isEmpty() || !QFileInfo::exists(file))
 			return file;
 	}
@@ -962,7 +971,7 @@ QString TelemetryFiles::keepEarlier(const QString& id, const QString& file)
 		if (!now.state.value(QStringLiteral("written")).toBool())
 			return {};
 	}
-	const auto older = versionFile(at->folder, at->path, QFileInfo(file).lastModified());
+	const auto older = versionFile(at->folder, at->path, QFileInfo(file).lastModified(), !at->beside);
 	if (!QDir().mkpath(QFileInfo(older).absolutePath()) || !QFile::rename(file, older))
 		return tr("the version that was read before could not be kept as %1").arg(nativeOf(older));
 	at->older = older;

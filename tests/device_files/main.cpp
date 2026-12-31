@@ -4737,6 +4737,25 @@ void fileEditing(const QString& folder)
 	      !open.contentFor(first)->loading());
 	open.discardAll();
 	CHECK(open.modifiedNames().isEmpty() && open.contentFor(first)->bytes() == QByteArray("A1111111"));
+	// Those that a question named, and no other that has edits by then.
+	open.contentFor(first)->overwrite(1, "D");
+	const auto named = open.modifiedFiles();
+	open.contentFor(second)->overwrite(1, "E");
+	CHECK(named == QStringList{first} && open.modifiedFiles() == QStringList({first, second}));
+	open.discardFiles(named);
+	CHECK(open.modifiedFiles() == QStringList{second} && open.contentFor(second)->bytes() == QByteArray("BE222222"));
+	open.contentFor(first)->overwrite(1, "F");
+	CHECK(open.saveFiles({first, folder + QStringLiteral("/not open")}).isEmpty() && onDisk(first) == QByteArray("AF111111") && onDisk(second) == QByteArray("B2222222"));
+	// Another program wrote there: neither save goes over it, until it is said of these very bytes.
+	CHECK(write(QStringLiteral("second.bin"), "theirs") == second && !open.saveAll().isEmpty() && open.contentFor(second)->otherOnDisk() && onDisk(second) == QByteArray("theirs"));
+	CHECK(write(QStringLiteral("second.bin"), "newer") == second && !open.contentFor(second)->saveOver().isEmpty() && onDisk(second) == QByteArray("newer"));
+	CHECK(open.contentFor(second)->saveOver().isEmpty() && !open.contentFor(second)->otherOnDisk() && !open.contentFor(second)->modified() && onDisk(second) == QByteArray("BE222222"));
+	// Without a refusal before it nothing is agreed. What is there already, and what is there no more, stand in nobody's way.
+	open.contentFor(second)->overwrite(2, "G");
+	CHECK(write(QStringLiteral("second.bin"), "BEG22222") == second && open.contentFor(second)->save().isEmpty());
+	open.contentFor(second)->overwrite(2, "H");
+	CHECK(write(QStringLiteral("second.bin"), "theirs") == second && !open.contentFor(second)->saveOver().isEmpty() && onDisk(second) == QByteArray("theirs"));
+	CHECK(QFile::remove(second) && open.contentFor(second)->save().isEmpty() && onDisk(second) == QByteArray("BEH22222"));
 
 	// Edits never copy the file: the working copy parts from the one on disk
 	// once, and every edit after writes in place.

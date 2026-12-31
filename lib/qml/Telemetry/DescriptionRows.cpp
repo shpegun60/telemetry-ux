@@ -67,10 +67,19 @@ QString ordinal(qsizetype number)
 	return tens == 1 || last == 0 || last > 3 ? said("%1th").arg(number) : (last == 1 ? said("%1st") : last == 2 ? said("%1nd") : said("%1rd")).arg(number);
 }
 
-// The members that have another place, each with its own: "Ki 2nd, Kd 3rd" was, "Ki 3rd, Kd 2nd" is. Of a struct with so many that
-// only some are named nobody can tell the places: the names as they are.
-void place(const DescriptionChange& change, QString& was, QString& is)
+// The members that have another place, each with its own: "Ki 2nd, Kd 3rd" was, "Ki 3rd, Kd 2nd" is. Told are those that both have,
+// so with another that is new or gone, or with so many that only some are named, nobody can tell the places: the names as they are.
+void place(const DescriptionChange& change, const integration::qt::DescriptionChanges& all, QString& was, QString& is)
 {
+	// "room/Zones[].limit" is a member of the struct that "room/Zones" has many of.
+	const auto isMember = [&change](const QString& path) {
+		auto rest = path.startsWith(change.path) ? path.mid(change.path.size()) : QString{};
+		while (rest.startsWith(QLatin1String("[]")))
+			rest.remove(0, 2);
+		return rest.startsWith(QLatin1Char('.')) && !rest.mid(1).contains(QLatin1Char('.'));
+	};
+	if (std::any_of(all.rows.cbegin(), all.rows.cend(), [&](const auto& each) { return (each.what == What::Added || each.what == What::Gone) && isMember(each.path); }))
+		return;
 	const auto before = change.was.split(QStringLiteral(", ")), now = change.is.split(QStringLiteral(", "));
 	if (change.path.isEmpty() || before.size() != now.size() || before.contains(QStringLiteral("...")) || now.contains(QStringLiteral("...")) || before.last().endsWith(QLatin1Char(')')))
 		return;
@@ -132,7 +141,7 @@ QVariantList descriptionRows(const integration::qt::DescriptionChanges& changes)
 	for (const auto* each : order) {
 		auto was = each->was, is = each->is;
 		if (each->what == What::Order)
-			place(*each, was, is);
+			place(*each, changes, was, is);
 		rows.append(QVariantMap{{QStringLiteral("what"), kindOf(each->what).name},
 		                        {QStringLiteral("path"), each->path},
 		                        {QStringLiteral("was"), was},

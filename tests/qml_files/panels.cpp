@@ -4,6 +4,7 @@
 // of this computer's. TELEMETRY_SHOTS names a folder for the pictures. MIT.
 #include "../support/PlainContrast.hpp"
 #include "Checks.hpp"
+#include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/FileContent.hpp>
 #include <QtCore/QDir>
@@ -1328,6 +1329,13 @@ void whose()
 	auto bytes = files::read(unnamed);
 	bytes[5] = '9';
 	CHECK(files::write(unnamed, bytes) && reads(files::settings) && shown.tabs().size() == 2 && await([&] { return !note().isEmpty(); }));
+	// So does the question before that copy goes for it.
+	shown.click("fileNoteReplace");
+	CHECK(await([&] { return shown.item("filesQuestionWords"); }));
+	std::printf("  %s\n", qPrintable(shown.text("filesQuestionWords")));
+	CHECK(shown.text("filesQuestionWords").contains(QStringLiteral(" This device does not say which one it is: your copy was read at ")));
+	shown.click("filesQuestionCancel");
+	CHECK(await([&] { return !shown.item("filesQuestionWords"); }));
 	std::printf("  %s\n", qPrintable(note()));
 	CHECK(note().startsWith(QStringLiteral("This is the device's file. ")) && note().contains(QStringLiteral(" stays as it is. This device does not say which one it is: your copy was read at ")));
 	CHECK(note().endsWith(QStringLiteral(" from what was on 127.0.0.1:%1 then.").arg(shown.address.port())));
@@ -1389,6 +1397,141 @@ void whose()
 
 // ---- two windows over the files of one session ----
 // Each leads to itself. What is asked is asked where it was pressed; that window gone, in another; and with none it is said.
+// What another program wrote into a copy goes for a person's edits only by a press that names it, and theirs not for it.
+void saves()
+{
+	Shown shown(QStringLiteral("    TelemetryFilesTabs { id: tabs; files: dev.files; listShown: false; toolsShown: false; anchors.fill: parent }"));
+	const auto copy = shown.copyOf(files::notes);
+	CHECK(shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle() && await([&] { return shown.tabs().size() == 2; }));
+	auto* content = shown.files->opened()->contentFor(copy);
+	content->setEditing(true);
+	const auto saved = [&] { return shown.run(QStringLiteral("tabs.viewerOf('%1').save()").arg(copy)).toString(); };
+	const auto asks = [&] { return await([&] { return shown.item("saveOverReplace") != nullptr; }, 1000); };
+	const auto line = [&] { return shown.item("fileChangedOutside") ? shown.text("fileChangedOutside", "words") : QString{}; };
+	CHECK(content->overwrite(0, "mine"));
+	// Written by another program while the window had the keys all the time: Save asks, and Cancel leaves both.
+	CHECK(files::write(copy, "another program's\n"));
+	const auto why = saved();
+	std::printf("  %s\n", qPrintable(why));
+	CHECK(files::read(copy) == "another program's\n" && content->modified() && !why.isEmpty() && asks());
+	shown.picture(QStringLiteral("save-over"));
+	shown.click("saveOverCancel");
+	CHECK(await([&] { return line() == QStringLiteral("Another program changed this copy. Your edits are not saved."); }) && files::read(copy) == "another program's\n" && content->bytes().startsWith("mine"));
+	// Yes is said to what was there then, and to nothing newer.
+	CHECK(!saved().isEmpty() && asks() && files::write(copy, "and once more\n"));
+	shown.click("saveOverReplace");
+	CHECK(asks() && files::read(copy) == "and once more\n" && content->modified());
+	shown.click("saveOverReplace");
+	CHECK(await([&] { return !content->modified(); }) && files::read(copy) == content->bytes() && content->bytes().startsWith("mine") && await([&] { return line().isEmpty() && !shown.item("saveOverReplace"); }));
+	// The size and the time as before: by its bytes.
+	CHECK(content->overwrite(0, "MINE"));
+	const auto time = QFileInfo(copy).lastModified();
+	auto theirs = files::read(copy);
+	theirs[8] = '#';
+	CHECK(files::write(copy, theirs));
+	{
+		QFile file(copy);
+		CHECK(file.open(QIODevice::ReadWrite) && file.setFileTime(time, QFileDevice::FileModificationTime));
+	}
+	CHECK(!saved().isEmpty() && asks() && files::read(copy) == theirs);
+	shown.click("saveOverReplace");
+	CHECK(await([&] { return files::read(copy).startsWith("MINE"); }));
+	// Nobody else wrote: nothing is asked.
+	CHECK(content->overwrite(0, "Mine") && saved().isEmpty() && files::read(copy).startsWith("Mine") && !shown.item("saveOverReplace") && shown.quiet());
+}
+
+// Closed together, one with edits; and while that is asked the other gets some, as from another window. Discard is about the first.
+void closes()
+{
+	Shown shown(QStringLiteral("    TelemetryFilesTabs { id: tabs; files: dev.files; listShown: false; toolsShown: false; anchors.fill: parent }"));
+	const auto copy = shown.copyOf(files::notes), week = shown.copyOf(files::week);
+	CHECK(shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle() && await([&] { return shown.tabs().size() == 2; }));
+	auto* content = shown.files->opened()->contentFor(copy);
+	content->setEditing(true);
+	auto* other = shown.files->opened()->contentFor(week);
+	CHECK(content->overwrite(0, "GONE"));
+	shown.run(QStringLiteral("tabs.close(['%1', '%2'])").arg(copy, week));
+	auto* unsaved = shown.root->findChild<QObject*>(QStringLiteral("fileTabsUnsaved"));
+	CHECK(unsaved && await([&] { return unsaved->property("opened").toBool(); }) && unsaved->property("names").toStringList() == QStringList{QStringLiteral("notes.txt")});
+	other->setEditing(true);
+	CHECK(other->overwrite(0, "KEPT"));
+	QPointer<ux::FileContent> kept(other);
+	QMetaObject::invokeMethod(unsaved, "discarded");
+	CHECK(await([&] { return unsaved->property("opened").toBool() && unsaved->property("names").toStringList() == QStringList{QStringLiteral("events.csv")}; }, 1000) && kept && kept->modified());
+	QMetaObject::invokeMethod(unsaved, "reject");
+	calm(shown.window);
+	CHECK(kept && kept->modified() && kept->bytes().startsWith("KEPT") && shown.quiet());
+}
+
+// A copy of which nothing is recorded, opened as a file of this computer, with edits: the line's Open your copy is that tab.
+void unknown()
+{
+	Shown shown(QStringLiteral("    TelemetryFilesTabs { id: tabs; files: dev.files; listShown: false; toolsShown: false; anchors.fill: parent }"));
+	const auto copy = shown.copyOf(files::notes);
+	CHECK(shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle() && await([&] { return shown.tabs().size() == 2; }));
+	shown.run(QStringLiteral("tabs.close(tabs.viewers().map(each => each.content.localFile))"));
+	CHECK(await([&] { return shown.files->opened()->count() == 0; }));
+	ux::DeviceBytes::forget(copy);
+	CHECK(shown.files->opened()->open(copy) == 0);
+	auto* content = shown.files->opened()->contentFor(copy);
+	content->setEditing(true);
+	CHECK(content->overwrite(0, "edit") && shown.files->open(files::notes) && shown.idle() && await([&] { return shown.item("fileNoteOpenCopy") != nullptr; }));
+	shown.click("fileNoteOpenCopy");
+	CHECK(await([&] { return shown.fileShown() == content; }, 1000) && shown.files->opened()->count() == 2 && content->modified() && shown.quiet());
+}
+
+// Written to a device that forgets it: what is kept is a person's, and its tab does not call it the device's.
+void yours()
+{
+	Shown shown(QStringLiteral("    TelemetryFilesTabs { id: tabs; files: dev.files; listShown: false; toolsShown: false; anchors.fill: parent }"), {.who = Who::Pump, .more = QStringLiteral("allowChanges: true;")});
+	const auto copy = shown.dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Pump) + files::settings);
+	QStringList kept;
+	QObject::connect(shown.files, &Files::versionKept, shown.files, [&](const QString&, const QString& file) { kept << file; });
+	CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }));
+	CHECK(shown.files->open(files::settings) && shown.idle());
+	auto bytes = files::read(copy);
+	bytes[5] = '9';
+	CHECK(files::write(copy, bytes));
+	const auto listed = shown.files->list()->fileAt(shown.files->list()->indexOfPath(files::settings)).value(QStringLiteral("fileIndex")).toInt();
+	CHECK(shown.files->transfers()->upload(files::settings, listed, copy, shown.files->deviceFolder(), false, shown.files->opened()) >= 0 && shown.idle());
+	shown.address.change(Who::Pump, files::settings, '!');
+	CHECK(shown.files->open(files::settings) && shown.idle() && kept.size() == 1 && files::read(kept.value(0)) == bytes);
+	CHECK(shown.files->opened()->open(kept.value(0)) >= 0);
+	shown.run(QStringLiteral("tabs.show('%1')").arg(kept.value(0)));
+	calm(shown.window);
+	const auto suffixes = [&] {
+		QStringList out;
+		for (auto* each : shown.tabs())
+			out << each->property("suffix").toString();
+		return out;
+	};
+	std::printf("  %s | %s\n", qPrintable(kept.value(0).mid(shown.dir.path().size())), qPrintable(suffixes().join(QStringLiteral(" | "))));
+	CHECK(await([&] { return suffixes().size() == 2 && suffixes().value(0).isEmpty() && suffixes().value(1).startsWith(QStringLiteral("yours, ")); }, 2000));
+	CHECK(shown.text("fileNoteYours", "words") == QStringLiteral("You wrote this to the device, and the device has another one now."));
+	shown.picture(QStringLiteral("yours"));
+	shown.click("fileNoteYoursOpen");
+	CHECK(shown.fileShown()->localFile() == copy && shown.tabs().size() == 2 && shown.quiet());
+}
+
+// What is another in a file is told whatever its names and values are.
+void signs()
+{
+	Shown kitchen(QStringLiteral("    TelemetryFilesTabs { files: dev.files; listShown: false; toolsShown: false; anchors.fill: parent }"));
+	CHECK(kitchen.files->open(files::json) && kitchen.idle());
+	kitchen.change(files::json);
+	CHECK(kitchen.files->open(files::json) && kitchen.idle());
+	const auto differs = [&](const char* there, const char* here) {
+		CHECK(files::write(kitchen.latestOf(files::json), there) && files::write(kitchen.copyOf(files::json), here));
+		kitchen.files->opened()->fileSaved(kitchen.copyOf(files::json));
+		calm(kitchen.window);
+		return kitchen.item("fileNote") ? kitchen.text("fileNote", "words").section(QStringLiteral("file. "), 1).section(QStringLiteral(" Your copy"), 0, 0) : QString{};
+	};
+	const auto list = differs("[1, 2]", "[1, 2, 3]"), percent = differs("{ \"%2\": \"%3\", \"b\": 1, \"c\": 1 }", "{ \"%2\": \"%1\", \"b\": 2, \"c\": 2 }");
+	std::printf("  %s | %s\n", qPrintable(list), qPrintable(percent));
+	CHECK(list == QStringLiteral("the list: [2] on the device, [3] in your copy."));
+	CHECK(percent == QStringLiteral("%2: %3 on the device, %1 in your copy, and 2 more are different."));
+}
+
 void windows()
 {
 	const QString body = row + QStringLiteral(R"(
@@ -1944,7 +2087,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-signs", signs}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

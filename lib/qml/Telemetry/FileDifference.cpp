@@ -66,7 +66,11 @@ void compare(const QString& at, const QJsonValue& device, const QJsonValue& your
 		for (qsizetype i = 0; i < device.toArray().size(); ++i)
 			compare(QStringLiteral("%1[%2]").arg(at).arg(i), device.toArray().at(i), yours.toArray().at(i), found);
 	} else {
-		found.add(at, shortText(device), shortText(yours));
+		// The whole of it has no name of its own.
+		found.add(!at.isEmpty() ? at
+		          : device.isArray() && yours.isArray() ? QCoreApplication::translate("FileDifference", "the list")
+		                                                : QCoreApplication::translate("FileDifference", "all of it"),
+		          shortText(device), shortText(yours));
 	}
 }
 

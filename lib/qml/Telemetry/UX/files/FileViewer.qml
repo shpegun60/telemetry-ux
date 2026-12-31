@@ -157,13 +157,23 @@ ThemedPane {
         hexPane.startEditing()
     }
     function stopEditing() { hexPane.stopEditing() }
-    // Empty when written, else why not - said on the status line, in Hex.
-    function save() {
-        const problem = hexPane.save()
-        if (problem.length > 0)
-            viewer.mode = "hex"
-        return problem
+    // Empty when written, else why not - said on the status line, in Hex; or
+    // asked, where what another program wrote into the copy would be lost.
+    function save() { return own.save(false) }
+    QtObject {
+        id: own
+        function save(over) {
+            const problem = over ? viewer.content.saveOver() : viewer.content.save()
+            hexPane.saveProblem = viewer.content.otherOnDisk ? "" : problem
+            if (viewer.content.otherOnDisk)
+                asking.start()
+            else if (problem.length > 0)
+                viewer.mode = "hex"
+            return problem
+        }
     }
+    // In a turn of its own, for it may be the dialog's own answer that found something newer, and that one closes after it.
+    Timer { id: asking; interval: 0; onTriggered: overDialog.open() }
     function askDiscard() { hexPane.askDiscard() }
     // Restore the device's version: asked with how many bytes go back, edits
     // not saved included; one step, so Undo takes it back.
@@ -319,6 +329,51 @@ ThemedPane {
                     function() { viewer.content.discard() }, function() { viewer.reloadRequested() })
     }
     UnsavedChangesDialog { id: unsaved }
+    // Another program, or a download, wrote the copy since it was read here.
+    Dialog {
+        id: overDialog
+        objectName: "saveOverDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.max(280, Math.min(480, (parent ? parent.width : 480) - 32))
+        modal: true
+        title: qsTr("Replace the %1 on this computer?").arg(viewer.fileName)
+        ColumnLayout {
+            width: parent.width
+            Label {
+                objectName: "saveOverWords"
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Another program, or a download, wrote it after it was read here. What it wrote would be lost. The file on the device is not changed either way.")
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                objectName: "saveOverReplace"
+                text: qsTr("Replace")
+                // Not the accepting role, which has the accent: something is lost by it.
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: overDialog.accept()
+            }
+            Button {
+                objectName: "saveOverElsewhere"
+                text: qsTr("Save a copy as…")
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: {
+                    overDialog.close()
+                    viewer.saveCopy()
+                }
+            }
+            Button {
+                id: overCancel
+                objectName: "saveOverCancel"
+                text: qsTr("Cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+        }
+        onOpened: overCancel.forceActiveFocus(Qt.TabFocusReason)
+        onAccepted: own.save(true)
+    }
     Dialog {
         id: restoreDialog
         objectName: "restoreDeviceDialog"

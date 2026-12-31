@@ -463,7 +463,7 @@ void deviceForgets()
 	CHECK(writes() && files::read(copy) == mine);
 	const auto versions = [&] {
 		QStringList out;
-		for (QDirIterator each(QFileInfo(QFileInfo(copy).path()).path() + QStringLiteral("/device versions"), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
+		for (QDirIterator each(QFileInfo(QFileInfo(copy).path()).path() + QStringLiteral("/your versions"), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
 			out << each.next();
 		return out;
 	};

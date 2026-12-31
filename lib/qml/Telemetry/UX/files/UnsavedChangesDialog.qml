@@ -3,7 +3,9 @@
 // names of the files with changes, save() writing them (empty when written,
 // else why not), discard() dropping them, then() what was asked for, run once
 // the changes are saved or discarded. A save that fails says why and asks
-// again; Cancel does nothing. MIT.
+// again; Cancel does nothing. askAll(files, then) asks so for all of an
+// OpenFiles: the question is about the files it names, and where another has
+// edits by the time it is answered, that is asked before then(). MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -29,6 +31,14 @@ Dialog {
         dialog.thenAction = then
         dialog.problem = ""
         open()
+    }
+    // May still change.
+    function askAll(files, then) {
+        const places = files.modifiedFiles()
+        if (places.length === 0)
+            then()
+        else
+            ask(files.modifiedNames(), () => files.saveFiles(places), () => files.discardFiles(places), () => askAll(files, then))
     }
     function finish() {
         const then = dialog.thenAction

@@ -16,8 +16,8 @@
  *
  * A file that is opened is read into a copy on this computer, in a folder of its device's own inside `folder`, and shown
  * from there (`opened`). A copy that was changed here is never read over by itself: the device's file opens beside it, as
- * "device versions/latest", and an earlier version that was another one is kept under the time it was read. So is a copy that
- * was changed and written to the device, once the device has another one: it may have forgotten that at its restart.
+ * "device versions/latest", and an earlier version that was another one is kept under the time it was read. A copy that was
+ * changed and written to the device goes to "your versions" once the device has another one: it may have forgotten that at its restart.
  *
  * What would be lost is asked about first: replaceCopy(), and files that are there already where downloadInto() is to put
  * them. One question at a time is the `question`, what is asked for after it and needs an answer waits behind it, and whoever handles asked() shows it and answers. Where nobody does, the call is false and
@@ -146,7 +146,8 @@ public:
 	// what the device had is not known, 0 where it is as it was read or is no more; `outside`, that the file on the disk is another by
 	// now, and what is shown is from before, for it has edits not saved, or some that were taken back and can be done again; `downloaded`, that
 	// this is the device's, saved over it, and not another program's; `unsure`, where the connected device does not say which one it is: a sentence that
-	// says so of the copy, when it was read, and where. copiesChanged() says when to ask again.
+	// says so of the copy, when it was read, and where; `yours`, that a person wrote it to the device, which has another one since: `path`, `name`, and `now`, the copy
+	// that took its place. copiesChanged() says when to ask again.
 	Q_INVOKABLE QVariantMap factsOf(const QString& file);
 	// What is another in the copy than in the device's own file `file` beside it, by its values where it is JSON or a table:
 	// { what, device, yours, more }, "limit", "21.5", "23", and how many others; without `device` or `yours` where only the other
@@ -292,7 +293,7 @@ private:
 	Listed find(const QString& path) const;
 	// The device's file beside its copy: the latest, and an earlier one by the time it was read.
 	QString latestFile(const QString& folder, const QString& path);
-	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt);
+	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours);
 	// Why a file is not to be read into that copy: the folder is another by now, or none.
 	QString mayOpen(const QString& file) const;
 	// Before a file that was read takes its place: what was there out of the way, or why it stays.

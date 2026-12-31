@@ -230,9 +230,10 @@ ThemedPane {
         }
         function differenceOf(facts, it) {
             if (it.what !== undefined) {
-                const first = it.device === undefined ? qsTr("%1: only in your copy").arg(it.what) : it.yours === undefined ? qsTr("%1: only on the device").arg(it.what)
-                                                      : qsTr("%1: %2 on the device, %3 in your copy").arg(it.what).arg(it.device).arg(it.yours)
-                return qsTr("This is the device's file.") + " " + (it.more === 0 ? first : it.more === 1 ? qsTr("%1, and 1 more is different").arg(first) : qsTr("%1, and %L2 more are different").arg(first).arg(it.more))
+                const first = Panels.fill(it.device === undefined ? qsTr("%1: only in your copy") : it.yours === undefined ? qsTr("%1: only on the device") : qsTr("%1: %2 on the device, %3 in your copy"),
+                                          it.what, it.device, it.yours)
+                const all = it.more === 0 ? "%1" : it.more === 1 ? qsTr("%1, and 1 more is different") : qsTr("%1, and %2 more are different")
+                return qsTr("This is the device's file.") + " " + Panels.fill(all, first, Number(it.more).toLocaleString(Qt.locale(), "f", 0))
                        + ". " + qsTr("Your copy on this computer stays as it is.")
             }
             return facts.changed < 0 ? qsTr("This is the device's file. A copy that was here before stays as it is.")
@@ -396,6 +397,11 @@ ThemedPane {
                 }
                 return ""
             }, () => edited.forEach(place => contentOf(place)?.discard()), () => {
+                // The question named those that had edits then. Another may have some by now, from another window.
+                if (places.some(place => contentOf(place)?.modified)) {
+                    close(places)
+                    return
+                }
                 for (const place of places) {
                     const row = opened.rowOf(place)
                     if (row < 0)
@@ -450,7 +456,8 @@ ThemedPane {
         // The device's version whose copy is replaced: its tab goes when the copy has what it has.
         property string replaced: ""
         function openCopy(facts) {
-            const row = opened.open(facts.copy, facts.path)
+            // Opened as a file of this computer it has no device's path, and may have edits.
+            const there = opened.rowOf(facts.copy), row = there >= 0 ? there : opened.open(facts.copy, facts.path)
             if (row < 0)
                 return
             at = row
@@ -590,7 +597,7 @@ ThemedPane {
                             required property var content
                             readonly property string place: content ? content.localFile : ""
                             readonly property var facts: own.facts[place] || ({})
-                            readonly property string plain: facts.beside ? facts.name : name
+                            readonly property string plain: facts.beside || facts.yours ? facts.name : name
                             readonly property bool uploads: own.uploads(content)
                             readonly property bool edited: !!content && content.modified
                             // Of the device, or of this computer alone.
@@ -605,6 +612,9 @@ ThemedPane {
                                     const other = tabs.itemAt(row)
                                     if (!other || other === tab || other.plain !== plain || other.whole === whole && (facts.beside || other.facts.beside))
                                         continue
+                                    // It says itself whose it is.
+                                    if (facts.yours || other.facts.yours)
+                                        continue
                                     if (devicePath.length > 0 && other.devicePath.length === 0)
                                         return qsTr("device")
                                     // One path, of two devices.
@@ -614,7 +624,7 @@ ThemedPane {
                                 }
                                 return ""
                             }
-                            readonly property string whose: !content ? "" : facts.beside ? (own.wide && content.loaded ? qsTr("device, %1").arg(Panels.timeText(content.savedAt)) : qsTr("device"))
+                            readonly property string whose: !content ? "" : facts.yours ? (own.wide && content.loaded ? qsTr("yours, %1").arg(Panels.timeText(content.savedAt)) : qsTr("yours")) : facts.beside ? (own.wide && content.loaded ? qsTr("device, %1").arg(Panels.timeText(content.savedAt)) : qsTr("device"))
                                                           : paired ? qsTr("your copy") : ""
                             // Read behind another: how far.
                             readonly property string far: loading && !front && content && content.progress > 0 ? qsTr("%L1 %").arg(Math.round(content.progress * 100)) : ""
@@ -625,6 +635,7 @@ ThemedPane {
                             Accessible.name: uploads ? qsTr("%1, being written to the device").arg(plain)
                                            : edited ? qsTr("%1, not saved").arg(plain) : facts.outside ? qsTr("%1, not the file on the disk").arg(plain)
                                            : facts.beside ? qsTr("%1, the device's file").arg(plain) : paired ? qsTr("%1, your copy, changed").arg(plain)
+                                           : facts.yours ? qsTr("%1, what you wrote to the device before").arg(plain)
                                            : where.length > 0 ? qsTr("%1, in %2").arg(plain).arg(where) : plain
                             // In a low window the words of the line at the file's foot are here.
                             tip: { void own.turn; const foot = own.low ? own.pageAt(index)?.viewer.footerText ?? "" : ""; return foot.length > 0 ? foot : devicePath.length > 0 ? devicePath : place }
@@ -785,6 +796,14 @@ ThemedPane {
                                               own.say(panel.files.replaceCopy(page.facts.path))
                                           } }] : []
                     }
+                    // Written to a device that has another one since: it lies apart, and is a person's.
+                    FileNote {
+                        objectName: "fileNoteYours"
+                        visible: !!page.facts.yours
+                        Layout.fillWidth: true
+                        words: qsTr("You wrote this to the device, and the device has another one now.")
+                        links: visible ? [{ text: qsTr("Open the device's file"), name: "fileNoteYoursOpen", run: () => own.openCopy({ copy: page.facts.now, path: page.facts.path }) }] : []
+                    }
                     FileNote {
                         objectName: "fileChangedOutside"
                         readonly property bool edited: !!page.content && page.content.modified
@@ -793,6 +812,11 @@ ThemedPane {
                         words: (page.facts.downloaded ? qsTr("The device's file was saved over this one.") : qsTr("Another program changed this copy.")) + " "
                                + (edited ? qsTr("Your edits are not saved.") : qsTr("What is shown is from before."))
                         links: edited ? [] : [{ text: qsTr("Show it as it is now"), name: "fileChangedOutsideShow", run: () => own.showAsItIs(page.content) }]
+                    }
+                    // A save that found another program's there: the line over the file says so from then on.
+                    Connections {
+                        target: page.content
+                        function onEditChanged() { if (page.content.otherOnDisk) looking.start() }
                     }
                     // While it is written to the device its steps wait.
                     Binding { target: page.content; property: "writing"; value: own.uploads(page.content) }

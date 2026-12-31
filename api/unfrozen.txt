@@ -138,5 +138,6 @@ type Telemetry Telemetry/TelemetryFiles *
 member Telemetry Telemetry/TelemetrySession 1.0 property files: *
 # Its three models as QML sees them through it; their C++ is as frozen as it was.
 member Telemetry telemetry::ux::OpenFiles *
+qml Telemetry.UX UnsavedChangesDialog.qml function askAll(files, then)
 type Telemetry telemetry::ux::OpenFiles *
 type Telemetry telemetry::ux::DeviceFile*

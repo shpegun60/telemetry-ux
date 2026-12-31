@@ -36,8 +36,13 @@ Dialog {
                               : qsTr("%L1 of the %L2 are in this folder already.").arg(rows.length).arg(it.total))
                        + " " + qsTr("What is there would be lost.")
             if (!it.known && !it.edited)
-                return qsTr("What the device had when it was read is not known, so your copy may hold changes. They would be lost.")
+                return qsTr("What the device had when it was read is not known, so your copy may hold changes. They would be lost.") + (it.unsure ? " " + it.unsure : "")
             const when = it.edited ? "" : at
+            // Of a device without an ID: what comes may be another one's.
+            const unsure = it.unsure ? " " + it.unsure : ""
+            return unsure.length > 0 ? changedWords(when) + unsure : changedWords(when)
+        }
+        function changedWords(when) {
             return it.changed === 1 ? (when.length > 0 ? qsTr("1 byte of it was changed, last at %1.").arg(when) : qsTr("1 byte of it was changed."))
                                       + " " + qsTr("The change will be lost.")
                                     : (when.length > 0 ? qsTr("%L1 bytes of it were changed, last at %2.").arg(it.changed).arg(when)

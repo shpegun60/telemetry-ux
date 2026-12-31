@@ -568,7 +568,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
-| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it |
+| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
 | `difference(file)` | what is another in the copy than in the device's file beside it, by its values: `what`, `device`, `yours`, and how many `more`. Of JSON and tables up to 1 MiB |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device without an ID: where it is connected, "COM6". That is [no device](#which-device-it-is), so the line beside a changed copy says that it may be another's, and when it was read; `factsOf(file).unsure` is that sentence for a window of your own |
@@ -576,8 +576,8 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
 
 **A copy that somebody changed is never read over by itself.** `open()` shows the device's file beside it, from `device versions/latest` in the device's folder,
-and an earlier version that was another one is kept there under the time it was read. A copy that was changed and written to the device goes there too once the device has
-another one, for some devices forget it at their restart. `replaceCopy()`, and a `downloadInto()` over files that are there, wait for
+and an earlier version that was another one is kept there under the time it was read. A copy that was changed and written to the device goes to `your versions` once the device has
+another one, for some devices forget it at their restart; its tab says *yours*. `replaceCopy()`, and a `downloadInto()` over files that are there, wait for
 an answer. The two panels ask for it. In a program without them nobody does until it handles `asked`: the call is `false`, and `problem` says so.
 
 ```qml

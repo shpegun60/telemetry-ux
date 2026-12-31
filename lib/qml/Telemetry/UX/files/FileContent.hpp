@@ -241,6 +241,9 @@ class FileContent final : public QObject {
 	Q_PROPERTY(QString fingerprint READ fingerprint NOTIFY changed)
 	Q_PROPERTY(QString referenceFingerprint READ referenceFingerprint NOTIFY editChanged)
 	Q_PROPERTY(QString connectedFingerprint READ connectedFingerprint NOTIFY contextChanged)
+	// The last save() was refused: what is on the disk is neither what was read here nor what is shown, so another program, or a
+	// download, wrote it. A host asks, and then saveOver(). May still change.
+	Q_PROPERTY(bool otherOnDisk READ otherOnDisk NOTIFY editChanged)
 	// Why this copy's bytes are not edited here, in a sentence, or empty:
 	// what the host's lookup says of the device's path - a file the
 	// connection itself makes or uses, such as the descriptor. A file from
@@ -370,8 +373,13 @@ public:
 	bool overwriteRuns(const std::vector<Run>& runs, const QString& text);
 	// Writes the bytes as edited to localFile, through a temporary file so a
 	// failure leaves the old copy whole; the text, table and codec are read
-	// again from them. Empty when written, else why not.
+	// again from them. Empty when written, else why not. What another program
+	// wrote there since is not replaced: otherOnDisk then.
 	Q_INVOKABLE QString save();
+	// The same after the answer to that: over what the last save() found there,
+	// and nothing newer. May still change.
+	Q_INVOKABLE QString saveOver();
+	bool otherOnDisk() const noexcept { return !other_.isEmpty(); }
 	// Writes the bytes as edited to another file; this copy keeps its edits.
 	Q_INVOKABLE QString saveCopyAs(const QUrl& file);
 	// localFile as a URL, for a file dialog's first choice.
@@ -499,6 +507,9 @@ private:
 	QByteArray bytes_;
 	// The bytes as on disk: what an edit is told from, and Discard goes back to.
 	QByteArray saved_;
+	// The sum of what save() found there instead.
+	QByteArray other_;
+	QString write(bool over);
 	qint64 edited_ = 0;
 	bool editing_ = false;
 	bool writing_ = false;
@@ -570,6 +581,11 @@ public:
 	Q_INVOKABLE QString codecForPath(const QString& devicePath) const;
 	// The files with edits not saved, by name: a host asks before it quits.
 	Q_INVOKABLE QStringList modifiedNames() const;
+	// The same by their places, in the same order; and those alone saved or discarded, for a question that named them: others may
+	// have edits by the time it is answered. UnsavedChangesDialog.askAll() does it. May still change.
+	Q_INVOKABLE QStringList modifiedFiles() const;
+	Q_INVOKABLE QString saveFiles(const QStringList& files);
+	Q_INVOKABLE void discardFiles(const QStringList& files);
 	// Saves every file with edits; empty when all were written, else the first reason.
 	Q_INVOKABLE QString saveAll();
 	Q_INVOKABLE void discardAll();

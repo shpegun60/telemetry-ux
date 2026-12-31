@@ -964,7 +964,7 @@ TelemetryWindow {
 	using What = qt::DescriptionChange::What;
 	found.rows = {{What::Order, QStringLiteral("room/Settings"), QStringLiteral("target, mode"), QStringLiteral("mode, target")},
 	              {What::Order, QStringLiteral("room/Zones"), was, is},
-	              {What::Added, QStringLiteral("room/Zones.member60"), {}, QStringLiteral("f32")},
+	              {What::Added, QStringLiteral("room/Zones.member7.deep"), {}, QStringLiteral("f32")},
 	              // Of so many that the SDK names only some nobody can tell the places; and the device's own values, one after another, are nothing.
 	              {What::Order, QStringLiteral("room/Many"), QStringLiteral("..., a, b, ... (90 members)"), QStringLiteral("..., b, a, ... (90 members)")},
 	              {What::Order, {}, QStringLiteral("room/Limit, room/Wave"), QStringLiteral("room/Wave, room/Limit")},
@@ -975,9 +975,20 @@ TelemetryWindow {
 		told << row.toMap().value(QStringLiteral("weight")).toString() + QLatin1Char(' ') + row.toMap().value(QStringLiteral("path")).toString() + QStringLiteral(": ") + row.toMap().value(QStringLiteral("was")).toString().left(40);
 	std::printf("  %s\n", qUtf8Printable(told.join(QStringLiteral("\n  "))));
 	CHECK(told == QStringList({QStringLiteral("misleads room/Limit: \u00b0C"), QStringLiteral("misleads room/Many: ..., a, b, ... (90 members)"), QStringLiteral("misleads room/Settings: target 1st, mode 2nd"),
-	                           QStringLiteral("misleads room/Zones: member0 1st, member1 2nd, member2 3rd, m"), QStringLiteral("minor : room/Limit, room/Wave"), QStringLiteral("minor room/Zones.member60: ")}));
+	                           QStringLiteral("misleads room/Zones: member0 1st, member1 2nd, member2 3rd, m"), QStringLiteral("minor : room/Limit, room/Wave"), QStringLiteral("minor room/Zones.member7.deep: ")}));
 	CHECK(rows[3].toMap().value(QStringLiteral("is")).toString().startsWith(QStringLiteral("member0 2nd, member1 3rd, member2 4th, ")) && rows[3].toMap().value(QStringLiteral("is")).toString().contains(QStringLiteral("member10 12th, member11 13th")) &&
 	      rows[3].toMap().value(QStringLiteral("was")).toString().contains(QStringLiteral("member20 21st, ")));
+	// With a member that is new or gone the others are told as they stand: {Kp, Ki, Kd} is {Limit, Kp, Kd, Ki}, and Ki is the fourth.
+	for (const auto& [what, member] : {std::pair{What::Added, "room/Gains.Limit"}, std::pair{What::Gone, "room/Gains.Limit"}, std::pair{What::Added, "room/Gains[][].Limit"}, std::pair{What::Added, "room/Gains2.Limit"}}) {
+		qt::DescriptionChanges both;
+		both.rows = {{What::Order, QStringLiteral("room/Gains"), QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")}, {what, QString::fromLatin1(member), {}, QStringLiteral("f32")}};
+		QStringList words;
+		for (const auto& row : ux::descriptionRows(both))
+			if (row.toMap().value(QStringLiteral("what")) == QStringLiteral("order"))
+				words << row.toMap().value(QStringLiteral("was")).toString() << row.toMap().value(QStringLiteral("is")).toString();
+		const bool elsewhere = QByteArray(member).startsWith("room/Gains2");
+		CHECK(words == (elsewhere ? QStringList({QStringLiteral("Ki 2nd, Kd 3rd"), QStringLiteral("Ki 3rd, Kd 2nd")}) : QStringList({QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")})));
+	}
 	root->setProperty("changes", rows);
 	for (const int width : {1000, 520, 300}) {
 		window->resize(width, 500);

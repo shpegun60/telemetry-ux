@@ -724,12 +724,15 @@ member Telemetry telemetry::ux::OpenFiles method close(row: int)
 member Telemetry telemetry::ux::OpenFiles method codecForPath(devicePath: QString) -> QString
 member Telemetry telemetry::ux::OpenFiles method contextChanged()
 member Telemetry telemetry::ux::OpenFiles method discardAll()
+member Telemetry telemetry::ux::OpenFiles method discardFiles(files: QStringList)
+member Telemetry telemetry::ux::OpenFiles method modifiedFiles() -> QStringList
 member Telemetry telemetry::ux::OpenFiles method modifiedNames() -> QStringList
 member Telemetry telemetry::ux::OpenFiles method open(localFile: QString) -> int
 member Telemetry telemetry::ux::OpenFiles method open(localFile: QString, devicePath: QString) -> int
 member Telemetry telemetry::ux::OpenFiles method reading(localFile: QString, devicePath: QString) -> int
 member Telemetry telemetry::ux::OpenFiles method rowOf(localFile: QString) -> int
 member Telemetry telemetry::ux::OpenFiles method saveAll() -> QString
+member Telemetry telemetry::ux::OpenFiles method saveFiles(files: QStringList) -> QString
 member Telemetry telemetry::ux::OpenFiles property count: int readonly
 member Telemetry telemetry::ux::OpenFiles signal countChanged()
 member Telemetry telemetry::ux::OpenFiles signal fileSaved(localFile: QString)
@@ -2540,6 +2543,7 @@ qml Telemetry.UX UndoNotice.qml readonly property bool offersUndo
 qml Telemetry.UX UndoNotice.qml readonly property string fullText
 qml Telemetry.UX UndoNotice.qml readonly property string text
 qml Telemetry.UX UnsavedChangesDialog.qml function ask(names, save, discard, then)
+qml Telemetry.UX UnsavedChangesDialog.qml function askAll(files, then)
 qml Telemetry.UX UnsavedChangesDialog.qml function finish()
 qml Telemetry.UX UnsavedChangesDialog.qml property string problem
 qml Telemetry.UX UnsavedChangesDialog.qml property var discardAction

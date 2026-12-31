@@ -30,7 +30,11 @@ Compatible: an application changes nothing. All that is new *may still change*.
     the copy: "limit: 21.5 on the device, 23 in your copy". An earlier version of it that was another one is kept under the time it was read. `replaceCopy()`, and a download into a folder that has some of the files, wait for an
     answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
 - **A change that was written to the device is not lost with the device's memory.** A device without a save has its old file again after a restart, and reading that took the place of the
-  only copy left. The copy is kept as a version now, by `TelemetryFiles`; a host of `DeviceFileTransfers` alone does it in `setBeforeReplace`.
+  only copy left. The copy is kept in `your versions` now, by `TelemetryFiles`; a host of `DeviceFileTransfers` alone does it in `setBeforeReplace`.
+- **Save goes over what another program wrote only when you say so.** With edits in the tab it took the place of the other one's, whatever the line over the file said. `FileViewer.save()` asks; `FileContent.save()` returns a
+  reason, and `otherOnDisk` is set, and `saveOver()` is the way on after an answer.
+- **Discard is about the files that the question named.** Another one may have edits by the time it is answered, from a second window: it is asked about then. `UnsavedChangesDialog.askAll(files, then)` is the way for a program;
+  `OpenFiles.saveAll()` and `discardAll()` stay as they were.
 - **The copies of a device without an ID** are under its address, which is no device ([which device it is](doc/QmlElements.md#which-device-it-is)). So the line beside a changed copy says that it may be another's, with the time
   it was read; `factsOf(file).unsure` has the sentence for a window of one's own. A write that is stopped there says "changed there, or another device", and the log no longer calls another description "another firmware" alone.
 - **What another program writes into a file the moment it comes is that program's.** It was recorded as what the device had, no `≠` was shown, and the next reading replaced it.
