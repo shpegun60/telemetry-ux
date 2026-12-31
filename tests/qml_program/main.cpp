@@ -357,18 +357,22 @@ void went()
 	Shown shown(plain, QStringLiteral("reconnect: TelemetrySession.Always; port: %1").arg(port));
 	shown.click("connectionButton");
 	CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }) && shown.session->lookingFor().isEmpty());
-	const auto below = [&] { return shown.item("connectionState")->mapToScene(QPointF{}); };
-	const auto at = below();
 	device.reset();
 	const auto words = QStringLiteral("Looking for Pump 3 on 127.0.0.1:%1…").arg(port);
 	CHECK(await([&] { return !shown.session->connected(); }) && shown.text("connectionState") == words && shown.text("connectionButton") == QStringLiteral("Stop looking"));
+	// In a narrow window the words have a line of their own from here on; from one try to the next nothing moves.
+	const auto place = [&] {
+		checks::calm(shown.window);
+		return std::pair(shown.item("connectionState")->mapToScene(QPointF{}), shown.item("below")->mapToScene(QPointF{}));
+	};
+	const auto at = place();
 	unsigned tries = 0;
 	bool still = true;
 	QObject::connect(shown.session, &ux::TelemetrySession::stateChanged, &shown.engine, [&] {
 		tries += shown.session->connecting();
 		still = still && shown.text("connectionState") == words && shown.text("connectionButton") == QStringLiteral("Stop looking");
 	});
-	CHECK(await([&] { return tries >= 2; }, 30000) && still && below() == at);
+	CHECK(await([&] { return tries >= 2; }, 30000) && still && place() == at);
 	QObject::disconnect(shown.session, nullptr, &shown.engine, nullptr);
 	shown.click("connectionButton");
 	CHECK(await([&] { return shown.text("connectionButton") == QStringLiteral("Connect"); }) && shown.text("connectionState") == QStringLiteral("Not connected"));
