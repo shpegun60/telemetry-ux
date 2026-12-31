@@ -223,9 +223,10 @@ public:
 	// TelemetrySession keeps account of those (its log's Problems); without one it is always empty.
 	// May still change.
 	QString callRepeatWords() const;
-	// Who keeps the account: words, ending in the question, for a change (1 a Field, 2 a Command, 3 a
-	// Service) that may have run on this device already, and "" for any other. May still change.
-	void setUnanswered(std::function<QString(int category, const QString& path)> words);
+	// Who keeps the account: words that name every one of these changes (1 a Field, 2 a Command, 3 a
+	// Service, and its path) that may have run on this device already, and end in the question; ""
+	// when none has. May still change.
+	void setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words);
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
 	// request at its initial values or at those typed after it in its own

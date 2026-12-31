@@ -314,6 +314,118 @@ void aBatch()
 	CHECK(is(standing(bench), {QStringLiteral("%1, HH:MM: control/Setpoint = 2000, the reply was lost, it may have been written").arg(where)}));
 }
 
+// Several lost one after the other, and a Batch with all of them: its question names each, the first few of many,
+// so that nothing runs twice that nobody was told of.
+void theBatchNamesEach()
+{
+	for (const bool many : {false, true}) {
+		Bench bench;
+		const auto where = QStringLiteral("Bench (%1)").arg(at(bench.address));
+		QStringList lines{QStringLiteral("control/Scale value=2 factor=3"), QStringLiteral("control/Start rate=5 times=1")};
+		if (many)
+			for (const char* name : {"One", "Two", "Three", "Four", "Five"})
+				lines << QStringLiteral("other/") + QLatin1String(name);
+		const auto batchOf = [&](const QStringList& items) {
+			CHECK(await([&] { return bench.provider->batchSupported(); }));
+			bench.provider->setAllowMutations(true);
+			CHECK(bench.provider->batchCount() == 0 || bench.provider->clearBatch());
+			CHECK(bench.provider->addBatchPaths(items).value(QStringLiteral("refused")).toList().isEmpty());
+			calm(bench.window);
+		};
+		for (const auto& line : std::as_const(lines)) {
+			batchOf({line});
+			onCall = bench.cutter();
+			CHECK(bench.provider->executeBatch());
+			bench.gone();
+			onCall = {};
+			bench.open(bench.address);
+			bench.settle();
+		}
+		CHECK(standing(bench).size() == lines.size() && calls == 1 && starts == 1 && others == (many ? 5U : 0U));
+		// A read among them is no worry, and neither is a Command that was never lost.
+		batchOf(QStringList{Setpoint} + lines);
+		Question asked{bench, bench.batch, "executeBatchButton", "batchRepeatDialog"};
+		const auto words = asked.words().split(QLatin1Char('\n'));
+		QStringList wanted{QStringLiteral("These were sent and had no reply, so they may have run already:")};
+		for (qsizetype one = 0; one < std::min<qsizetype>(5, lines.size()); ++one)
+			wanted << QStringLiteral("%1, sent to %2 at HH:MM").arg(lines[one], where);
+		if (many)
+			wanted << QStringLiteral("and 2 more");
+		wanted << QStringLiteral("Send them again?");
+		CHECK(is(words, wanted));
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			CHECK(bench.window->grabWindow().save(shots + QStringLiteral("/send-again-batch-%1.png").arg(int(many))));
+		asked.answer("Send again");
+		CHECK(calls == 2 && starts == 2 && others == (many ? 10U : 0U) && standing(bench).isEmpty());
+	}
+}
+
+// Sent as the session was connected, as a program does that starts something each time, and the link gone before the
+// device had said which one it is: nobody knows more of it than where it was. The Command is asked about; the write is
+// read again there, and what it says is said of that place.
+void beforeItSaid()
+{
+	using Identity = qt::ConnectionSession::IdentityState;
+	Bench bench;
+	const auto where = at(bench.address);
+	ux::TelemetryCommand start;
+	start.setSession(bench.session);
+	start.setPath(QStringLiteral("control/Start"));
+	ux::TelemetryField field;
+	field.setSession(bench.session);
+	field.setPath(Setpoint);
+	CHECK(await([&] { return start.available() && field.available(); }));
+	const auto atOnce = [&](const std::function<bool()>& send) {
+		bench.session->close();
+		bench.gone();
+		bool sent = false, reading = false;
+		const auto told = QObject::connect(bench.session, &ux::TelemetrySession::stateChanged, &start, [&] {
+			if (sent || !bench.session->connected())
+				return;
+			reading = bench.session->connection()->identityState() == Identity::Reading;
+			sent = send();
+		});
+		CHECK(bench.session->open());
+		CHECK(await([&] { return sent && !bench.session->connected(); }));
+		QObject::disconnect(told);
+		bench.gone();
+		CHECK(reading && await([&] { return standing(bench).size() == 1; }, 2000));
+	};
+	onCall = bench.cutter();
+	atOnce([&] { return start.execute(QVariantMap{{QStringLiteral("rate"), 3.0}, {QStringLiteral("times"), 1}}); });
+	onCall = {};
+	const QStringList stands{QStringLiteral("%1, HH:MM: control/Start (3, 1), the reply was lost, and it may have run").arg(where)};
+	CHECK(starts == 1 && is(standing(bench), stands));
+	bench.open(bench.address);
+	bench.pick("control/Start");
+	{
+		auto asked = execute(bench);
+		CHECK(asked.words() == QStringLiteral("control/Start (3, 1) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(where));
+		asked.answer("Cancel");
+		CHECK(starts == 1 && is(standing(bench), stands));
+	}
+	{
+		auto asked = execute(bench);
+		asked.answer("Send again");
+	}
+	CHECK(starts == 2 && standing(bench).isEmpty());
+	onWrite = bench.cutter();
+	atOnce([&] { return field.write(2000); });
+	onWrite = {};
+	CHECK(writes == 1);
+	bench.open(bench.address);
+	CHECK(await([&] { return standing(bench).isEmpty(); }, 3000) && writes == 1);
+	CHECK(is(logged(bench, QStringLiteral(" now; ")), {QStringLiteral("%1: control/Setpoint is 2000 now; 2000 was sent at HH:MM and had no reply").arg(where)}));
+	// Another address is another place: nothing there tells of it.
+	onWrite = bench.cutter();
+	atOnce([&] { return field.write(3000); });
+	onWrite = {};
+	Device<model> second("KEPT-0002", "Second");
+	bench.open(second.listener.port());
+	QTest::qWait(700);
+	CHECK(standing(bench).size() == 1 && writes == 2);
+}
+
 // A person goes on with any other device, at once; the first one's write stays the first one's.
 void anotherOne()
 {
@@ -337,7 +449,8 @@ void anotherOne()
 	CHECK(is(standing(bench), {QStringLiteral("Bench (KEPT-0001, %1), HH:MM: control/Setpoint = 2000, the reply was lost; it may have been written").arg(at(bench.address))}));
 }
 
-// What tries again by itself looks for the one that went, and says so when another is there.
+// What tries again by itself goes where the connection was, and says so when it is sent elsewhere. Which device is
+// there it does not say: nobody has looked.
 void byItself()
 {
 	Bench bench;
@@ -351,7 +464,7 @@ void byItself()
 	onWrite = {};
 	bench.device.listener.close();
 	bench.session->setPort(int(second.listener.port()));
-	const auto words = QStringLiteral("Another device is there now, not the one that was connected. To use it, connect again.");
+	const auto words = QStringLiteral("This is not where the connection was that broke off. To connect here, press Connect.");
 	CHECK(await([&] { return bench.session->problem() == words; }, 5000));
 	QTest::qWait(300);
 	CHECK(!bench.session->connected() && bench.session->trying() && bench.session->connection()->recoveryRequired());
@@ -403,6 +516,17 @@ void doesNotSay()
 	CHECK(asked.words() == QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(where));
 	asked.answer("Cancel");
 	CHECK(starts == 1);
+	// Sent again by a person's word and answered, it is not asked about any more. The write still stands: nobody
+	// can say that it was read again.
+	for (const bool again : {true, false, false}) {
+		const auto before = starts;
+		auto question = execute(bench);
+		CHECK(question.open() == again);
+		if (again)
+			question.answer("Send again");
+		bench.settle();
+		CHECK(starts == before + 1 && is(standing(bench), stands));
+	}
 }
 
 // A read that was lost is nobody's worry.
@@ -427,6 +551,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	return run("Unanswered", application.arguments().value(1), {
 	    {"a-write", aWrite},           {"of-elements", ofElements}, {"a-call", aCall},
+	    {"batch-names-each", theBatchNamesEach}, {"before-it-said", beforeItSaid},
 	    {"a-batch", aBatch},           {"another-one", anotherOne}, {"by-itself", byItself},
 	    {"put-away", putAway},         {"does-not-say", doesNotSay}, {"a-read", aRead}});
 }

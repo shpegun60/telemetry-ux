@@ -29,7 +29,7 @@ Compatible: an application changes nothing, but one that takes the first of `Ser
   `portDescriptions` has the maker's name in front where the description itself does not say it.
 - **After a break any device can be connected.** A connection that ended with a request on its way, as a pulled cable mostly does, held the window to that
   device until the program was started again. `open()`, and with it the bar's *Connect*, now takes whatever device is there. What tries again by itself,
-  `reconnectInterval`, still looks for the one that went, and says so when another is there.
+  `reconnectInterval`, goes on where the connection was, and says so when it was given another address meanwhile.
 - **A change without an answer is not lost in the Log.** A write, a Command, a Service or items of a Batch whose answer was lost stand in *Problems* with the
   device's name and address, the time and the value: "Pump 3 (COM6), 14:32: room/Limit = 24, the reply was lost; it may have been written". *Put away* takes it out. A
   write leaves by itself once that very device, known by its ID, is back and its value was read again; the Log then has what it is. Nothing is sent again by itself, and
@@ -38,6 +38,8 @@ Compatible: an application changes nothing, but one that takes the first of `Ser
 - **The bar has the last eight devices** in a list under the address, by their own names, with where and when; a row fills the fields and connects nothing. The
   list is kept with the bar's `category`. "192.168.1.10:5577", typed or pasted, fills both fields. While a slow device's description comes, the bar says how much
   of it is there: "Connecting… 40 %".
+- **The last readings of a recording are in the History plot that follows it.** Stopped, the plot could miss the last ones until the recording was opened
+  again: they came into the file a moment after the plot had read it for the last time.
 - **A lost connection is a gap in the panels' Plot.** The band "Disconnected 14:32:07" was missing there, and a break of less than two seconds was drawn over as if it had been
   read. The band also says "then another device", or "then perhaps another device" where that does not say which one it is: the same path is another quantity there.
 - **For a program that tells a panel's backend apart from this library's:** `ProblemsModel.raiseSaid()`, a problem the Log has a line of already; `CallActions.repeatWords()`, what to

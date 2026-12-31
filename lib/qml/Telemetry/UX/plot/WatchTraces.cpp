@@ -306,8 +306,15 @@ void WatchTraces::append(const WatchFrame& frame)
 		return;
 	// Reading again: the pause ends at this reading. A drained read is the
 	// last of the old run, not the first of a new one.
-	if (!store_->pauses.empty() && !store_->pauses.back().toNs && frame.phase != WatchCompletionPhase::Drained)
-		store_->pauses.back().toNs = std::max(ns, store_->pauses.back().fromNs);
+	const auto connection = frame.source.nativeSession;
+	if (!store_->pauses.empty() && !store_->pauses.back().toNs && frame.phase != WatchCompletionPhase::Drained) {
+		auto& pause = store_->pauses.back();
+		pause.toNs = std::max(ns, pause.fromNs);
+		pause.before = store_->readOver;
+		pause.after = connection;
+		(void)judge(pause);
+	}
+	store_->readOver = connection;
 	if (store_->total > keptTotal)
 		enforceCap();
 	store_->newestNs = std::max(store_->newestNs, ns);
@@ -661,12 +668,6 @@ void WatchTraces::breakAll(PauseReason reason)
 		store_->pauses.push_back({std::max(now, store_->newestNs), 0, reason});
 		if (store_->pauses.size() > 1024)
 			store_->pauses.pop_front();
-		store_->before = store_->device;
-	}
-	if (reason == PauseReason::Disconnected) {
-		store_->ended = true;
-		if (!store_->pauses.empty())
-			store_->asked = store_->pauses.back().fromNs;
 	}
 	bool broke = false;
 	for (auto it = store_->traces.begin(); it != store_->traces.end(); ++it)
@@ -680,22 +681,47 @@ void WatchTraces::breakAll(PauseReason reason)
 	}
 }
 
-void WatchTraces::setDevice(const DeviceSaid& device)
+void WatchTraces::setDevice(const DeviceSaid& device, quint32 connection)
 {
+	if (!connection)
+		return;
+	auto& devices = store_->devices;
+	const auto known = devices.find(connection);
 	// Another ID within one connection is of the one to come, which is told of again.
-	if (device.reading || (!std::exchange(store_->ended, false) && device.id != store_->device.id))
+	if (known != devices.end() && !known->second.reading && known->second.id != device.id)
 		return;
-	store_->device = device;
-	const auto from = std::exchange(store_->asked, std::nullopt);
-	if (!from)
+	devices.insert_or_assign(connection, device);
+	// Two for each pause that is kept.
+	while (devices.size() > 2048)
+		devices.erase(devices.begin());
+	bool changed = false;
+	for (auto& pause : store_->pauses)
+		changed = judge(pause) || changed;
+	if (!changed)
 		return;
-	const auto pause = std::find_if(store_->pauses.rbegin(), store_->pauses.rend(), [&from](const Pause& each) { return each.fromNs == *from; });
-	const auto next = sameDevice(store_->before, device);
-	if (pause == store_->pauses.rend() || pause->next == next)
-		return;
-	pause->next = next;
 	++store_->revision;
 	announce();
+}
+
+bool WatchTraces::judge(Pause& pause) const
+{
+	if (!pause.before || !pause.after)
+		return false;
+	const auto& devices = store_->devices;
+	const auto of = [&devices](quint32 connection) -> const DeviceSaid* {
+		const auto at = devices.find(connection);
+		return at == devices.end() || at->second.reading ? nullptr : &at->second;
+	};
+	const auto *before = of(pause.before), *after = of(pause.after);
+	auto next = SameDevice::Yes;
+	if (pause.before != pause.after) {
+		if (before && after)
+			next = sameDevice(*before, *after);
+		// The one that is there now may still say it; one that went without a word has not.
+		else if (after || (!devices.empty() && devices.rbegin()->first > pause.after))
+			next = SameDevice::NotSaid;
+	}
+	return std::exchange(pause.next, next) != next;
 }
 
 void WatchTraces::setRecordedPauses(std::deque<Pause> pauses)
@@ -1047,6 +1073,7 @@ void WatchTraces::setAxisFromStart(bool fromStart)
 void WatchTraces::clear()
 {
 	store_->pauses.clear();
+	store_->readOver = 0;
 	store_->traces.clear();
 	store_->total = 0;
 	store_->newestNs = 0;

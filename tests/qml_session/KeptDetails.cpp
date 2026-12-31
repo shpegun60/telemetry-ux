@@ -903,6 +903,55 @@ void hostSwaps()
 	}
 }
 
+// An element's curve hears of a device it reads nothing of, too: its page is not shown while the second one is there,
+// or that one has not the value.
+void theCurveNotRead()
+{
+	const auto next = [](const ux::TelemetryTraces& element) {
+		QList<ux::SameDevice> out;
+		for (const auto& pause : const_cast<ux::TelemetryTraces&>(element).traces()->pauses())
+			out << pause.next;
+		return out;
+	};
+	const auto Same = ux::SameDevice::Yes, Other = ux::SameDevice::No;
+	const auto read = [](ux::TelemetryTraces& element, const QString& path) {
+		const auto before = element.traces()->count(path);
+		CHECK(await([&] { return element.traces()->count(path) > before + 3; }));
+	};
+	Bench bench;
+	Device<model> second("KEPT-0002", "Second");
+	Device<strange> kind("KEPT-0003", "Other kind");
+	const auto Gain = QStringLiteral("device/Config.gain");
+	{
+		ux::TelemetryTraces element;
+		element.setSession(bench.session);
+		element.setInterval(30);
+		element.setPaths({Setpoint});
+		read(element, Setpoint);
+		element.setPaths({});
+		QTest::qWait(50);
+		bench.go(second.listener.port());
+		bench.go(bench.address);
+		element.setPaths({Setpoint});
+		read(element, Setpoint);
+		CHECK(next(element) == QList({Same}));
+		bench.go(second.listener.port());
+		read(element, Setpoint);
+		CHECK(next(element) == QList({Same, Other}));
+	}
+	bench.go(bench.address);
+	ux::TelemetryTraces element;
+	element.setSession(bench.session);
+	element.setInterval(30);
+	element.setPaths({Gain});
+	read(element, Gain);
+	bench.go(kind.listener.port());
+	QTest::qWait(100);
+	bench.go(bench.address);
+	read(element, Gain);
+	CHECK(next(element) == QList({Same}));
+}
+
 // A Batch needs no more: nothing in it is sent on another connection than the one it was
 // put together on, of whichever device.
 void batchStays()
@@ -939,7 +988,7 @@ int main(int argc, char** argv)
 	    {"answer-stays", answerStays},       {"another-device", anotherDevice},
 	    {"two-of-one-kind", twoOfOneKind},   {"the-same-one", theSameOne},
 	    {"does-not-say", doesNotSay},        {"batch-stays", batchStays},
-	    {"the-curve", theCurve},
+	    {"the-curve", theCurve},             {"the-curve-not-read", theCurveNotRead},
 	    {"breaks-again", breaksAgain},       {"picked-on-connect", pickedOnConnect},
 	    {"same-name", sameName},             {"host-swaps", hostSwaps},
 	    {"left-in-the-log", leftInTheLog},

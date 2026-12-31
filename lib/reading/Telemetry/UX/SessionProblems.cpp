@@ -13,7 +13,13 @@ namespace qt = integration::qt;
 
 namespace {
 const QString connectionKey = QStringLiteral("session.connection");
+
+// It broke off in the middle of a request, and is to go on there and nowhere else until a person says so.
+bool waitsForTheLast(const qt::ConnectionSession& session)
+{
+	return session.recoveryRequired() && session.lastError().contains(QLatin1String("giveUpRecovery()"));
 }
+} // namespace
 
 SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* problems, QObject* parent)
     : QObject(parent), session_(session), problems_(problems)
@@ -34,14 +40,10 @@ SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* 
 	update();
 }
 
-bool SessionProblems::anotherDevice(const qt::ConnectionSession& session)
-{
-	return session.recoveryRequired() && session.lastError().contains(QLatin1String("giveUpRecovery()"));
-}
-
 QString SessionProblems::reason(const qt::ConnectionSession& session)
 {
-	return anotherDevice(session) ? tr("Another device is there now, not the one that was connected. To use it, connect again.") : session.lastError();
+	// Of the address alone: nobody has looked which device is there.
+	return waitsForTheLast(session) ? tr("This is not where the connection was that broke off. To connect here, press Connect.") : session.lastError();
 }
 
 void SessionProblems::setTryingEvery(int milliseconds)
@@ -58,7 +60,7 @@ void SessionProblems::setAgainText(const QString& words)
 
 void SessionProblems::offerAgain()
 {
-	problems_->offer(connectionKey, tryingEvery_ > 0 && !(session_ && anotherDevice(*session_)) ? QString{} : againText_);
+	problems_->offer(connectionKey, tryingEvery_ > 0 && !(session_ && waitsForTheLast(*session_)) ? QString{} : againText_);
 }
 
 void SessionProblems::setEndSaid(bool said)

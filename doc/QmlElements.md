@@ -111,7 +111,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `link` | another way to the device, a `TelemetryLink`: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
 | `open()`, `close()` | connect and disconnect. `open()` takes whatever device is there now, also after a connection that broke in the middle of a request |
 | `autoConnect` | `open()` once at start |
-| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it. After a break in the middle of a request it looks for the device that went, and `problem` says when another is at the address it was given since |
+| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it. After a break in the middle of a request it goes on where that connection was: given another address meanwhile, it says so in `problem` and waits for `open()` |
 | `connected`, `connecting`, `problem` | the state, and why there is no device. While `reconnectInterval` tries again the last reason stays, until there is a device or another reason |
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
@@ -395,6 +395,13 @@ Label { text: scale.response?.result ?? "–" }
 | `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
 
+**`execute()` and `call()` ask nobody.** Is the reply lost, `outcome` is `Telemetry.Unknown`: the device may have run it. The library's panels ask before they send the same
+once more ([a change without an answer](#a-change-without-an-answer)); a button of your own sends it. For a Command that must not run twice ask yourself:
+
+```qml
+Button { text: "Dose"; onClicked: dose.outcome === Telemetry.Unknown ? sure.open() : dose.execute() }
+```
+
 ## The log, and what is wrong now
 
 ```qml
@@ -517,9 +524,11 @@ A cable is pulled while a write is on its way. Whether the device has it, nobody
 
 - **A write** leaves by itself when that device is back and its value was read again, which the session does once. The Log then says what it is, and not whose write that
   was: "Pump 3 (COM6): room/Limit is 24 now; 24 was sent at 14:32 and had no reply". That device is the one with the same [ID](#which-device-it-is); one that says none
-  may be another, and there the line stands until a person puts it away.
+  may be another, and there the line stands until a person puts it away. Was the connection gone before the device had said its ID, the line has the address alone, and the value is
+  read again there.
 - **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
-  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" On another device they do not ask.
+  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" For a Batch the question names every
+  one in it, the first five of many. On another device they do not ask; on one without an ID they do, once.
 - **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
 - A read that was lost is not there, and neither is a call that was given up because its element went, or one that the device did answer, with an internal error: its line in the Log has that.
 

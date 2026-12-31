@@ -106,6 +106,15 @@ telemetry::CommandResult start(const Start& how) noexcept
 	return telemetry::CommandResult::Executed;
 }
 telemetry::CommandResult load(const Load&) noexcept { return telemetry::CommandResult::Executed; }
+// More Commands than a question names one by one.
+unsigned others = 0;
+template<int>
+telemetry::CommandResult other() noexcept
+{
+	++others;
+	told(onCall);
+	return telemetry::CommandResult::Executed;
+}
 Answer scale(const Sum& request) noexcept
 {
 	++calls;
@@ -116,7 +125,9 @@ Answer scale(const Sum& request) noexcept
 constexpr telemetry::Model model{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 50000),
                      telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
-    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&load>("Load"))};
+    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&load>("Load")),
+    telemetry::group("other", telemetry::command<&other<1>>("One"), telemetry::command<&other<2>>("Two"), telemetry::command<&other<3>>("Three"),
+                     telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"))};
 // Another device with a Field of the same path and place.
 constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
@@ -162,7 +173,7 @@ struct Bench {
 	{
 		setpoint = 1000;
 		config = {};
-		reads = writes = starts = calls = 0;
+		reads = writes = starts = calls = others = 0;
 		onRead = onWrite = onCall = {};
 		engine.loadFromModule("KeptDetails", "Kept");
 		CHECK(!engine.rootObjects().isEmpty());

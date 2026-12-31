@@ -36,9 +36,8 @@ public:
 
 	static constexpr const char* scope = "device";
 	// Why there is no connection, in words for a person: lastError(), but for the one that tells a
-	// program what to call, when it tries again by itself and meets another device. May still change.
+	// program what to call, when it tries again by itself and is sent elsewhere. May still change.
 	static QString reason(const integration::qt::ConnectionSession& session);
-	static bool anotherDevice(const integration::qt::ConnectionSession& session);
 	// How long the count of unsolicited pushes may lag behind the session.
 	static constexpr int unsolicitedEveryMs = 250;
 

@@ -1683,15 +1683,27 @@ int DynamicBatch::resumeFrom() const
 	return run && !d->request && run->resume >= 0 && run->resume < count() && run->uids == d->uids() ? run->resume : -1;
 }
 
+namespace {
+bool changes(const BatchRow& row)
+{
+	return row.operation != client::Operation::FieldRead;
+}
+// It may have run, and it did.
+bool open(const BatchRow& row)
+{
+	return changes(row) && (unknown(row) || answeredInDoubt(row));
+}
+bool ranThere(const BatchRow& row)
+{
+	return changes(row) && !row.result.isEmpty() &&
+	       (itemDone(row.result) || status_words::ranAndFailed(row.operation, std::uint8_t(row.result.value(QStringLiteral("dispatch")).toUInt()),
+	                                                           std::uint8_t(row.result.value(QStringLiteral("endpointStatus")).toUInt())));
+}
+} // namespace
+
 QString DynamicBatch::repeatWords(int from) const
 {
 	const auto& rows = d->model.rows();
-	const auto changes = [](const BatchRow& row) {
-		return row.operation != client::Operation::FieldRead;
-	};
-	const auto open = [&changes](const BatchRow& row) {
-		return changes(row) && (unknown(row) || answeredInDoubt(row));
-	};
 	// Execute Batch asks only about a run that did not end, or whose end is not
 	// known: an item that changes the device and may have run, or items a stop
 	// left unsent.
@@ -1709,14 +1721,9 @@ QString DynamicBatch::repeatWords(int from) const
 	std::vector<int> may, ran;
 	for (int at = from; at < int(rows.size()); ++at) {
 		const auto& row = rows[std::size_t(at)];
-		if (!changes(row))
-			continue;
 		if (open(row))
 			may.push_back(at);
-		else if (!row.result.isEmpty() &&
-		         (itemDone(row.result) ||
-		          status_words::ranAndFailed(row.operation, std::uint8_t(row.result.value(QStringLiteral("dispatch")).toUInt()),
-		                                     std::uint8_t(row.result.value(QStringLiteral("endpointStatus")).toUInt()))))
+		else if (ranThere(row))
 			ran.push_back(at);
 	}
 	if (may.empty()) {
@@ -1741,12 +1748,12 @@ QString DynamicBatch::repeatWords(int from) const
 	                       : batchSaid("%1, and items %2 already ran. Send them again?").arg(first, numberNames(ran));
 }
 
-std::vector<std::pair<int, QString>> DynamicBatch::changesFrom(int from) const
+QList<std::pair<int, QString>> DynamicBatch::changesFrom(int from, bool unasked) const
 {
-	std::vector<std::pair<int, QString>> out;
+	QList<std::pair<int, QString>> out;
 	const auto& rows = d->model.rows();
 	for (int at = std::max(from, 0); at < int(rows.size()); ++at)
-		if (const auto& row = rows[std::size_t(at)]; row.operation != client::Operation::FieldRead)
+		if (const auto& row = rows[std::size_t(at)]; changes(row) && !(unasked && (open(row) || ranThere(row))))
 			out.emplace_back(kindOf(row.operation), row.name);
 	return out;
 }

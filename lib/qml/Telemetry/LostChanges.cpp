@@ -83,7 +83,7 @@ void LostChanges::follow(DynamicConfiguratorProvider* provider)
 	if (!provider)
 		return;
 	providers_.append(provider);
-	provider->setUnanswered([this](int category, const QString& path) { return repeatWords(category, path); });
+	provider->setUnanswered([this](const QList<std::pair<int, QString>>& changes) { return repeatWords(changes); });
 	connect(provider, &DynamicConfiguratorProvider::operationOutcome, this, &LostChanges::hear);
 	connect(provider, &DynamicConfiguratorProvider::batchOutcome, this, &LostChanges::hear);
 }
@@ -98,7 +98,7 @@ void LostChanges::hear(const QVariantMap& outcome)
 		Change one{change.value(QStringLiteral("category")).toInt(), change.value(QStringLiteral("path")).toString(),
 		           change.value(QStringLiteral("values")).toString(), {}};
 		if (!change.value(QStringLiteral("lost")).toBool()) {
-			sent(one.category, one.path);
+			sent(one.category, one.path, true);
 			if (!alive)
 				return;
 			continue;
@@ -109,7 +109,7 @@ void LostChanges::hear(const QVariantMap& outcome)
 		unanswered.append(std::move(one));
 	}
 	if (!unanswered.isEmpty())
-		lost(outcome.value(QStringLiteral("source")).toString(), outcome.value(QStringLiteral("why")).toString(), std::move(unanswered));
+		lost(outcome.value(QStringLiteral("source")).toString(), outcome.value(QStringLiteral("why")).toString(), std::move(unanswered), true);
 }
 
 bool LostChanges::Lost::settles() const
@@ -119,7 +119,14 @@ bool LostChanges::Lost::settles() const
 
 SameDevice LostChanges::same(const Lost& lost) const
 {
-	return sameDevice(lost.device, here_, lost.connection == connection_);
+	if (lost.connection == connection_)
+		return SameDevice::Yes;
+	return lost.device.reading ? SameDevice::NotSaid : sameDevice(lost.device, here_);
+}
+
+bool LostChanges::readsHere(const Lost& lost) const
+{
+	return lost.settles() && (same(lost) == SameDevice::Yes || (lost.device.reading && lost.address == address_));
 }
 
 // "Pump 3 (COM6)", or what is known of the two.
@@ -131,12 +138,13 @@ QString LostChanges::whose(const Lost& lost)
 	return name.isEmpty() ? lost.address : lost.address.isEmpty() ? name : TelemetryLog::tr("%1 (%2)").arg(name, lost.address);
 }
 
-void LostChanges::sent(int category, const QString& path)
+void LostChanges::sent(int category, const QString& path, bool asked)
 {
 	const QPointer<LostChanges> alive(this);
 	for (qsizetype at = 0; alive && at < lost_.size(); ++at) {
 		auto& lost = lost_[at];
-		if (same(lost) != SameDevice::Yes)
+		const auto here = same(lost);
+		if (here == SameDevice::No || (here == SameDevice::NotSaid && (!asked || telling_)))
 			continue;
 		bool less = false;
 		for (qsizetype one = 0; one < lost.changes.size(); ++one) {
@@ -144,6 +152,9 @@ void LostChanges::sent(int category, const QString& path)
 			if (each.category != category)
 				continue;
 			const bool byPath = each.wrote.isEmpty();
+			// Nobody was asked about a write that is read again.
+			if (!byPath && here != SameDevice::Yes)
+				continue;
 			const auto gone = byPath ? 0 : each.wrote.removeIf([&path](QMap<QString, QString>::iterator value) { return within(value.key(), path); });
 			less = less || gone > 0;
 			if (byPath ? each.path == path : each.wrote.isEmpty()) {
@@ -161,12 +172,12 @@ void LostChanges::sent(int category, const QString& path)
 	}
 }
 
-void LostChanges::lost(const QString& source, const QString& why, QList<Change> changes)
+void LostChanges::lost(const QString& source, const QString& why, QList<Change> changes, bool asked)
 {
 	const QPointer<LostChanges> alive(this);
 	// One of several to the same place: the last one is what stands.
 	for (const auto& each : std::as_const(changes)) {
-		sent(each.category, each.path);
+		sent(each.category, each.path, asked);
 		if (!alive)
 			return;
 	}
@@ -220,18 +231,42 @@ void LostChanges::put(const Lost& lost)
 		problems->offer(key, TelemetryLog::tr("Put away"));
 }
 
-QString LostChanges::repeatWords(int category, const QString& path) const
+QString LostChanges::repeatWords(const QList<std::pair<int, QString>>& changes) const
 {
-	for (auto at = lost_.crbegin(); at != lost_.crend(); ++at) {
-		if (same(*at) == SameDevice::No)
+	QStringList lines;
+	QString one;
+	QList<std::pair<int, QString>> seen;
+	for (const auto& change : changes) {
+		if (seen.contains(change))
 			continue;
-		for (const auto& each : at->changes)
+		seen.append(change);
+		// The last of several to the same place.
+		for (auto at = lost_.crbegin(); at != lost_.crend(); ++at) {
+			if (same(*at) == SameDevice::No)
+				continue;
 			// One that is read again by itself has its answer then.
-			if (each.category == category && each.path == path && each.wrote.isEmpty())
-				return TelemetryLog::tr("%1 was sent to %2 at %3 and had no reply: it may have run already. Send it again?")
-				    .arg(lineOf(each), whose(*at), when(at->at));
+			const auto each = std::find_if(at->changes.cbegin(), at->changes.cend(), [&change](const Change& it) {
+				return it.category == change.first && it.path == change.second && it.wrote.isEmpty();
+			});
+			if (each == at->changes.cend())
+				continue;
+			if (lines.isEmpty())
+				one = TelemetryLog::tr("%1 was sent to %2 at %3 and had no reply: it may have run already. Send it again?")
+				          .arg(lineOf(*each), whose(*at), when(at->at));
+			lines << TelemetryLog::tr("%1, sent to %2 at %3").arg(lineOf(*each), whose(*at), when(at->at));
+			break;
+		}
 	}
-	return {};
+	if (lines.size() < 2)
+		return one;
+	const auto more = lines.size() - named;
+	if (more > 0) {
+		lines.resize(named);
+		lines << TelemetryLog::tr("and %L1 more").arg(more);
+	}
+	lines.prepend(TelemetryLog::tr("These were sent and had no reply, so they may have run already:"));
+	lines << TelemetryLog::tr("Send them again?");
+	return lines.join(QLatin1Char('\n'));
 }
 
 void LostChanges::look()
@@ -240,7 +275,10 @@ void LostChanges::look()
 	const auto storage = connection->ready() ? connection->storage() : nullptr;
 	if (!storage)
 		return;
-	const DeviceSaid now{connection->deviceId(), connection->deviceName(), {}, connection->identityState() == ConnectionSession::IdentityState::Reading};
+	using Identity = ConnectionSession::IdentityState;
+	const auto identity = connection->identityState();
+	telling_ = identity == Identity::Reading;
+	const DeviceSaid now{connection->deviceId(), connection->deviceName(), {}, telling_ || identity == Identity::Unreadable};
 	const bool another = storage != storage_.lock();
 	// A connection has one device: it says once which one it is, and may change its name.
 	if (another || here_.reading || here_.id == now.id)
@@ -253,11 +291,17 @@ void LostChanges::look()
 		reading_.clear();
 		again_.stop();
 	}
-	// Two boards of one kind have one name as a rule.
+	// What was lost on this connection before it had said which one it is, is its. And two boards
+	// of one kind have one name as a rule.
 	const QPointer<LostChanges> alive(this);
 	for (qsizetype at = 0; alive && at < lost_.size(); ++at) {
 		auto& lost = lost_[at];
-		if (lost.byId || here_.reading || lost.device.id.isEmpty() || lost.device.id == here_.id || lost.device.name != here_.name)
+		if (lost.connection == connection_ && lost.device.reading && !here_.reading) {
+			lost.device = here_;
+			put(Lost(lost));
+			continue;
+		}
+		if (lost.device.reading || lost.byId || here_.reading || lost.device.id.isEmpty() || lost.device.id == here_.id || lost.device.name != here_.name)
 			continue;
 		lost.byId = true;
 		put(Lost(lost));
@@ -273,7 +317,7 @@ void LostChanges::read()
 	if (!connection->ready() || connection->storage() != storage_.lock() || !reading_.isEmpty() || again_.isActive())
 		return;
 	for (const auto& lost : std::as_const(lost_)) {
-		if (!lost.settles() || same(lost) != SameDevice::Yes)
+		if (!readsHere(lost))
 			continue;
 		for (const auto& change : lost.changes)
 			for (auto at = change.wrote.cbegin(); at != change.wrote.cend(); ++at) {
@@ -316,7 +360,7 @@ void LostChanges::take(const Answer& answer)
 		return;
 	}
 	for (auto& lost : lost_)
-		if (lost.settles() && same(lost) == SameDevice::Yes)
+		if (readsHere(lost))
 			for (const auto& change : std::as_const(lost.changes))
 				if (change.wrote.contains(answer.path))
 					lost.found.insert(answer.path, answer.text);

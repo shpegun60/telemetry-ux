@@ -1144,7 +1144,7 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (!q || updating || !current() || who.reading)
 			return;
-		traces.setDevice(who);
+		traces.setDevice(who, state->view.session());
 		// A text held in a row lives across a reconnect to the same device only (WL-9 C4).
 		if (auto* model = watchModel()) {
 			const auto left = model->dropHeldExcept(who);
@@ -1324,7 +1324,7 @@ struct DynamicConfiguratorProvider::Impl {
 	};
 	Logged action, watchAction, refusedAction, batchAction;
 	// What the one who keeps account of them says of a change sent before and not answered.
-	std::function<QString(int, const QString&)> unanswered;
+	std::function<QString(const QList<std::pair<int, QString>>&)> unanswered;
 	// One count for every provider there is: two of them may write to one Log.
 	static inline quint64 loggedSerial = 0;
 	// Outcomes taken off the queue in this turn, published once the state is.
@@ -4831,20 +4831,18 @@ bool DynamicConfiguratorProvider::canExecuteBatchFrom(int row) const
 
 QString DynamicConfiguratorProvider::batchRepeatWords(int row) const
 {
-	auto words = d->batch.repeatWords(row);
-	if (words.isEmpty() && d->unanswered)
-		for (const auto& [category, path] : d->batch.changesFrom(row))
-			if (words.isEmpty())
-				words = d->unanswered(category, path);
-	return words;
+	// What this Batch has sent already, and what was lost of it elsewhere: nothing goes twice that is not named.
+	const auto own = d->batch.repeatWords(row);
+	const auto lost = d->unanswered ? d->unanswered(d->batch.changesFrom(row, !own.isEmpty())) : QString{};
+	return own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost;
 }
 
 QString DynamicConfiguratorProvider::callRepeatWords() const
 {
-	return d->unanswered && (d->category == 2 || d->category == 3) && !d->selection.isEmpty() ? d->unanswered(d->category, d->selection) : QString{};
+	return d->unanswered && (d->category == 2 || d->category == 3) && !d->selection.isEmpty() ? d->unanswered({{d->category, d->selection}}) : QString{};
 }
 
-void DynamicConfiguratorProvider::setUnanswered(std::function<QString(int category, const QString& path)> words)
+void DynamicConfiguratorProvider::setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words)
 {
 	d->unanswered = std::move(words);
 }

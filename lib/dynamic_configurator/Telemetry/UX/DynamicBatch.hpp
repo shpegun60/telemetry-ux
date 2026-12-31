@@ -224,7 +224,8 @@ public:
 	// again?"). Items never sent do not count.
 	[[nodiscard]] QString repeatWords(int from) const;
 	// What changes the device from that item on, or in all with -1: each its category and its path.
-	[[nodiscard]] std::vector<std::pair<int, QString>> changesFrom(int from) const;
+	// unasked: without those that repeatWords() names.
+	[[nodiscard]] QList<std::pair<int, QString>> changesFrom(int from, bool unasked) const;
 	bool remove(int row);
 	// The items with these uids out as one step, in words ("Remove 3
 	// Commands and 1 Service from the Batch": a mixed drop's "Keep only the

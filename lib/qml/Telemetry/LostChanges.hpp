@@ -10,7 +10,11 @@
  * - a person puts it away; or
  * - it is a write, that very device is back (sameDevice(): one that says no ID never is) and its values were
  *   read again: the Log then says what they are, and not whether it was that write; or
- * - the same was sent to that device again.
+ * - the same was sent to that device again and answered. Where nobody can say that it is that device, only what a
+ *   person was asked about before it went counts.
+ *
+ * Of one that was lost before its device had said which one it is nothing is known but where it was: it is named by
+ * the address, asked about on any device, and a write is read again at that address.
  *
  * One that the device answered in doubt, "an internal error, and it may have run", is not among them: its reply is
  * there, and whoever sent it reads it.
@@ -54,11 +58,11 @@ public:
 	// A provider's outcomes, and what its panels ask before they send a Command, a Service or a Batch.
 	void follow(DynamicConfiguratorProvider* provider);
 	void hear(const QVariantMap& outcome);
-	// Sent, and answered or not: what was not known of the same before is past.
-	void sent(int category, const QString& path);
-	void lost(const QString& source, const QString& why, QList<Change> changes);
-	// "" for what is not among them on this device.
-	[[nodiscard]] QString repeatWords(int category, const QString& path) const;
+	// Sent, and answered or not: what was not known of the same before is past. asked: by a panel, which asks.
+	void sent(int category, const QString& path, bool asked = false);
+	void lost(const QString& source, const QString& why, QList<Change> changes, bool asked = false);
+	// Every one of these, by category and path, that may have run on this device already, and the question; "" for none.
+	[[nodiscard]] QString repeatWords(const QList<std::pair<int, QString>>& changes) const;
 	// Which device is here now, and what of its own can be read again.
 	void look();
 
@@ -78,6 +82,8 @@ private:
 	};
 	struct Answer;
 	[[nodiscard]] SameDevice same(const Lost& lost) const;
+	// Its values are read again on this connection.
+	[[nodiscard]] bool readsHere(const Lost& lost) const;
 	[[nodiscard]] static QString whose(const Lost& lost);
 	void put(const Lost& lost);
 	void read();
@@ -87,6 +93,8 @@ private:
 	// The most kept; an older one leaves Problems, and has its line in the Log.
 	static constexpr qsizetype most = 100;
 	static constexpr int againMs = 500, tries = 4;
+	// Of many the question names the first ones and says how many more there are.
+	static constexpr qsizetype named = 5;
 	// Of all sessions: two of them may write into one log.
 	static inline quint64 number = 0;
 
@@ -94,8 +102,9 @@ private:
 	QPointer<ProblemsModel> problems_;
 	QList<QPointer<DynamicConfiguratorProvider>> providers_;
 	// The device that is here, or was here last, and where: what is lost with a connection is told
-	// only once that has ended.
+	// only once that has ended. `reading` as well where its ID could not be read; telling_: it is being read.
 	DeviceSaid here_;
+	bool telling_ = false;
 	QString address_;
 	std::weak_ptr<Storage> storage_;
 	quint64 connection_ = 0;
