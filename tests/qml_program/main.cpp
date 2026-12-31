@@ -362,7 +362,8 @@ void named()
 		Shown shown(plain + QStringLiteral("\nItem { ") + fields(paths) + QStringLiteral(" }"),
 		            QStringLiteral("port: %1; autoConnect: true").arg(device.listener.port()));
 		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing"); }));
-		CHECK(shown.text("connectionState").startsWith(QStringLiteral("Connected to ")));
+		// Its name comes a moment after it is there (network()).
+		CHECK(await([&] { return shown.text("connectionState") == QStringLiteral("Connected to Bench"); }));
 		const auto said = shown.text("connectionMissing");
 		shown.close();
 		CHECK(await([&] { return !shown.item("connectionMissing"); }));
