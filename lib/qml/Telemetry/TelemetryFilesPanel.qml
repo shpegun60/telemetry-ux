@@ -130,6 +130,7 @@ ThemedPane {
         }
         onShutChanged: wake()
         onFilesChanged: {
+            Panels.guardOf(files)
             Panels.look()
             wake()
         }
@@ -242,7 +243,6 @@ ThemedPane {
         asks: own.asks
         onClosed: back.restart()
     }
-    FilesLeaving { files: panel.files; panel: own }
     Timer {
         id: back
         interval: 20

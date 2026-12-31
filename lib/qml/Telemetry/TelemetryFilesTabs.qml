@@ -71,7 +71,7 @@ ThemedPane {
     function close(files) { own.close(files) }
     // For a program that ends in a way of its own, by Qt.exit() for one, which asks nobody: true where nothing is lost by it now, no edits and no copy on its
     // way to the device. Else that is asked first, and then() called once it may be. A window that closes, and Qt.quit(), need no call.
-    function mayClose(then) { return before.may(then) }
+    function mayClose(then) { return Panels.guardOf(files)?.may(panel.Window.window, then) ?? true }
 
     padding: 0
     background: Rectangle { color: Theme.surfaceWindow }
@@ -133,7 +133,11 @@ ThemedPane {
         readonly property bool active: !!panel.Window.activeFocusItem
         property int touched: 0
         readonly property bool mayAsk: panel.questionsShown
-        onMayAskChanged: Panels.look()
+        onMayAskChanged: {
+            if (mayAsk)
+                Panels.guardOf(files)
+            Panels.look()
+        }
         onActiveChanged: if (active) Panels.touch(window)
         onThereChanged: Panels.look()
         readonly property bool minimal: panel.Window.visibility === Window.Minimized
@@ -158,14 +162,17 @@ ThemedPane {
         property bool writes: false
         // Written here: by files.write(), which asks.
         readonly property bool offers: !writes && !!panel.files && panel.files.writes
-        // The file that was ordered last, and that its reason may be another by now.
+        // The file that was ordered last, and on which connection: the next one may have another device's of the same path. And that its reason may be another by now.
         property string ordered: ""
+        property int orderedOn: 0
         property int asked: 0
-        function whyNot(content) { void asked; return content && content.devicePath.length > 0 ? files.whyNotWrite(content.devicePath) : "" }
+        // Of this very copy: another device may be there, with a copy of its own at the same path.
+        function whyNot(content) { void asked; return content && content.devicePath.length > 0 ? files.whyNotWrite(content.devicePath, false, content.localFile) : "" }
         function write(content) {
             notice.close()
             ordered = content.devicePath
-            say(files.write(content.devicePath))
+            orderedOn = files.connectionNumber
+            say(files.write(content.devicePath, content.localFile))
         }
         property bool programs: false
         // What each file is beside the others, by its place on this computer; and what runs has moved on.
@@ -173,10 +180,13 @@ ThemedPane {
         property int tick: 0
 
         property bool whole: false
+        property bool turning: false
 
         // Nothing is read from the device before the panel is to be seen. Where the files are in use already the tabs are there
         // out of sight too: a file is opened in front, and a window can keep how each was looked at.
         function wake() {
+            if (turning)
+                return
             if (files && files.used)
                 opened = files.opened
             if (!whole)
@@ -191,8 +201,13 @@ ThemedPane {
             }
         }
         onFilesChanged: {
+            if (mayAsk)
+                Panels.guardOf(files)
+            // The tabs of the others go first: what comes to sight by that asks for the new ones too early.
+            turning = true
             opened = null
             at = -1
+            turning = false
             Panels.look()
             wake()
         }
@@ -260,7 +275,7 @@ ThemedPane {
         // A page has come or gone. The file in front stays it; where that one went, the next is.
         function came(row) {
             ++turn
-            if (at >= row && row < opened.count - 1)
+            if (at >= row && row < count - 1)
                 ++at
             else if (at < 0 && !panel.listShown)
                 at = 0
@@ -269,11 +284,11 @@ ThemedPane {
         function went(row) {
             ++turn
             menu.close()
-            if (at > row || at >= opened.count)
+            if (at > row || at >= count)
                 at = at - 1
-            if (at < 0 && least === 0 && opened.count > 0)
+            if (at < 0 && least === 0 && count > 0)
                 at = 0
-            last = Math.max(0, Math.min(last, opened.count - 1))
+            last = Math.max(0, Math.min(last, count - 1))
             agreeing.start()
         }
 
@@ -417,7 +432,7 @@ ThemedPane {
             const places = files.filter(place => opened && opened.rowOf(place) >= 0)
             const contentOf = place => pageAt(opened.rowOf(place))?.content ?? null
             const edited = places.filter(place => contentOf(place)?.modified)
-            unsaved.ask(edited.map(place => Panels.nameOf(contentOf(place).devicePath || place)), () => {
+            unsaved.ask(Panels.namesOf(edited), () => {
                 for (const place of edited) {
                     const content = contentOf(place), problem = content && content.modified ? content.save() : ""
                     if (problem.length > 0)
@@ -536,7 +551,7 @@ ThemedPane {
         function onFinished(path, problem) {
             if (problem.length > 0)
                 own.replaced = ""
-            if (path !== own.ordered)
+            if (path !== own.ordered || panel.files.connectionNumber !== 0 && panel.files.connectionNumber !== own.orderedOn)
                 return
             // A question that was put away is no news.
             if (problem.length === 0)
@@ -963,7 +978,7 @@ ThemedPane {
             visible: menu.ofDevice
             height: visible ? implicitHeight : 0
             text: qsTr("&Read again from the device%1\tCtrl+R").arg(menu.why)
-            enabled: !menu.away && !menu.viewer.reading && !menu.busy
+            enabled: !menu.away && menu.viewer?.reading === false && !menu.busy
             onTriggered: own.readAgain(own.at)
         }
         MenuItem {
@@ -1049,7 +1064,6 @@ ThemedPane {
         files: panel.files
         onRefused: (words, link, again) => notice.say(words, link, again, { failed: !again })
     }
-    FilesLeaving { id: before; files: panel.files; panel: own }
     FilesQuestion {
         files: panel.files
         asks: own.asks

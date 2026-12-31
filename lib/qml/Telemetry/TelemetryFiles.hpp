@@ -93,6 +93,9 @@ class TelemetryFiles final : public QObject {
 	Q_PROPERTY(int connectionNumber READ connectionNumber NOTIFY stateChanged)
 	// A file can be written to the device at all: the session allows changes. Where not, nothing here speaks of it.
 	Q_PROPERTY(bool writes READ writes NOTIFY writingChanged)
+	// Who is connected, as a question names it: "Pump 3", with its ID where another one of that name has its copies here, "Pump 3, ID L-0002"; where it is, for one that says
+	// neither. "" without one.
+	Q_PROPERTY(QString device READ device NOTIFY stateChanged)
 	// The device's files that are on their way to it now, or wait their turn, by their paths. One that is cut, for the program ends, is part old, part new.
 	Q_PROPERTY(QStringList writing READ writing NOTIFY writingChanged)
 	// Why this program does not write a file to the device just now, in a few words of its own, "the pump is running": the end of
@@ -137,6 +140,7 @@ public:
 	void setSaveFolder(const QUrl& folder);
 	bool writes() const;
 	QStringList writing() const { return onTheWay_; }
+	QString device() const;
 	QString writeBlocked() const { return writeBlocked_; }
 	void setWriteBlocked(const QString& why);
 
@@ -157,11 +161,12 @@ public:
 	// Writes the copy of the device's file `path` to the device that is connected, whole: only once a person has answered Write to the question that this
 	// asks, every time, and only while the session allows changes. The copy is the one in this device's own folder, with the edits of its tab, which are saved first. What
 	// the device has by then is looked at first, and is kept on this computer. True when it is asked or waits its turn. How it ended says
-	// finished(); one that stopped part way, and one that found another file there, are asked about next.
-	Q_INVOKABLE bool write(const QString& path);
+	// finished(); one that stopped part way, and one that found another file there, are asked about next. `copy`, the copy that is meant, by its place on this computer: a window that has
+	// one in front says so, and where that is another device's nothing is asked and nothing goes. Without it the one of the device that is connected.
+	Q_INVOKABLE bool write(const QString& path, const QString& copy = {});
 	// Why that is not to be had now, the end of the same sentence: "the device does not let it be written"; "" where it is. writingChanged() says when to
-	// ask again. With putBack: why nothing can go there at all, whatever the copy is.
-	Q_INVOKABLE QString whyNotWrite(const QString& path, bool putBack = false);
+	// ask again. With putBack: why nothing can go there at all, whatever the copy is. `copy` as of write().
+	Q_INVOKABLE QString whyNotWrite(const QString& path, bool putBack = false, const QString& copy = {});
 	// A write in `transfers` that did not end well, once more, by the id of its row: asked about like the first one.
 	Q_INVOKABLE bool writeAgain(const QString& id);
 	// What is kept on this computer of the earlier files of the device that is connected: `folder`, the `count` of the files and their `size` together. Each write keeps one, and
@@ -255,6 +260,8 @@ private:
 		std::optional<Stand> answered;
 		QHash<QString, DeviceFileTransfers::Place> agreed;
 		bool asked = false;
+		// Of a write: whose copy it is.
+		QString copy;
 		// Of a write that follows another one: the row of that, and how it ended. And that not the copy goes there, but what was there before.
 		QString after;
 		bool putBack = false;
@@ -273,6 +280,8 @@ private:
 		int connection = 0;
 		// Where the version went that had its place.
 		QString older;
+		// A person has said that the copy goes.
+		bool agreed = false;
 		// Of the copy that gives way; and the edits of its tab that were given up with it.
 		QByteArray sum;
 		std::optional<QByteArray> edits;
@@ -284,7 +293,12 @@ private:
 		// The last that was saved.
 		QString path, file;
 	};
-	// A copy on its way to the device, by its row, and afterwards until it is settled.
+	// What one has sent, and in what pieces: each of them is there whole or not at all.
+	struct Sent {
+		QByteArray bytes;
+		int piece = 0;
+	};
+	// A copy on its way to the device, by its row, and afterwards until it is settled: its row may have been cleared by then.
 	struct Writing {
 		QString path, folder, file;
 		// To whom, and when it was ordered; and what the device had then, kept as this file.
@@ -298,11 +312,18 @@ private:
 		// A person knows that it is another file there, and has said that it goes all the same.
 		bool agreed = false;
 		// The sum of `before`, as it was kept; and what this one sends.
-		QByteArray beforeSum, sent;
+		QByteArray beforeSum;
+		Sent sent;
 		// What the device's file is made of until it is whole again: what stood there before the first of ours, `base`, and what each has sent that has touched it.
 		QByteArray base;
-		QList<QByteArray> left;
+		QList<Sent> left;
 		bool touched = false;
+		// How it ended, and in words; and why the device could not keep it.
+		DeviceFileTransfers::Outcome outcome = DeviceFileTransfers::Outcome::None;
+		QString result, unkept;
+		// What stands among the problems of it, after whose it is and when; and whether that is a warning.
+		QString words;
+		bool warns = false;
 		// The device's file was written whole since: what this one says of it is past.
 		bool settled = false;
 	};
@@ -333,8 +354,14 @@ private:
 	void ran(const QString& id, int row, DeviceFileTransfers::State state, const QString& result);
 	// The row of the last one for this file of that device that is not settled; "" without one.
 	QString unsettled(const QString& path, const DeviceSaid& device, int connection) const;
+	// Something of ours may be there, or what was there before was on its way back; and that is here.
+	static bool goesBack(const Writing& writing);
+	// The device's file is what those that did not end well have left there.
+	static bool leftSo(const QByteArray& device, const QByteArray& base, const QList<Sent>& left);
+	// "Pump 3", with its ID where another one of that name has its copies here.
+	QString named(const DeviceSaid& device, const QString& folder) const;
 	// "Pump 3 (COM6)", or what is known of the two.
-	static QString whose(const Writing& writing);
+	QString whose(const Writing& writing) const;
 	DeviceSaid here() const;
 	QString place() const;
 	void read(const Wanted& wanted, const QString& folder, const Stand& stand, bool beside);
@@ -380,6 +407,8 @@ private:
 	void saySaved(const QString& id, const QString& path, const QString& file, bool saved);
 	// An error, or a warning where the file is whole and nobody knows more.
 	void raise(const QString& key, const QString& words, bool warning = false);
+	// Another device of the same name is there by now: each says so then.
+	void sayWhose();
 	void offer(const QString& key);
 	void offerAll();
 	void cleared();

@@ -131,8 +131,17 @@ void edits()
 		CHECK(!shown.item("hexEdit") && !shown.item("hexSave") && !shown.item("fileViewerWrite") && !shown.item("deviceFilesAccessHeading"));
 		const auto dots = menuOf(shown, true);
 		CHECK(dots.filter(QStringLiteral("dit")).isEmpty() && dots.filter(QStringLiteral("Undo")).isEmpty() && dots.contains(QStringLiteral("Download… Ctrl+S")));
-		// The bytes' own menu had this before: what is changed there is saved by the key that saves, and no window for a download comes.
+		// Nor in the bytes' own menu. Where a program lets them be changed all the same, the key that saves saves them, and no window for a download comes.
 		auto* content = shown.fileShown();
+		shown.viewer()->setProperty("mode", QStringLiteral("hex"));
+		CHECK(await([&] { return shown.item("fileViewerHex"); }));
+		shown.press(shown.item("fileViewerHex"), Qt::RightButton);
+		auto* grid = shown.viewer()->findChild<QObject*>(QStringLiteral("hexContextMenu"));
+		CHECK(grid && await([&] { return grid->property("opened").toBool(); }));
+		const auto bytes = words(grid);
+		CHECK(bytes.filter(QStringLiteral("dit")).isEmpty() && bytes.filter(QStringLiteral("aste")).isEmpty() && bytes.filter(QStringLiteral("Select a")).size() == 1);
+		shown.key(Qt::Key_Escape);
+		CHECK(await([&] { return !grid->property("visible").toBool(); }));
 		content->setEditing(true);
 		CHECK(content->overwrite(0, "@"));
 		shown.key(Qt::Key_S, Qt::ControlModifier);
@@ -198,6 +207,15 @@ void edits()
 	CHECK(await([&] { return shown.item("filesQuestionWrite"); }) && shown.text("filesQuestionWords").endsWith(QStringLiteral("Your edits are saved on this computer first.")));
 	shown.click("filesQuestionWrite");
 	CHECK(shown.idle() && await([&] { return shown.address.held(Who::Store, files::plan).startsWith('\x55'); }) && files::read(file) == shown.address.held(Who::Store, files::plan) && !content->modified());
+	// Locked over edits: nothing more is typed, and what is typed can be saved, or not.
+	types(shown, Qt::Key_7);
+	const auto typed = content->bytes();
+	shown.session->setAllowChanges(false);
+	CHECK(await([&] { return !shown.item("hexEdit") && !content->editing(); }) && content->modified());
+	shown.key(Qt::Key_8);
+	CHECK(content->bytes() == typed);
+	shown.session->setAllowChanges(true);
+	QMetaObject::invokeMethod(content, "discard");
 	// Back to what the device has, and that taken back.
 	types(shown, Qt::Key_6);
 	CHECK(menuOf(shown, true).contains(QStringLiteral("Restore the device's version…")));
@@ -330,9 +348,10 @@ void leaves()
 		content->setEditing(true);
 		CHECK(content->overwrite(0, "MINE") && !may() && asksOf(shown.window, plan));
 		answer(unsaved(shown.window), "reject");
-		CHECK(told(shown).isEmpty() && !may() && asksOf(shown.window, plan));
+		// Twice before the answer: each hears of it.
+		CHECK(told(shown).isEmpty() && !may() && asksOf(shown.window, plan) && !may());
 		answer(unsaved(shown.window), "discarded");
-		CHECK(await([&] { return told(shown) == QStringList{QStringLiteral("then")}; }, 1000) && may() && shown.window->isVisible() && shown.quiet());
+		CHECK(await([&] { return told(shown) == QStringList{QStringLiteral("then"), QStringLiteral("then")}; }, 1000) && may() && shown.window->isVisible() && shown.quiet());
 	}
 	// Qt.quit(), from the program's own menu.
 	{
@@ -447,6 +466,117 @@ void leavesOne()
 		answer(unsaved(shown.window), "discarded");
 		CHECK(gone(shown.window) && !first->modified() && !next->modified() && shown.quiet());
 	}
+}
+
+// ---- what a panel has shown, and shows no more ----
+void leavesGone()
+{
+	const QStringList plan{QStringLiteral("plan.csv")};
+	struct Way {
+		const char* name;
+		QString body, script;
+	};
+	const auto tabs = QStringLiteral("TelemetryFilesTabs { files: root.which }"), with = QStringLiteral("    property var which: dev.files\n    TelemetrySession { id: b; host: '127.0.0.1' }\n");
+	const std::vector<Way> ways{
+	    {"none", with + QStringLiteral("    ColumnLayout { anchors.fill: parent; ") + tabs + QStringLiteral(" }"), QStringLiteral("root.which = null")},
+	    {"another session's", with + QStringLiteral("    ColumnLayout { anchors.fill: parent; ") + tabs + QStringLiteral(" }"), QStringLiteral("root.which = b.files")},
+	    {"unloaded", with + QStringLiteral("    Loader { id: page; anchors.fill: parent; sourceComponent: ") + tabs + QStringLiteral(" }"), QStringLiteral("page.active = false")},
+	    {"popped", with + QStringLiteral("    StackView { id: pages; anchors.fill: parent; initialItem: Item {} Component { id: page; ") + tabs + QStringLiteral(" } Component.onCompleted: push(page) }"), QStringLiteral("pages.pop(null, StackView.Immediate)")}};
+	for (const auto& way : ways)
+		for (const bool writing : {false, true}) {
+			Shown shown(way.body, {.who = Who::Store, .more = changes});
+			auto* content = opens(shown, files::plan);
+			const auto file = copyIn(shown, files::plan);
+			if (writing) {
+				auto mine = files::read(file);
+				mine[500] = '#';
+				CHECK(files::write(file, mine));
+				ux::DeviceBytes::changed();
+				content->reload();
+				CHECK(shown.files->write(files::plan) && await([&] { return shown.item("filesQuestionWrite"); }));
+				shown.address.slow(300);
+				shown.click("filesQuestionWrite");
+				CHECK(await([&] { return !shown.files->writing().isEmpty(); }));
+			} else {
+				content->setEditing(true);
+				CHECK(content->overwrite(0, "MINE"));
+			}
+			shown.run(way.script);
+			QTest::qWait(50);
+			const bool closed = shown.window->close();
+			const bool asked = !closed && (writing ? await([&] { return in(shown.window, "filesCutNow") != nullptr; }, 1500) : asksOf(shown.window, plan));
+			if (!asked)
+				std::printf("  %s, %s: closed without a word\n", way.name, writing ? "a write" : "edits");
+			CHECK(asked);
+			if (writing) {
+				shown.click("filesCutWait");
+				CHECK(gone(shown.window, 10000) && shown.address.held(Who::Store, files::plan) == files::read(file));
+			} else {
+				answer(unsaved(shown.window), "accept");
+				CHECK(gone(shown.window) && files::read(file).startsWith("MINE"));
+			}
+			CHECK(shown.quiet());
+		}
+}
+
+// Two devices of one kind, one after the other at one address, and the same file of both open: what is offered over a copy is for its own device, and the question tells the two apart.
+void twoDevices()
+{
+	Shown shown(row, {.width = 1400, .who = Who::Store, .more = changes});
+	const auto edited = [&](Who who, const char* with) {
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle());
+		const auto place = shown.dir.filePath(QStringLiteral("devices/") + files::folderOf(who) + files::plan);
+		auto* content = shown.files->opened()->contentFor(place);
+		CHECK(content);
+		content->setEditing(true);
+		CHECK(content->overwrite(0, with) && content->save().isEmpty());
+		return place;
+	};
+	const auto first = edited(Who::Store, "FIRST");
+	// And the first one's own file beside it.
+	shown.address.change(Who::Store, files::plan, '!');
+	CHECK(shown.files->openBeside(files::plan) && shown.idle() && await([&] { return shown.item("fileNoteReplace"); }));
+	const auto latest = shown.fileShown()->localFile();
+	CHECK(latest != first);
+	shown.address.turn(Who::OtherStore);
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+	shown.connects();
+	const auto second = edited(Who::OtherStore, "OTHER");
+	CHECK(shown.tabs().size() == 3 && shown.fileShown()->localFile() == second && await([&] { return shown.item("fileViewerWrite") && shown.item("fileViewerWrite")->isEnabled(); }));
+	// Its own: by name and by what tells it from the other.
+	shown.click("fileViewerWrite");
+	CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+	const auto title = shown.root->findChild<QObject*>(QStringLiteral("filesQuestion"))->property("title").toString();
+	std::printf("  %s\n", qPrintable(title));
+	CHECK(title.contains(QStringLiteral("S-0002")));
+	shown.key(Qt::Key_Escape);
+	CHECK(await([&] { return !shown.item("filesQuestionWrite"); }));
+	const auto front = [&](const QString& place) {
+		for (auto* each : shown.tabs())
+			if (each->property("place").toString() == place)
+				shown.press(each);
+		CHECK(await([&] { return shown.fileShown() && shown.fileShown()->localFile() == place; }));
+	};
+	// The first one's own file has nothing to do with this one: it does not go over any copy now.
+	front(latest);
+	CHECK(await([&] { return shown.item("fileNoteOpenCopy"); }) && !shown.item("fileNoteReplace"));
+	// The first one's copy in front, and it is not there: neither the button, nor the menu, nor the keys, nor a call that names it.
+	front(first);
+	// And the list, which is this one's, has not chosen its file of the same path.
+	CHECK(shown.files->list()->selectedPaths().isEmpty());
+	std::printf("  %s\n", qPrintable(shown.item("fileViewerWrite") ? shown.text("fileViewerWrite", "disabledReason") : QStringLiteral("no button")));
+	CHECK(!shown.item("fileViewerWrite") || !shown.item("fileViewerWrite")->isEnabled());
+	shown.press(shown.tabs()[0], Qt::RightButton);
+	auto* item = shown.root->findChild<QObject*>(QStringLiteral("fileTabMenuWrite"));
+	CHECK(item && !item->property("enabled").toBool());
+	shown.key(Qt::Key_Escape);
+	const auto before = shown.address.written();
+	QMetaObject::invokeMethod(shown.viewer(), "writeRequested");
+	QTest::qWait(50);
+	CHECK(shown.files->question().isEmpty() && shown.address.written() == before);
+	// Nor is the second one's file read into the first one's copy, or the other way, from the line over the device's own.
+	CHECK(files::read(first).startsWith("FIRST") && files::read(second).startsWith("OTHER") && shown.quiet());
 }
 
 // ---- in the middle of a write ----
@@ -567,6 +697,6 @@ void leavesWriting()
 
 const std::vector<std::pair<const char*, void (*)()>>& files::leavingScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}, {"panel-leaves-gone", leavesGone}, {"panel-two-devices", twoDevices}};
 	return all;
 }

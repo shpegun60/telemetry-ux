@@ -89,6 +89,8 @@ ThemedPane {
     // Whether a copy can be changed here. Without it nothing says Restore, and Save a copy as… is there only where it is
     // another thing than Download: what is shown is not what the device has, or the device is away.
     property bool changesOffered: true
+    // Taken away while somebody types: what is typed so far stays, to be saved or discarded.
+    onChangesOfferedChanged: if (!changesOffered && !editToolsShown && content && content.editing) content.editing = false
     // Read again asks about edits not saved, for they would go. False where the host opens the device's file beside them.
     property bool reloadAsks: true
     // Where Save a copy as… begins; empty: at the copy itself. copySaved() says where one went.
@@ -937,6 +939,7 @@ ThemedPane {
                 id: hexPane
                 content: viewer.content
                 restoreOffered: viewer.changesOffered
+                editOffered: viewer.changesOffered || viewer.editToolsShown
                 onCopySaved: localFile => viewer.copySaved(localFile)
                 // A copy that could not be saved says why in Hex.
                 onCopyProblem: viewer.mode = "hex"

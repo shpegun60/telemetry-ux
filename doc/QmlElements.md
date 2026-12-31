@@ -627,6 +627,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
 | `write(path)`, `whyNotWrite(path)`, `writes` | asks, and writes the copy of a file to the device; why that is not to be had now, a few words, "" where it is; whether the session allows changes at all |
 | `writeBlocked` | why this program does not write just now, in a few words of its own: `files.writeBlocked: pump.running ? "the pump is running" : ""`. It holds until the first byte has left, also after an answer |
+| `device` | who is connected, as a question names it: "Pump 3", and "Pump 3, ID L-0002" where there is another one of that name |
 | `writing` | the files that are on their way to the device now, or wait their turn, by their paths |
 | `writeAgain(id)`, `writingChanged()` | one that did not end well, by its row in `transfers`, once more: asked about like the first; when to ask `whyNotWrite()` again |
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
@@ -668,7 +669,7 @@ list has a column for what the device allows, `rws`: read, written, and kept ove
 
 **A window asks before it closes** over edits that are not saved, *Save*, *Discard* or *Cancel*, and when the program would end while a copy is on its way to the device: *Wait for it to end*, and it closes by itself then, or
 *Close now*, or *Cancel*. If that write does not end well the window stays and says why. The two panels do it without a line of yours, for the cross of the window and for `Qt.quit()`, and before your own `onClosing`, which runs once,
-when the window really closes. One of several windows is asked about its edits only where no other one shows them, and a write goes on in those that stay. `Qt.exit()` asks nobody. For that, and for a program that goes on to
+when the window really closes. What a panel has shown once is asked about as long as its session is there, also when the panel shows another one's files by then, or its page is gone. One of several windows is asked about its edits only where no other one shows them, and a write goes on in those that stay. `Qt.exit()` asks nobody. For that, and for a program that goes on to
 something else in the same window, there is `mayClose()`:
 
 ```qml
@@ -679,7 +680,7 @@ It is `true` where nothing is lost. Else it asks, and calls the function once it
 
 ### A copy back to the device
 
-`Device.files.write("/cfg/settings.csv")`, or *Write to the device…* on the open file. The session has to say `allowChanges: true`, the firmware has to let the file be written, and the copy has to be as long as the device's file. Then
+`Device.files.write("/cfg/settings.csv")`, or *Write to the device…* on the open file, for the device that this copy is of and no other: a window that has a copy in front says which one it means, `write(path, copy)`, and where another device is there nothing is asked and nothing goes. The session has to say `allowChanges: true`, the firmware has to let the file be written, and the copy has to be as long as the device's file. Then
 
 1. a person is asked, every time, with what is different: "limit: 21.5 on the device, 23 in your copy", or how many bytes. In a program without the two panels nobody is until it handles `asked` for `question.what === "write"` and answers `TelemetryFiles.Write`; until then the call is `false`;
 2. edits of the copy that are not saved are saved;
@@ -697,7 +698,7 @@ It is `true` where nothing is lost. Else it asks, and calls the function once it
 | whole, and then the line was cut | it says "not checked": nobody knows whether the device keeps it. *Write again* looks |
 | the device says that it has taken it, and reads back something else | a warning: it may have made its own of it. After one that stopped part way an error, for it may be part old, part new still |
 
-Each of them stays among the problems until the file is written whole and has read back the same; whoever has ended it, the line, the program or a person's *Cancel*. The way on goes on with what was ordered last: after *Put back what it had* that is *Put it back again*, and *Write your
+Each of them stays among the problems until the file is written whole and has read back the same, also when Transfers is tidied, for as long as the program runs: started anew it knows nothing of it, and the old file is in `device versions`. It is there whoever has ended it: the line, the program or a person's *Cancel*. The way on goes on with what was ordered last: after *Put back what it had* that is *Put it back again*, and *Write your
 copy* only where it is chosen by that name. What goes there are the very bytes that were asked about.
 
 Nothing goes again by itself, and the copy for one device cannot go to another: each has [a folder of its own](#which-device-it-is), and `write()` takes the one of the device that is there. Of a device without an ID the question says so.

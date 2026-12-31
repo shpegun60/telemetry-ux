@@ -36,8 +36,9 @@ holds, the copy, and what was kept of the device's.
 | `write-cut` | the line cut at every place, a refusal at the first piece and later, a device that cannot keep it, one that starts anew: what is said, that nothing goes by itself, and both ways on |
 | `write-moved`, `write-held`, `write-same` | after the answer and before the first byte: the folder of the copies is another one, the program has a reason of its own, another tool writes into the copy. What the device had is kept or nothing goes; what goes is what was asked about |
 | `write-ends`, `write-ignored` | cut, closed or cancelled at 75 moments: where the device's file is part old, part new, that is said and stays; a device that says it has taken the file, and has not |
+| `write-figures`, `write-way-back`, `write-tidied`, `write-raced` | what a colleague has made of the figures of two of ours is his; what the device had can go back where the copy cannot go; Transfers are tidied, and nothing of it is forgotten; a copy is opened while the old file goes back |
 | `write-back`, `write-anew`, `write-colleague` | what goes on after a put back that did not end well, after a new order, and after a colleague was at it: what goes back is what the last write replaced |
-| `write-orders` | 40 runs of 30 events, two devices of one kind at one address: no byte without an answer, what was replaced is on this computer, a file that is part old, part new is among the problems, and what ended well is what was asked about. `TELEMETRY_SEEDS`, `TELEMETRY_SEED` as for `orders` |
+| `write-orders` | 40 runs of 30 events, two devices of one kind at one address: no byte without an answer, what was replaced is on this computer, a file that is part old, part new is among the problems, what ended well is what was asked about, and what is put back is what the last write had replaced. `TELEMETRY_SEEDS`, `TELEMETRY_SEED` as for `orders` |
 | `write-other` | another device at that address, and one that says no ID |
 | `write-goodbye` | the session taken away by whoever hears of a write, at each step |
 
@@ -91,6 +92,8 @@ looked for.
 | `panel-write` | no word of writing where the program does not change the device; the button and why it is off, the question by values, and after a stop and a colleague's change; narrow |
 | `panel-edits`, `panel-own-undo`, `panel-own-write` | *Edit*, *Save*, *Discard*, *Restore* and Undo, on the line and in the menus, no two on one letter; Ctrl+S never downloads over edits; what is kept is only looked at; a window with an Undo of its own, and one that writes by itself ([`leaving.cpp`](leaving.cpp)) |
 | `panel-leaves`, `panel-leaves-one` | a window that closes over edits, each answer and the file after it, one that cannot be saved, `Qt.quit()`, `mayClose()`; two windows, two devices |
+| `panel-leaves-gone` | what a panel has shown is asked about too when it shows another session's files, or none, or its page is unloaded |
+| `panel-two-devices` | two devices of one kind, the same file of both open: neither the button, nor the menu, the list or the line over it takes the one for the other, and the question tells them apart |
 | `panel-leaves-writing` | the program ends in the middle of a write: to wait, to stay, to close now, and one that is cut or refused while it is waited for |
 | `panel-other-device` | two pumps of one kind at one address, the same file of both open: with the one's in front the other's copy and the other's list are left alone |
 | `panel-menus`, `panel-keys`, `panel-folded` | a menu whose row or tab goes; the keys, also beside a window's own; the list on one line |

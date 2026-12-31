@@ -65,6 +65,8 @@ public:
 	qint64 written() const;
 	QByteArray held(Who who, const QString& path) const;
 	void restart(Who who);
+	// Somebody has written that there, by another way.
+	void puts(Who who, const QString& path, const QByteArray& bytes);
 
 private:
 	struct Impl;

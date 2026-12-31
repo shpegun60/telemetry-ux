@@ -612,11 +612,14 @@ member Telemetry Telemetry/TelemetryFiles 1.0 method openBeside(path: QString) -
 member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString, putBack: bool) -> QString
+member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString, putBack: bool, copy: QString) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method write(path: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method write(path: QString, copy: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method writeAgain(id: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 property available: bool readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property awaiting: QStringList readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property connectionNumber: int readonly
+member Telemetry Telemetry/TelemetryFiles 1.0 property device: QString readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property deviceLabel: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property folder: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property list: telemetry::ux::DeviceFilesModel readonly pointer
@@ -2220,6 +2223,7 @@ qml Telemetry.UX HexPane.qml function save()
 qml Telemetry.UX HexPane.qml function saveCopy()
 qml Telemetry.UX HexPane.qml function startEditing()
 qml Telemetry.UX HexPane.qml function stopEditing()
+qml Telemetry.UX HexPane.qml property bool editOffered
 qml Telemetry.UX HexPane.qml property bool inspectorActive
 qml Telemetry.UX HexPane.qml property bool inspectorOpen
 qml Telemetry.UX HexPane.qml property bool replacing

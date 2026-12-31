@@ -156,6 +156,8 @@ FocusScope {
     signal copyProblem(string problem)
     // Restore the device's version is on offer in the host's menus.
     property bool restoreOffered: true
+    // Editing is on offer in the bytes' own menu, and by their keys. May still change.
+    property bool editOffered: true
     // The folder it begins in; empty: the copy's own place and name.
     property url saveFolder
     signal copySaved(string localFile)
@@ -194,7 +196,7 @@ FocusScope {
     Shortcut {
         sequence: "Ctrl+H"
         // Only while the hex view has the keyboard; without Edit it says why.
-        enabled: pane.visible && pane.activeFocus && !!pane.content && grid.size > 0
+        enabled: pane.editOffered && pane.visible && pane.activeFocus && !!pane.content && grid.size > 0
         onActivated: pane.openReplace()
     }
     Shortcut {
@@ -280,6 +282,8 @@ FocusScope {
             objectName: "hexEditItem"
             text: pane.content && pane.content.editing ? qsTr("Stop &editing")
                 : pane.readOnly.length > 0 ? qsTr("&Edit bytes (read-only)") : qsTr("&Edit bytes")
+            visible: pane.editOffered
+            height: visible ? implicitHeight : 0
             enabled: grid.size > 0 && pane.readOnly.length === 0
             onTriggered: pane.content.editing ? pane.content.editing = false : pane.startEditing()
         }
@@ -287,16 +291,23 @@ FocusScope {
             objectName: "hexPasteItem"
             text: pane.readOnly.length > 0 ? qsTr("&Paste over the bytes (read-only)\tCtrl+V")
                                            : qsTr("&Paste over the bytes\tCtrl+V")
+            visible: pane.editOffered
+            height: visible ? implicitHeight : 0
             enabled: !!pane.content && pane.content.editing && grid.size > 0
             onTriggered: grid.paste()
         }
         MenuItem {
             objectName: "hexReplaceItem"
             text: pane.readOnly.length > 0 ? qsTr("Repl&ace… (read-only)\tCtrl+H") : qsTr("Repl&ace…\tCtrl+H")
+            visible: pane.editOffered
+            height: visible ? implicitHeight : 0
             enabled: !!pane.content && pane.content.editing && grid.size > 0
             onTriggered: pane.openReplace()
         }
-        MenuSeparator {}
+        MenuSeparator {
+            visible: pane.editOffered
+            height: visible ? implicitHeight : 0
+        }
         MenuItem {
             text: qsTr("&Copy\tCtrl+C")
             enabled: grid.size > 0

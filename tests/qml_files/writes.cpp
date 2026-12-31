@@ -4,6 +4,7 @@
 // the device that nobody had ordered. MIT.
 #include "Program.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QDirIterator>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QRegularExpression>
@@ -138,6 +139,9 @@ void writeAsked()
 	// Edits that are not saved are counted in, saved, and go along.
 	CHECK(await([&] { return !p.session.connected(); }) && p.joins());
 	auto* content = p.files.opened()->contentFor(p.copy(plan));
+	// One file has one tab, however it is opened: with two there would be two of its edits.
+	const auto tabs = p.files.opened()->rowCount();
+	CHECK(p.files.opened()->open(p.copy(plan)) == p.files.opened()->rowOf(p.copy(plan)) && p.files.opened()->rowCount() == tabs && p.files.opened()->contentFor(p.copy(plan))->devicePath() == plan);
 	content->reload();
 	content->setEditing(true);
 	CHECK(content->overwrite(20, "&") && p.files.write(plan) && p.asksToWrite() && p.fact("edited").toBool() && p.fact("changed").toLongLong() == 1);
@@ -269,7 +273,12 @@ void writeCut()
 				p.presses();
 			CHECK(p.asksToWrite(after));
 			const auto before = p.fact("before").toString();
-			CHECK(p.quiet() && p.address.written() == sent && before == p.kept().value(0));
+			CHECK(p.quiet() && p.address.written() == sent && before == (refusedAtOnce ? QString{} : p.kept().value(0)));
+			// Nothing was touched: there is nothing to put back, and whoever answers that all the same has said no.
+			if (refusedAtOnce && back) {
+				CHECK(p.answer(Files::PutBack) && p.idle() && p.quiet() && p.address.written() == sent && p.troubles().size() == 1);
+				continue;
+			}
 			// On from here: the copy once more, or what had been there.
 			CHECK(p.answer(back ? Files::PutBack : Files::Write) && p.idle());
 			QTest::qWait(30);
@@ -277,7 +286,7 @@ void writeCut()
 				std::printf("  %s, %s: the device has %s, %lld bytes came, %s; %s\n", wrongNames[each], back ? "put back" : "again", now == mine ? "mine" : now == old ? "its own" : "neither", p.address.written() - sent,
 				            qPrintable(p.troubles().join(QStringLiteral(" | "))), qPrintable(p.files.problem()));
 			CHECK(p.address.held(Who::Store, plan) == (back ? old : mine) && p.address.written() == sent + everything);
-			CHECK(p.troubles().isEmpty() && files::read(p.copy(plan)) == mine && files::read(before) == old && p.files.question().isEmpty());
+			CHECK(p.troubles().isEmpty() && files::read(p.copy(plan)) == mine && files::read(p.kept().value(0)) == old && p.files.question().isEmpty());
 			// The copy is told what the device has now.
 			const auto state = Transfers::copyState(p.copy(plan), plan);
 			CHECK(state.value(QStringLiteral("known")).toBool() && state.value(QStringLiteral("differs")).toLongLong() == (back ? 1 : 0));
@@ -317,12 +326,16 @@ void writeOther()
 		p.presses();
 		CHECK(p.quiet() && p.files.question().isEmpty() && p.address.written() == sent && p.address.held(Who::OtherStore, plan) == bytesOf(Who::OtherStore, plan));
 		std::printf("  %s\n", qPrintable(p.files.problem()));
-		CHECK(p.files.problem().startsWith(QStringLiteral("plan.csv was not written: it was ordered for Store, ID S-0001, and this is Store, ID S-0002.")) && p.troubles().value(0) == said);
+		CHECK(p.files.problem().startsWith(QStringLiteral("plan.csv was not written: it was ordered for Store, ID S-0001, and this is Store, ID S-0002.")));
+		// Two of one name now: the trouble says whose it is so that they can be told apart.
+		auto byId = said;
+		byId.replace(QStringLiteral("Store ("), QStringLiteral("Store, ID S-0001 ("));
+		CHECK(await([&] { return p.troubles().value(0) == byId; }, 2000));
 		CHECK(!p.files.writeAgain(p.files.transfers()->idAt(p.files.transfers()->rowCount() - 1)) && !p.files.write(plan));
 		CHECK(p.files.problem().contains(QStringLiteral("there is no copy of it on this computer yet")));
 		// Its own is its own; and the first one's trouble is not settled by it.
 		(void)p.edits(plan, '=');
-		CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.address.written() == sent + everything && p.troubles() == QStringList{said});
+		CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.address.written() == sent + everything && p.troubles() == QStringList{byId});
 		// The first one again: by the same file, written whole.
 		p.whom = Who::Store;
 		p.address.turn(Who::Store);
@@ -556,6 +569,14 @@ void writeAnew()
 	CHECK(files::write(p.copy(plan), mine) && p.answer(Files::Cancel) && p.files.writeAgain(first) && p.asksToWrite("partial") && p.fact("other").toBool());
 	CHECK(p.answer(Files::PutBack) && p.idle() && p.address.held(Who::Store, plan) == old && p.troubles().isEmpty());
 	CHECK(p.files.writeAgain(first) && p.asksToWrite() && p.fact("before").toString().isEmpty() && !p.fact("back").toBool() && p.answer(Files::Cancel));
+	// One that came there whole, and nobody heard of it: the next one that stops part way has replaced that, and not what stood there before both.
+	CHECK(files::write(p.copy(plan), mine) && p.files.write(plan) && p.asksToWrite());
+	p.address.goesWrong(Wrong::LosesSave);
+	CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }) && p.address.held(Who::Store, plan) == mine && p.joins());
+	CHECK(files::write(p.copy(plan), later) && p.files.write(plan) && p.asksToWrite());
+	p.address.goesWrong(Wrong::RefusesLater);
+	CHECK(p.answer(Files::Write) && p.idle() && p.asksToWrite("partial") && files::read(p.fact("before").toString()) == mine);
+	CHECK(p.answer(Files::PutBack) && p.idle() && p.address.held(Who::Store, plan) == mine && p.troubles().isEmpty());
 }
 
 // What goes back is what the last write had replaced: not what stood there before a colleague was at it.
@@ -670,12 +691,138 @@ void writeSame()
 	CHECK(p.files.problem().contains(QStringLiteral("was changed on this computer")) && p.troubles().size() == 1);
 }
 
+// What the second look at it found.
+
+// Every figure of it is one of ours, and the number is not: a colleague has made it of what stood there. That is his, and is asked about.
+void writeFigures()
+{
+	Writer p;
+	CHECK(p.joins());
+	const auto old = bytesOf(Who::Store, note);
+	auto mine = p.edits(note, '#');
+	mine[2] = '#';
+	CHECK(files::write(p.copy(note), mine) && p.files.write(note) && p.asksToWrite());
+	p.address.goesWrong(Wrong::LosesReadBack);
+	CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }) && p.address.held(Who::Store, note) == mine && p.joins());
+	auto his = mine;
+	his[2] = old[2];
+	p.address.puts(Who::Store, note, his);
+	const auto sent = p.address.written();
+	p.presses();
+	CHECK(p.asksToWrite("unchecked") && p.answer(Files::Write) && p.idle() && p.asksToWrite("changed") && p.address.written() == sent && p.address.held(Who::Store, note) == his);
+	// Told to, it goes; and what goes back after it is his.
+	CHECK(p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, note) == mine && p.troubles().isEmpty());
+	// Of a longer one a piece is whole or not at all: a colleague's in the middle of one is seen.
+	const auto plans = p.edits(plan, '#').replace("20.5", "20.4");
+	CHECK(files::write(p.copy(plan), plans) && p.files.write(plan) && p.asksToWrite());
+	p.address.goesWrong(Wrong::RefusesLater);
+	CHECK(p.answer(Files::Write) && p.idle() && p.asksToWrite("partial"));
+	auto part = p.address.held(Who::Store, plan);
+	const auto was = bytesOf(Who::Store, plan);
+	int at = 0;
+	while (plans[at] == was[at])
+		++at;
+	CHECK(at < 1024 && part[at] == plans[at]);
+	part[at] = was[at];
+	p.address.puts(Who::Store, plan, part);
+	CHECK(p.answer(Files::PutBack) && p.idle() && p.asksToWrite("changed") && p.fact("back").toBool() && p.address.held(Who::Store, plan) == part);
+}
+
+// The copy cannot go: it is the same as the device's file by now, or gone, or of another length. What the device had can go back all the same.
+void writeWayBack()
+{
+	const auto old = bytesOf(Who::Store, plan);
+	for (int way = 0; way < 3; ++way) {
+		Writer p;
+		CHECK(p.joins());
+		(void)p.edits(plan, '#').replace("20.5", "20.4");
+		auto mine = files::read(p.copy(plan));
+		mine.replace("20.5", "20.4");
+		CHECK(files::write(p.copy(plan), mine) && p.files.write(plan) && p.asksToWrite());
+		p.address.goesWrong(Wrong::RefusesLater);
+		CHECK(p.answer(Files::Write) && p.idle() && p.asksToWrite("partial") && p.answer(Files::Cancel));
+		const auto mixed = p.address.held(Who::Store, plan);
+		if (way == 0) {
+			CHECK(p.files.replaceCopy(plan) && await([&] { return p.fact("what") == QStringLiteral("copy"); }) && p.answer(Files::Replace) && p.idle() && files::read(p.copy(plan)) == mixed);
+		} else if (way == 1) {
+			CHECK(QFile::remove(p.copy(plan)));
+		} else {
+			CHECK(files::write(p.copy(plan), "short"));
+		}
+		ux::DeviceBytes::changed();
+		p.presses();
+		const bool asked = p.asksToWrite("partial");
+		if (!asked)
+			std::printf("  way %d: %s\n", way, qPrintable(p.files.problem()));
+		CHECK(asked && files::read(p.fact("before").toString()) == old);
+		// The copy is no answer then, and says why; the other one is.
+		const auto sent = p.address.written();
+		CHECK(!p.files.whyNotWrite(plan).isEmpty() && p.files.whyNotWrite(plan, true).isEmpty() && p.answer(Files::Write) && p.quiet() && p.address.written() == sent);
+		p.presses();
+		CHECK(p.asksToWrite("partial") && p.answer(Files::PutBack) && p.idle() && p.address.held(Who::Store, plan) == old && p.troubles().isEmpty());
+	}
+}
+
+// The list of transfers is tidied up: what the device's file is, and what it had, is known all the same.
+void writeTidied()
+{
+	const auto old = bytesOf(Who::Store, plan);
+	Writer p;
+	CHECK(p.joins());
+	const auto mine = p.edits(plan, '#');
+	CHECK(p.files.write(plan) && p.asksToWrite());
+	p.address.goesWrong(Wrong::RefusesLater);
+	CHECK(p.answer(Files::Write) && p.idle() && p.asksToWrite("partial") && p.answer(Files::Cancel) && p.troubles().size() == 1);
+	const auto said = p.troubles();
+	p.files.transfers()->clearFinished();
+	QTest::qWait(5);
+	CHECK(p.files.transfers()->rowCount() == 0 && p.troubles() == said && lines(p.session.log()).filter(QStringLiteral("Resolved")).isEmpty());
+	// The button, and not the link of the problem: stopped once more, what it had is what stood there before both.
+	CHECK(p.files.write(plan) && p.asksToWrite());
+	p.address.goesWrong(Wrong::RefusesLater);
+	CHECK(p.answer(Files::Write) && p.idle() && p.asksToWrite("partial") && files::read(p.fact("before").toString()) == old && p.answer(Files::Cancel));
+	p.files.transfers()->clearFinished();
+	p.presses();
+	CHECK(p.asksToWrite("partial") && p.answer(Files::PutBack) && p.idle() && p.address.held(Who::Store, plan) == old && p.troubles().isEmpty() && files::read(p.copy(plan)) == mine);
+	// Settled, it goes with the next tidying.
+	p.files.transfers()->clearFinished();
+	CHECK(p.troubles().isEmpty() && p.files.transfers()->rowCount() == 0);
+}
+
+// Opened while what the device had is on its way back: the copy was the device's when that was decided, and is the only one of a person's when it is read.
+void writeRaced()
+{
+	for (int wait = 0; wait < 12; ++wait) {
+		Writer p;
+		CHECK(p.joins());
+		const auto mine = p.edits(plan, '#');
+		CHECK(p.files.write(plan) && p.asksToWrite());
+		p.address.goesWrong(Wrong::Full);
+		CHECK(p.answer(Files::Write) && p.idle() && p.troubles().size() == 1);
+		p.presses();
+		CHECK(p.asksToWrite("unkept"));
+		p.address.slow(1);
+		(void)p.answer(Files::PutBack);
+		QTest::qWait(wait);
+		(void)p.files.open(plan);
+		p.address.slow(0);
+		CHECK(p.idle());
+		bool here = false;
+		for (QDirIterator each(p.dir.path(), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
+			here = here || files::read(each.next()) == mine;
+		if (!here)
+			std::printf("  opened %d ms after it: what the person wrote is nowhere\n", wait);
+		CHECK(here);
+	}
+}
+
 // Any order of all that a person, a colleague, another program, the line and the device can do, over two devices of one kind at one address. Whatever that is: no byte comes to a device
-// without an answer before it; what was replaced there is on this computer; a file that is part old, part new by us is among the problems; and what ended well is what was asked about.
+// without an answer before it; what was replaced there is on this computer; a file that is part old, part new by us is among the problems; what ended well is what was asked about; and what
+// is put back is, byte for byte, what the last write had replaced.
 void writeOrders()
 {
 	const int seeds = qEnvironmentVariableIntValue("TELEMETRY_SEEDS") > 0 ? qEnvironmentVariableIntValue("TELEMETRY_SEEDS") : 40, first = qEnvironmentVariableIntValue("TELEMETRY_SEED");
-	int answers = 0, touched = 0, mixtures = 0, good = 0;
+	int answers = 0, touched = 0, mixtures = 0, good = 0, backs = 0;
 	for (int seed = first; seed < first + seeds; ++seed) {
 		QRandomGenerator chance(static_cast<quint32>(seed + 1));
 		const auto one = [&](int of) { return int(chance.bounded(of)); };
@@ -684,6 +831,8 @@ void writeOrders()
 		CHECK(p.joins() && p.files.open(plan) && p.idle());
 		// What each device has had there as a whole.
 		QHash<int, QList<QByteArray>> wholes{{int(Who::Store), {bytesOf(Who::Store, plan)}}, {int(Who::OtherStore), {bytesOf(Who::OtherStore, plan)}}};
+		// What the last write that touched it had replaced; what it has left there, while that is not settled.
+		QHash<int, QByteArray> replaced, left;
 		const auto held = [&] { return p.address.held(p.whom, plan); };
 		const auto onDisk = [&](const QByteArray& bytes) {
 			for (QDirIterator each(p.dir.path(), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
@@ -765,12 +914,16 @@ void writeOrders()
 			QTest::qWait(1);
 			(void)await([&] { return p.files.question().isEmpty() || (!p.asked.isEmpty() && p.asked.last().value(QStringLiteral("number")) == p.fact("number")); }, 500);
 			const auto had = held();
-			bool ordered = false;
+			bool ordered = false, back = false;
 			if (!p.files.question().isEmpty()) {
 				const bool write = p.fact("what") == QStringLiteral("write");
-				const auto how = std::array{Files::Write, Files::Write, Files::Write, Files::PutBack, Files::PutBack, Files::Cancel, Files::Replace}[std::size_t(one(7))];
+				auto how = std::array{Files::Write, Files::Write, Files::Write, Files::PutBack, Files::PutBack, Files::Cancel, Files::Replace}[std::size_t(one(7))];
 				const auto wasBefore = p.fact("before").toString();
+				// As often as not where that is to be had.
+				if (write && !wasBefore.isEmpty() && one(2) == 0)
+					how = Files::PutBack;
 				ordered = write && (how == Files::Write || (how == Files::PutBack && !wasBefore.isEmpty()));
+				back = ordered && how == Files::PutBack;
 				asked = ordered ? files::read(how == Files::PutBack ? wasBefore : p.copy(plan)) : QByteArray{};
 				const auto* content = p.files.opened()->contentFor(p.copy(plan));
 				CHECK(!ordered || !content || !content->modified());
@@ -800,6 +953,11 @@ void writeOrders()
 			p.address.slow(0);
 			QTest::qWait(2);
 			const auto now = held();
+			if (qEnvironmentVariableIsSet("TELEMETRY_TELLS")) {
+				const auto sum = [](const QByteArray& bytes) { return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().left(5); };
+				std::printf("  %2d %-28s device %s -> %s, copy %s, asked %s, replaced %s, left %s | %s | %s\n", step, qPrintable(told.value(told.size() - 1)), sum(before).constData(), sum(now).constData(), sum(files::read(p.copy(plan))).constData(),
+				            asked.isEmpty() ? "-" : sum(asked).constData(), sum(replaced.value(int(p.whom))).constData(), sum(left.value(int(p.whom))).constData(), qPrintable(p.files.transfers()->rowCount() > 0 ? p.files.transfers()->index(p.files.transfers()->rowCount() - 1).data(Transfers::ResultRole).toString() : QString{}), qPrintable(p.ended.join(QLatin1Char(' ')).left(90)));
+			}
 			if (!ordered && p.address.written() != sent)
 				fails("written without an order");
 			if (ordered) {
@@ -810,11 +968,33 @@ void writeOrders()
 				}
 				if (!wholes[int(p.whom)].contains(asked))
 					wholes[int(p.whom)] << asked;
-				if (p.ended.contains(plan + QStringLiteral(": "))) {
+				const bool well = p.ended.contains(plan + QStringLiteral(": "));
+				const int who = int(p.whom);
+				if (well) {
 					++good;
 					if (now != asked)
 						fails("well, and it is something else");
 				}
+				if (back && well) {
+					++backs;
+					if (replaced.contains(who) && now != replaced[who]) {
+						// Whose is it, and how far from it?
+						int from = 0;
+						while (now[from] == replaced[who][from])
+							++from;
+						std::printf("  what goes back differs at %d; it was left so: %d, had %d\n", from, left.value(who) == had, wholes[who].contains(had));
+						fails("another one goes back than the last write had replaced");
+					}
+				}
+				// Also one that the device has taken and does not have: its bytes came.
+				const bool came = p.address.written() != sent;
+				// A mixture that ours have left is nobody's file: what was there before it goes back.
+				if (came && !back && (left.value(who) != had || wholes[who].contains(had)))
+					replaced[who] = had;
+				if (well)
+					left.remove(who);
+				else if (came)
+					left[who] = now;
 			}
 			if (!wholes[int(p.whom)].contains(now)) {
 				++mixtures;
@@ -825,7 +1005,7 @@ void writeOrders()
 				CHECK(p.joins());
 		}
 	}
-	std::printf("  %d answers, %d writes that touched a file, %d ended well, %d times part of each\n", answers, touched, good, mixtures);
+	std::printf("  %d answers, %d writes that touched a file, %d ended well, %d of them put back, %d times part of each\n", answers, touched, good, backs, mixtures);
 	CHECK(first != 0 || (touched > 40 && mixtures > 20 && good > 20));
 }
 } // namespace
@@ -833,6 +1013,6 @@ void writeOrders()
 const std::vector<std::pair<const char*, void (*)()>>& files::writeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}, {"write-goodbye", writeGoodbye},
-	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-orders", writeOrders}};
+	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-orders", writeOrders}};
 	return all;
 }

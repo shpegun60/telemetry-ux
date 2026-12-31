@@ -22,6 +22,7 @@ Dialog {
         property bool failed: false
         // Kept while the window goes.
         property var paths: []
+        property string to: ""
         function look() {
             if (!dialog.visible)
                 return
@@ -40,6 +41,7 @@ Dialog {
         own.waits = false
         own.failed = false
         own.paths = files.writing
+        own.to = files.device.length > 0 ? files.device : qsTr("the device")
     }
     Connections {
         target: dialog.visible ? dialog.files : null
@@ -53,7 +55,8 @@ Dialog {
     anchors.centerIn: parent
     width: Math.max(264, Math.min(33 * Type.bodyPixels, (parent ? parent.width : 440) - 2 * Type.groupSpacing))
     modal: true
-    title: own.paths.length === 1 ? qsTr("%1 is being written to the device").arg(Panels.nameOf(own.paths[0])) : qsTr("%L1 files are being written to the device").arg(own.paths.length)
+    // To which one: there may be several, and of one kind.
+    title: own.paths.length === 1 ? Panels.fill(qsTr("%1 is being written to %2"), Panels.nameOf(own.paths[0]), own.to) : Panels.fill(qsTr("%1 files are being written to %2"), own.paths.length, own.to)
     onOpened: wait.forceActiveFocus(Qt.TabFocusReason)
     onRejected: stays()
 

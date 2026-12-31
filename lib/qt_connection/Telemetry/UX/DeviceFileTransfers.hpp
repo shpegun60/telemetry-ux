@@ -325,6 +325,8 @@ public:
 	void setWriteAgain(WriteAgain again) { writeAgain_ = std::move(again); }
 	// upload() of bytes that the caller has read: they go, whatever stands in localFile by then. May still change.
 	int uploadBytes(const QString& path, int fileIndex, const QString& localFile, const QByteArray& bytes, const QString& deviceFolder, bool overwrite, QObject* viewer);
+	// The largest piece that a file is written in to the device that is connected, 0 without one: each is there whole or not at all. May still change.
+	int pieceSize() const;
 	// Whether a file may still be read to be shown at localFile, by the row's id: asked as its read begins, and again before
 	// it takes its place, which may be minutes later, or a retry() of an old row. A reason in words ends the row Failed with
 	// that, and nothing is written there. It destroys nothing of this model. May still change.

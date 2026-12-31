@@ -995,11 +995,27 @@ void OpenFiles::addCodec(FileCodec codec)
 
 QStringList OpenFiles::modifiedNames() const
 {
-	QStringList names;
+	QStringList names, places;
 	for (const auto& file : files_)
-		if (file->modified())
+		if (file->modified()) {
 			names << QFileInfo(file->devicePath().isEmpty() ? file->localFile() : file->devicePath()).fileName();
-	return names;
+			places << file->localFile();
+		}
+	// Of two of one name, of two devices perhaps, the nearest folder that is not the other's too.
+	auto told = names;
+	for (qsizetype one = 0; one < names.size(); ++one)
+		for (qsizetype other = 0; other < names.size(); ++other) {
+			if (other == one || names[other] != names[one])
+				continue;
+			const auto mine = places[one].split(QLatin1Char('/')), theirs = places[other].split(QLatin1Char('/'));
+			for (qsizetype up = 2; up <= mine.size(); ++up)
+				if (up > theirs.size() || mine[mine.size() - up] != theirs[theirs.size() - up]) {
+					told[one] = tr("%1 (%2)").arg(names[one], mine[mine.size() - up]);
+					break;
+				}
+			break;
+		}
+	return told;
 }
 
 QStringList OpenFiles::modifiedFiles() const
@@ -1099,7 +1115,12 @@ int OpenFiles::open(const QString& localFile, const QString& devicePath)
 {
 	for (std::size_t row = 0; row < files_.size(); ++row) {
 		auto& file = *files_[row];
-		if (file.localFile() == localFile && file.devicePath() == devicePath) {
+		// One file has one row, with one set of edits: opened as a file of this computer it is the device's copy that it is, and the other way round.
+		if (file.localFile() == localFile) {
+			if (!devicePath.isEmpty() && file.devicePath() != devicePath) {
+				file.setCopyFromDisk(true);
+				file.setDevicePath(devicePath);
+			}
 			// Its edits are kept: a host asks before it reads the file again.
 			if (!file.modified())
 				file.reload();

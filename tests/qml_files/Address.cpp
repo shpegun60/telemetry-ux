@@ -486,6 +486,14 @@ void files::Address::restart(Who who)
 	}, Qt::BlockingQueuedConnection);
 }
 
+void files::Address::puts(Who who, const QString& path, const QByteArray& bytes)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] {
+		auto& store = static_cast<Store&>(impl_->of(who));
+		(path == plan ? static_cast<Held&>(store.plan) : store.note).bytes = bytes;
+	}, Qt::BlockingQueuedConnection);
+}
+
 void files::Address::slow(int milliseconds)
 {
 	impl_->delay = milliseconds;

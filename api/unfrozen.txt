@@ -150,6 +150,7 @@ qml Telemetry.UX FileViewer.qml signal copySaved(*
 qml Telemetry.UX FileViewer.qml property bool undoOffered*
 qml Telemetry.UX FileViewer.qml readonly property bool edited*
 qml Telemetry.UX FileViewer.qml function undo(*
+qml Telemetry.UX HexPane.qml property bool editOffered*
 qml Telemetry.UX HexPane.qml property bool restoreOffered*
 qml Telemetry.UX HexPane.qml property url saveFolder*
 qml Telemetry.UX HexPane.qml signal copySaved(*

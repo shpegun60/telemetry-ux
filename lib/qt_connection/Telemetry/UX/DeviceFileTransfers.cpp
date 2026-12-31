@@ -698,6 +698,11 @@ int DeviceFileTransfers::openIn(QObject* viewer, const QString& path, int fileIn
 	return queue(path, fileIndex, size, localFile, was, files, deviceFolder);
 }
 
+int DeviceFileTransfers::pieceSize() const
+{
+	return session_ ? int(pieceBytes(*session_)) : 0;
+}
+
 int DeviceFileTransfers::upload(const QString& path, int fileIndex, const QString& localFile,
                                 const QString& deviceFolder, bool overwrite, QObject* viewer)
 {

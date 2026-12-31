@@ -28,7 +28,9 @@ Compatible: an application changes nothing. All that is new *may still change*.
   `questionsShown: false`. New are `TelemetryFilesTabs.mayClose(then)`, `TelemetryFiles.writing`, and `LeaveGuard`, which holds a window or the end of a program for a question of any kind.
 - `FileViewer` has `undoOffered`, `edited` and `undo(back)`; its own *Edit* and *Save* go into the `⋯` menu where the row is too short. `DeviceFilesPanel.accessOffered` gives a `quiet` list the letters. In the menu of a file *Restore*, *Discard* and *Wrap lines* have
   letters of their own now: T, I and L.
-- What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before.
+- What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before. And where the session allows no changes *Edit bytes* is gone from the bytes' own menu in the tabs (`HexPane.editOffered`): a copy could be changed there that could go nowhere.
+- A question, a problem and the Log name two devices of one name with their IDs: "Store, ID S-0002".
+- `OpenFiles::open()` of a file that is open already shows that tab, whether it is opened as the device's or as one of this computer: there were two tabs of one file, with two sets of edits. `modifiedNames()` tells two files of one name apart by their folder.
 - **What somebody writes into a copy in the very moment it is read again** was lost: whoever had opened it by then wrote, on Linux and macOS, into a file whose name the new one had taken; on Windows so did one who was quick, and a file that somebody had open could not be read again at all. Where the
   device has the same bytes nothing takes the copy's place any more, and that is nearly every such moment. Where it has others the copy is looked at once more afterwards, and gets its place back. That closes it on Windows; on Linux and macOS a program that had opened the copy before, and writes into it after that look,
   is still not seen.
