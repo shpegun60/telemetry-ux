@@ -335,10 +335,65 @@ void writeOther()
 	p.presses();
 	CHECK(p.asksToWrite("partial") && !p.fact("unsure").toString().isEmpty() && p.answer(Files::Write) && p.idle() && p.address.held(Who::NamelessStore, plan) == mine && p.troubles().isEmpty());
 }
+// Whoever hears of a write may take the whole session away in that very moment, at each of its steps: when it is asked, begun, stopped, asked about again,
+// ended; and nothing here is touched after that.
+void writeGoodbye()
+{
+	using Hears = std::function<void(ux::TelemetrySession&, const std::function<void()>&)>;
+	const auto of = [](auto signal) -> Hears { return [signal](ux::TelemetrySession& session, const std::function<void()>& go) { QObject::connect(session.files(), signal, session.files(), [go] { go(); }); }; };
+	const std::vector<Hears> heard{of(&Files::questionChanged), of(&Files::asked), of(&Files::finished), of(&Files::copiesChanged), of(&Files::writingChanged), of(&Files::stateChanged),
+	                               [](ux::TelemetrySession& session, const std::function<void()>& go) { QObject::connect(session.files()->transfers(), &Transfers::finished, session.files(), [go] { go(); }); },
+	                               [](ux::TelemetrySession& session, const std::function<void()>& go) { QObject::connect(session.files()->transfers(), &Transfers::summaryChanged, session.files(), [go] { go(); }); }};
+	int acted = 0;
+	for (const auto& hears : heard)
+		for (int skip = 0; skip < 12; ++skip) {
+			Address address(Who::Store);
+			QTemporaryDir dir;
+			auto session = std::make_unique<ux::TelemetrySession>();
+			session->setPort(address.port());
+			session->setAllowChanges(true);
+			auto* files = session->files();
+			files->setFolder(dir.filePath(QStringLiteral("devices")));
+			QObject::connect(files, &Files::asked, files, [] {});
+			const auto copy = dir.filePath(QStringLiteral("devices/")) + files::folderOf(Who::Store) + plan;
+			CHECK(files::connects(*session) && files->open(plan) && await([&] { return !files->list()->loading(); }) && files::idle(*files));
+			auto bytes = files::read(copy);
+			bytes[2500] = '#';
+			CHECK(files::write(copy, bytes));
+			int left = skip;
+			hears(*session, [&] {
+				if (left-- != 0)
+					return;
+				++acted;
+				files::poison(true);
+				session.reset();
+			});
+			const auto answers = [&](Files::Answer how) {
+				(void)await([&] { return !session || files->question().value(QStringLiteral("what")) == QStringLiteral("write"); }, 300);
+				if (session)
+					QTest::qWait(1);
+				if (session)
+					(void)files->answer(files->question().value(QStringLiteral("number")).toInt(), how);
+			};
+			const auto rests = [&] { (void)await([&] { return !session || files->transfers()->activeCount() == 0; }); };
+			const auto comes = [&] { return await([&] { return !session || session->connected() || session->connecting() || (session->open(), false); }) && await([&] { return !session || files::connected(*session); }); };
+			const std::vector<std::function<void()>> steps{
+			    [&] { address.change(Who::Store, plan, '!'); }, [&] { (void)files->write(plan); }, [&] { answers(Files::Write); }, rests, [&] { address.goesWrong(Wrong::RefusesLater); }, [&] { answers(Files::Write); }, rests,
+			    [&] { address.goesWrong(Wrong::LosesLater); }, [&] { answers(Files::PutBack); }, rests, [&] { QTest::qWait(20); }, comes,
+			    [&] { const auto keys = session->log()->problems()->keys(); if (!keys.isEmpty()) session->log()->problems()->fix(keys.last()); }, [&] { answers(Files::Write); }, rests, [&] { QTest::qWait(5); }};
+			for (const auto& step : steps)
+				if (session)
+					step();
+			QTest::qWait(5);
+			files::poison(false);
+		}
+	std::printf("  %d handlers acted\n", acted);
+	CHECK(acted >= 50);
+}
 } // namespace
 
 const std::vector<std::pair<const char*, void (*)()>>& files::writeScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}, {"write-goodbye", writeGoodbye}};
 	return all;
 }

@@ -663,7 +663,7 @@ void goodbye()
 	const auto of = [](auto signal) -> Heard { return [signal](Files* files, const std::function<void()>& go) { QObject::connect(files, signal, files, [go] { go(); }); }; };
 	const std::vector<Heard> heard{of(&Files::folderChanged), of(&Files::stateChanged), of(&Files::questionChanged), of(&Files::deviceLabelChanged),
 	                               of(&Files::asked), of(&Files::opening), of(&Files::finished), of(&Files::otherFirmware),
-	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept), of(&Files::usedChanged)};
+	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept), of(&Files::usedChanged), of(&Files::writingChanged)};
 	int signals_ = 0, acted = 0;
 	for (int at = Files::staticMetaObject.methodOffset(); at < Files::staticMetaObject.methodCount(); ++at)
 		signals_ += Files::staticMetaObject.method(at).methodType() == QMetaMethod::Signal;
@@ -730,7 +730,8 @@ void goodbye()
 			    [&] { (void)files->downloadInto({files::settings, files::events}, dir.filePath(QStringLiteral("into"))); }, rests,
 			    [&] { (void)files->downloadInto({files::settings, files::events}, dir.filePath(QStringLiteral("into"))); }, [&] { answer(Files::Replace); }, rests,
 			    [&] { address.turn(Who::Newer); }, [&] { (void)files->open(files::settings); }, leaves, comes, rests, [&] { QTest::qWait(30); }, leaves, comes, [&] { QTest::qWait(30); },
-			    early, rests, early, rests, version, rests, version, rests, version, rests, version, rests, nowhere, nowhere, nowhere, nowhere};
+			    early, rests, early, rests, version, rests, version, rests, version, rests, version, rests, nowhere, nowhere, nowhere, nowhere,
+			    [&] { session->setAllowChanges(true); }, [&] { files->setWriteBlocked(QStringLiteral("not now")); }, [&] { files->setWriteBlocked(QStringLiteral("nor now")); }, [&] { files->setWriteBlocked({}); }};
 			for (const auto& step : steps)
 				if (session)
 					step();
