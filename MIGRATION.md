@@ -59,6 +59,12 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and
   `saveValuesTo()` then returns when it has begun; what is said comes when it is there. A few readings are waited for, a quarter of a second at most.
 
+## 1.11.1, with SDK 1.4.0 (December 2026)
+
+**A Debug build of the library on Windows works again.** Built inside a project of one's own (`add_subdirectory`), or as part of the Telemetry client in Qt Creator, 1.10.0 and
+1.11.0 ended with "too many sections" and "file too big" at `DynamicConfiguratorProvider.cpp`. Release builds, and the libraries that `Install.bat` puts on the computer, are not concerned:
+a program that uses those needs nothing.
+
 ## 1.11.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing. All that is new *may still change*.
