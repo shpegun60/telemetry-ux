@@ -797,6 +797,10 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             };
             // Nothing is written yet: once nobody has it any more it is opened as ever.
             if (const int openMs = state->limits.openLockedMs; openMs > 0) {
+                {
+                    QMutexLocker lock(&state->mutex);
+                    state->progress.databasePath = path; // what is waited for
+                }
                 begin(openMs, true);
                 if (!db.rollback()) Sql::fail(db.lastError());
             }

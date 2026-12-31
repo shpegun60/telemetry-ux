@@ -949,7 +949,7 @@ void openingWaits(const QString& root)
     qint64 told = 0;
     const auto heard = QObject::connect(&store, &RecordingStore::changed, &store, [&] { told = std::max(told, store.progress().lockedMs); });
     CHECK(store.start(next(2), patient) && waitFor([&] { return told >= 1000; }));
-    CHECK(store.progress().state == RecordingStore::State::Starting && store.progress().error.isEmpty());
+    CHECK(store.progress().state == RecordingStore::State::Starting && store.progress().error.isEmpty() && !store.progress().databasePath.isEmpty());
     CHECK(waitFor([&] { return told >= 2000; }));
     other.query(QStringLiteral("ROLLBACK"));
     CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Recording; }) && store.progress().lockedMs == 0);
