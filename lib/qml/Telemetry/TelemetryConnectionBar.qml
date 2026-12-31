@@ -190,6 +190,8 @@ ThemedPane {
             // It has its device, or looks for the one the program named: what was kept is for another time.
             if (!held || first && keeper.autoConnect && !keeper.connected)
                 recall()
+            else
+                recallLinks(keeper.link)
             show()
             // The session began before there was a bar to say where, or could not: no port was named.
             if (first && keeper.autoConnect && !keeper.connected && target() !== before) {
@@ -212,9 +214,17 @@ ThemedPane {
             way = last >= nearest && last <= ways.length ? last : way
             keeper.host = String(stored("host", keeper.host))
             keeper.port = Number(stored("port", keeper.port))
+            recallLinks(null)
+            choose()
+        }
+        // What was chosen of the links, but for one that the session is on: its port is the connection's.
+        function recallLinks(besides) {
+            const stored = (key, otherwise) => settings ? settings.value(key, otherwise) : otherwise
+            if (String(stored("program", written)) !== written)
+                return
             for (let at = 0; at < ways.length; ++at) {
                 const link = ways[at]
-                if (link.portName === undefined || link.baudRate === undefined)
+                if (link.portName === undefined || link.baudRate === undefined || link === besides)
                     continue
                 const was = stored("serialPort" + (at + 1), null) ?? null
                 if (was !== null) {
@@ -223,7 +233,6 @@ ThemedPane {
                 }
                 link.baudRate = Number(stored("baudRate" + (at + 1), link.baudRate))
             }
-            choose()
         }
         // The way is the session's next open().
         function choose() {

@@ -115,6 +115,13 @@ telemetry::CommandResult other() noexcept
 	told(onCall);
 	return telemetry::CommandResult::Executed;
 }
+// Its answer is none: the router says "internal error" of what has run.
+unsigned strays = 0;
+telemetry::CommandResult stray() noexcept
+{
+	++strays;
+	return static_cast<telemetry::CommandResult>(99);
+}
 Answer scale(const Sum& request) noexcept
 {
 	++calls;
@@ -127,7 +134,7 @@ constexpr telemetry::Model model{
                      telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
     telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&load>("Load")),
     telemetry::group("other", telemetry::command<&other<1>>("One"), telemetry::command<&other<2>>("Two"), telemetry::command<&other<3>>("Three"),
-                     telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"))};
+                     telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"), telemetry::command<&stray>("Stray"))};
 // Another device with a Field of the same path and place.
 constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
@@ -173,7 +180,7 @@ struct Bench {
 	{
 		setpoint = 1000;
 		config = {};
-		reads = writes = starts = calls = others = 0;
+		reads = writes = starts = calls = others = strays = 0;
 		onRead = onWrite = onCall = {};
 		engine.loadFromModule("KeptDetails", "Kept");
 		CHECK(!engine.rootObjects().isEmpty());

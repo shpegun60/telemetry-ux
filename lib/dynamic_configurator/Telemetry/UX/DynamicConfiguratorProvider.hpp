@@ -219,8 +219,8 @@ public:
 	// that end in the question to ask first ("Items 33-64 may already have
 	// run on the device. Send them again?"); empty when nothing would be.
 	QString batchRepeatWords(int row) const;
-	// The same of the selected Command or Service, sent to this device before and not answered. A
-	// TelemetrySession keeps account of those (its log's Problems); without one it is always empty.
+	// The same of the selected Command or Service, answered by this device in doubt the last time or
+	// not at all. Of those without an answer a TelemetrySession keeps account (its log's Problems).
 	// May still change.
 	QString callRepeatWords() const;
 	// Who keeps the account: words that name every one of these changes (1 a Field, 2 a Command, 3 a

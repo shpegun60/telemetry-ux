@@ -126,7 +126,7 @@ SameDevice LostChanges::same(const Lost& lost) const
 
 bool LostChanges::readsHere(const Lost& lost) const
 {
-	return lost.settles() && (same(lost) == SameDevice::Yes || (lost.device.reading && lost.address == address_));
+	return lost.settles() && same(lost) == SameDevice::Yes;
 }
 
 // "Pump 3 (COM6)", or what is known of the two.
@@ -152,9 +152,6 @@ void LostChanges::sent(int category, const QString& path, bool asked)
 			if (each.category != category)
 				continue;
 			const bool byPath = each.wrote.isEmpty();
-			// Nobody was asked about a write that is read again.
-			if (!byPath && here != SameDevice::Yes)
-				continue;
 			const auto gone = byPath ? 0 : each.wrote.removeIf([&path](QMap<QString, QString>::iterator value) { return within(value.key(), path); });
 			less = less || gone > 0;
 			if (byPath ? each.path == path : each.wrote.isEmpty()) {
@@ -211,9 +208,13 @@ void LostChanges::put(const Lost& lost)
 	const auto head = TelemetryLog::tr("%1, %2").arg(whose(lost), when(lost.at));
 	const bool one = lost.changes.size() == 1;
 	const bool field = lost.changes.front().category == 1;
-	const auto why = one && !lost.why.isEmpty() ? lost.why
-	                 : one && field             ? TelemetryLog::tr("the reply was lost, it may have been written")
-	                                            : TelemetryLog::tr("the reply was lost, it may have run");
+	auto why = one && !lost.why.isEmpty() ? lost.why
+	           : one && field             ? TelemetryLog::tr("the reply was lost, it may have been written")
+	                                      : TelemetryLog::tr("the reply was lost, it may have run");
+	const auto unnamed = [&lost](const QString& words) {
+		return lost.device.reading ? TelemetryLog::tr("%1; the device had not said which one it was").arg(words) : words;
+	};
+	why = unnamed(why);
 	QStringList items;
 	if (!one)
 		for (const auto& each : lost.changes)
@@ -225,7 +226,7 @@ void LostChanges::put(const Lost& lost)
 	const QPointer<ProblemsModel> problems = problems_;
 	problems->raiseSaid(key, Severity::Warning, lost.source,
 	                    one ? TelemetryLog::tr("%1: %2, %3").arg(head, lineOf(lost.changes.front()), why)
-	                        : TelemetryLog::tr("%1: %L2 items of a Batch had no reply, they may have run").arg(head).arg(lost.changes.size()),
+	                        : TelemetryLog::tr("%1: %L2 items of a Batch had no reply, %3").arg(head).arg(lost.changes.size()).arg(unnamed(TelemetryLog::tr("they may have run"))),
 	                    {}, items);
 	if (problems)
 		problems->offer(key, TelemetryLog::tr("Put away"));

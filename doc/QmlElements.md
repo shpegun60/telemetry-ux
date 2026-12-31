@@ -528,11 +528,12 @@ A cable is pulled while a write is on its way. Whether the device has it, nobody
 
 - **A write** leaves by itself when that device is back and its value was read again, which the session does once. The Log then says what it is, and not whose write that
   was: "Pump 3 (COM6): room/Limit is 24 now; 24 was sent at 14:32 and had no reply". That device is the one with the same [ID](#which-device-it-is); one that says none
-  may be another, and there the line stands until a person puts it away. Was the connection gone before the device had said its ID, the line has the address alone, and the value is
-  read again there.
+  may be another, and there the line stands until a person puts it away, or sends the same again from a panel and it is answered. So it is where the connection was gone before the
+  device had said its ID: the line has the address and says so, and an address is no device.
 - **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
   Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" For a Batch the question names every
-  one in it, the first five of many. On another device they do not ask; on one without an ID they do, once.
+  one in it, the first five of many. On another device they do not ask; on one without an ID they do, once. They ask as well after an answer that leaves it open, an internal error;
+  that is not in Problems, for the device did answer.
 - **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
 - A read that was lost is not there, and neither is a call that was given up because its element went, or one that the device did answer, with an internal error: its line in the Log has that.
 

@@ -1323,6 +1323,27 @@ struct DynamicConfiguratorProvider::Impl {
 		enum class Fill { None, ReadBack, Response } fill = Fill::None;
 	};
 	Logged action, watchAction, refusedAction, batchAction;
+	// Of a Command or a Service that a device answered so that nobody knows whether it ran, by its category and
+	// path, until its next answer: what is asked before it goes to that device once more.
+	struct Doubt {
+		std::pair<int, QString> call;
+		DeviceSaid who;
+		quint32 session = 0;
+		QString words;
+	};
+	QList<Doubt> doubts;
+	void noteDoubt(const Logged& operation, const ins::OperationResult& result, quint32 session)
+	{
+		const std::pair call{operation.category, operation.path};
+		// The panel has asked, where nobody can say that it is that device, too.
+		doubts.removeIf([&](const Doubt& each) { return each.call == call && sameDevice(each.who, who, each.session == session) != SameDevice::No; });
+		// One without any answer is in the account of those.
+		if (!answeredInDoubt(result))
+			return;
+		const auto line = operation.values.isEmpty() ? operation.path : operation.path + QLatin1Char(' ') + operation.values;
+		doubts.append({call, who, session,
+		               said("%1 was sent at %2: %3. Send it again?").arg(line, QTime::currentTime().toString(QStringLiteral("HH:mm")), unsuccessfulEnd(result).why)});
+	}
 	// What the one who keeps account of them says of a change sent before and not answered.
 	std::function<QString(const QList<std::pair<int, QString>>&)> unanswered;
 	// One count for every provider there is: two of them may write to one Log.
@@ -2665,6 +2686,7 @@ struct DynamicConfiguratorProvider::Impl {
 				saidLate(result.executed() || result.accepted());
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
+					noteDoubt(operation, result, state->submittedSession);
 					// Accepted is not confirmed finished: a doubt.
 					logged.push_back(result.executed() ? outcomeOf(operation, OperationOutcome::Done,
 					                                               timed(operation, said("executed")))
@@ -2701,6 +2723,7 @@ struct DynamicConfiguratorProvider::Impl {
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
 					const auto ms = operation.started.isValid() ? operation.started.elapsed() : 0;
+					noteDoubt(operation, result.operation, state->submittedSession);
 					// A Service always says how long it took: its answer is the point.
 					if (result.operation.succeeded() && result.published)
 						deferred.push_back({operation, OperationOutcome::Done, said("called · %1").arg(tookText(ms)),
@@ -4839,7 +4862,15 @@ QString DynamicConfiguratorProvider::batchRepeatWords(int row) const
 
 QString DynamicConfiguratorProvider::callRepeatWords() const
 {
-	return d->unanswered && (d->category == 2 || d->category == 3) && !d->selection.isEmpty() ? d->unanswered({{d->category, d->selection}}) : QString{};
+	if ((d->category != 2 && d->category != 3) || d->selection.isEmpty())
+		return {};
+	const std::pair call{d->category, d->selection};
+	if (const auto lost = d->unanswered ? d->unanswered({call}) : QString{}; !lost.isEmpty())
+		return lost;
+	for (auto at = d->doubts.crbegin(); d->state && at != d->doubts.crend(); ++at)
+		if (at->call == call && sameDevice(at->who, d->who, at->session == d->state->view.session()) != SameDevice::No)
+			return at->words;
+	return {};
 }
 
 void DynamicConfiguratorProvider::setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words)

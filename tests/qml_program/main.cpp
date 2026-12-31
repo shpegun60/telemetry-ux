@@ -1225,6 +1225,60 @@ void slow()
 	shown.close();
 }
 
+// The bar comes with a page, once the session has its device over the network: the port that a person chose at an earlier
+// start is in the field all the same when the serial port is taken as the way, and is not written over.
+void latePage()
+{
+	Device device;
+	Uart::behind = device.listener.port();
+	Uart::there = {QStringLiteral("COM6"), QStringLiteral("COM7")};
+	Uart::said = {QStringLiteral("STLink"), QString{}};
+	UsbUart::likely = QStringLiteral("COM6");
+	QSettings().clear();
+	const auto bar = QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; links: [dev.uart]; Layout.fillWidth: true }");
+	const auto ofSession = QStringLiteral("readonly property UsbUart uart: UsbUart { objectName: \"uart\" }\nport: %1").arg(device.listener.port());
+	const auto kept = [](const char* key) { return QSettings().value(QStringLiteral("Connection/") + QLatin1String(key), QStringLiteral("(nothing)")).toString(); };
+	const auto way = [](const Shown& shown, Qt::Key key) {
+		shown.item("connectionWay")->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, key);
+		checks::calm(shown.window);
+	};
+	{
+		Shown shown(bar, ofSession);
+		way(shown, Qt::Key_Down);
+		shown.type("connectionSerialPort", QStringLiteral("COM7"));
+		shown.type("connectionBaudRate", QStringLiteral("9600"));
+		QTest::keyClick(shown.window, Qt::Key_Tab);
+		way(shown, Qt::Key_Up);
+		CHECK(kept("serialPort1") == QStringLiteral("COM7") && kept("way") == QStringLiteral("0"));
+	}
+	{
+		Shown shown(QStringLiteral("Loader { objectName: \"page\"; active: false; Layout.fillWidth: true; sourceComponent: %1 }").arg(bar), ofSession);
+		CHECK(shown.session->open() && await([&] { return shown.session->connected(); }));
+		shown.root->findChild<QObject*>(QStringLiteral("page"))->setProperty("active", true);
+		checks::calm(shown.window);
+		// Nothing of the connection is another for it.
+		CHECK(shown.session->connected() && !shown.session->link());
+		shown.close();
+		checks::calm(shown.window);
+		way(shown, Qt::Key_Down);
+		QTest::qWait(200);
+		CHECK(said(shown.item("connectionSerialPort")) == QStringLiteral("COM7") && said(shown.item("connectionBaudRate")) == QStringLiteral("9600"));
+		CHECK(kept("serialPort1") == QStringLiteral("COM7") && kept("baudRate1") == QStringLiteral("9600"));
+	}
+	{
+		// Over that very link: its port is the one of the connection, and stays in the field.
+		Shown shown(QStringLiteral("Loader { objectName: \"page\"; active: false; Layout.fillWidth: true; sourceComponent: %1 }").arg(bar), ofSession + QStringLiteral("; link: uart"));
+		shown.root->findChild<UsbUart*>(QStringLiteral("uart"))->setPortName(QStringLiteral("COM6"));
+		CHECK(shown.session->open() && await([&] { return shown.session->connected(); }));
+		shown.root->findChild<QObject*>(QStringLiteral("page"))->setProperty("active", true);
+		checks::calm(shown.window);
+		CHECK(said(shown.item("connectionSerialPort")) == QStringLiteral("COM6"));
+		shown.close();
+	}
+	UsbUart::likely.clear();
+}
+
 // Two devices under one name of the settings: the log says it, and why.
 void shared()
 {
@@ -1581,6 +1635,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }

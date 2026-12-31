@@ -361,8 +361,8 @@ void theBatchNamesEach()
 }
 
 // Sent as the session was connected, as a program does that starts something each time, and the link gone before the
-// device had said which one it is: nobody knows more of it than where it was. The Command is asked about; the write is
-// read again there, and what it says is said of that place.
+// device had said which one it is: nobody knows more of it than where it was, and an address is no device. The Command is
+// asked about; the write stands, whatever is read at that address, until the same is sent again by a person and answered.
 void beforeItSaid()
 {
 	using Identity = qt::ConnectionSession::IdentityState;
@@ -394,7 +394,7 @@ void beforeItSaid()
 	onCall = bench.cutter();
 	atOnce([&] { return start.execute(QVariantMap{{QStringLiteral("rate"), 3.0}, {QStringLiteral("times"), 1}}); });
 	onCall = {};
-	const QStringList stands{QStringLiteral("%1, HH:MM: control/Start (3, 1), the reply was lost, and it may have run").arg(where)};
+	const QStringList stands{QStringLiteral("%1, HH:MM: control/Start (3, 1), the reply was lost, and it may have run; the device had not said which one it was").arg(where)};
 	CHECK(starts == 1 && is(standing(bench), stands));
 	bench.open(bench.address);
 	bench.pick("control/Start");
@@ -412,18 +412,66 @@ void beforeItSaid()
 	onWrite = bench.cutter();
 	atOnce([&] { return field.write(2000); });
 	onWrite = {};
-	CHECK(writes == 1);
+	const QStringList wrote{QStringLiteral("%1, HH:MM: control/Setpoint = 2000, the connection ended; it may have been written; the device had not said which one it was").arg(where)};
+	CHECK(writes == 1 && is(standing(bench), wrote));
+	// Another one stands at that address now, and then the first one again: what either holds settles nothing.
+	bench.device.listener.close();
+	setpoint = 1234;
+	{
+		Device<model> second("KEPT-0002", "Second", bench.address);
+		bench.open(bench.address);
+		QTest::qWait(700);
+		CHECK(bench.session->deviceName() == QStringLiteral("Second") && is(standing(bench), wrote) && logged(bench, QStringLiteral(" now; ")).isEmpty());
+		bench.session->close();
+		bench.gone();
+	}
+	CHECK(bench.device.listener.listen(bench.address));
 	bench.open(bench.address);
-	CHECK(await([&] { return standing(bench).isEmpty(); }, 3000) && writes == 1);
-	CHECK(is(logged(bench, QStringLiteral(" now; ")), {QStringLiteral("%1: control/Setpoint is 2000 now; 2000 was sent at HH:MM and had no reply").arg(where)}));
-	// Another address is another place: nothing there tells of it.
-	onWrite = bench.cutter();
-	atOnce([&] { return field.write(3000); });
-	onWrite = {};
-	Device<model> second("KEPT-0002", "Second");
-	bench.open(second.listener.port());
 	QTest::qWait(700);
-	CHECK(standing(bench).size() == 1 && writes == 2);
+	CHECK(is(standing(bench), wrote) && logged(bench, QStringLiteral(" now; ")).isEmpty() && writes == 1);
+	bench.provider->setAllowMutations(true);
+	bench.pick("control/Setpoint");
+	bench.type("", "2000");
+	click(bench, visual(bench.details, "applyButton"));
+	bench.settle();
+	CHECK(writes == 2 && standing(bench).isEmpty());
+}
+
+// The device has answered, and with that nobody knows whether it was done: nothing of it is in Problems, the words stand
+// where it was pressed. The next press there asks, as the Batch does of its own, and on no other device.
+void inDoubt()
+{
+	Bench bench;
+	Device<model> second("KEPT-0002", "Second");
+	const auto press = [&] {
+		bench.pick("other/Stray");
+		return execute(bench);
+	};
+	CHECK(press().words().isEmpty());
+	bench.settle();
+	CHECK(strays == 1 && bench.status().startsWith(QStringLiteral("Execute not confirmed ")) && standing(bench).isEmpty());
+	const auto question = QStringLiteral("other/Stray was sent at HH:MM: the device reported an internal error, and it may have run. Send it again?");
+	{
+		auto asked = press();
+		CHECK(asked.words() == question);
+		asked.answer("Cancel");
+		CHECK(strays == 1);
+	}
+	{
+		auto asked = press();
+		asked.answer("Send again");
+	}
+	// In doubt once more, it is asked about once more; on another device it is not.
+	CHECK(strays == 2 && standing(bench).isEmpty());
+	bench.go(second.listener.port());
+	CHECK(press().words().isEmpty());
+	bench.settle();
+	CHECK(strays == 3);
+	bench.go(bench.address);
+	auto asked = press();
+	CHECK(asked.words() == question);
+	asked.answer("Cancel");
+	CHECK(strays == 3);
 }
 
 // A person goes on with any other device, at once; the first one's write stays the first one's.
@@ -551,7 +599,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	return run("Unanswered", application.arguments().value(1), {
 	    {"a-write", aWrite},           {"of-elements", ofElements}, {"a-call", aCall},
-	    {"batch-names-each", theBatchNamesEach}, {"before-it-said", beforeItSaid},
+	    {"batch-names-each", theBatchNamesEach}, {"before-it-said", beforeItSaid}, {"in-doubt", inDoubt},
 	    {"a-batch", aBatch},           {"another-one", anotherOne}, {"by-itself", byItself},
 	    {"put-away", putAway},         {"does-not-say", doesNotSay}, {"a-read", aRead}});
 }

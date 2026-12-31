@@ -11,10 +11,10 @@
  * - it is a write, that very device is back (sameDevice(): one that says no ID never is) and its values were
  *   read again: the Log then says what they are, and not whether it was that write; or
  * - the same was sent to that device again and answered. Where nobody can say that it is that device, only what a
- *   person was asked about before it went counts.
+ *   person sent from a panel counts.
  *
- * Of one that was lost before its device had said which one it is nothing is known but where it was: it is named by
- * the address, asked about on any device, and a write is read again at that address.
+ * Of one that was lost before its device had said which one it is nothing is known but where it was, and an address is
+ * no device: it says so, it is asked about on any device, and no reading settles it.
  *
  * One that the device answered in doubt, "an internal error, and it may have run", is not among them: its reply is
  * there, and whoever sent it reads it.
@@ -58,7 +58,7 @@ public:
 	// A provider's outcomes, and what its panels ask before they send a Command, a Service or a Batch.
 	void follow(DynamicConfiguratorProvider* provider);
 	void hear(const QVariantMap& outcome);
-	// Sent, and answered or not: what was not known of the same before is past. asked: by a panel, which asks.
+	// Sent, and answered or not: what was not known of the same before is past. asked: from a panel, which asks where it is no write.
 	void sent(int category, const QString& path, bool asked = false);
 	void lost(const QString& source, const QString& why, QList<Change> changes, bool asked = false);
 	// Every one of these, by category and path, that may have run on this device already, and the question; "" for none.
@@ -82,7 +82,7 @@ private:
 	};
 	struct Answer;
 	[[nodiscard]] SameDevice same(const Lost& lost) const;
-	// Its values are read again on this connection.
+	// It is this very device's, and its values are read again.
 	[[nodiscard]] bool readsHere(const Lost& lost) const;
 	[[nodiscard]] static QString whose(const Lost& lost);
 	void put(const Lost& lost);

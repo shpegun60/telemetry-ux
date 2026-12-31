@@ -43,7 +43,7 @@ public:
 	// Sends the selected Service one request; true when it was started.
 	Q_INVOKABLE virtual bool callService() = 0;
 	// Whether sending it now sends again what may have run already, its answer lost with
-	// the connection: words that end in the question to ask first; empty when not, and the
+	// the connection or one that leaves it open: words that end in the question to ask first; empty when not, and the
 	// panel then sends at once. As BatchList::repeatWords(). May still change.
 	Q_INVOKABLE virtual QString repeatWords() const { return {}; }
 
