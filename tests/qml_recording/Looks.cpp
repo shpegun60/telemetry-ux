@@ -83,7 +83,7 @@ QtObject {
 		asked.clear();
 		device.reset();
 		since.start();
-		CHECK(await([&] { return !session->connected(); }));
+		CHECK(await([&] { return !session->connected() && !recorder->recording(); }));
 		gaveUp = false;
 	}
 	void comes() { device.emplace(serial, port); }
@@ -109,7 +109,11 @@ QtObject {
 		return out;
 	}
 	int runs() const { return count("SELECT count(*) FROM runs"); }
-	int sessions() const { return count("SELECT count(*) FROM sessions"); }
+	// They come into the file with the readings, a moment after.
+	bool sessions(int wanted) const
+	{
+		return await([&] { return count("SELECT count(*) FROM sessions") == wanted; });
+	}
 };
 // Never much earlier than this: a timer of seconds is right to a twentieth. How much later is the computer's affair.
 double least(int tries)
@@ -178,7 +182,7 @@ void looksSoon(const QString& folder)
 	program.comes();
 	CHECK(program.records(5) && program.recorder->runId() == run);
 	CHECK(!program.gaveUp && grows(program.asked) && session.lookingFor().isEmpty() && !session.trying());
-	CHECK(program.runs() == 1 && program.sessions() == 2 && session.log()->problems()->rowCount() == 0);
+	CHECK(program.runs() == 1 && program.sessions(2) && session.log()->problems()->rowCount() == 0);
 	// A connection that has held is looked for after a second again.
 	QTest::qWait(ux::LookAgain::longestMs);
 	program.goes();
@@ -264,7 +268,7 @@ void looksFlaps(const QString& folder)
 		}
 		const auto log = program.log();
 		std::printf("%s\n", qPrintable(log.join(QLatin1Char('\n'))));
-		CHECK(program.runs() == 1 && program.sessions() == 11 && log.size() <= 6);
+		CHECK(program.runs() == 1 && program.sessions(11) && log.size() <= 6);
 		CHECK(std::count_if(log.begin(), log.end(), [](const QString& line) { return line.contains(QStringLiteral("broke off 10 times since ")) && line.contains(QStringLiteral("It is back after ")); }) == 1);
 		CHECK(program.session->log()->problems()->rowCount() == 0);
 	}
