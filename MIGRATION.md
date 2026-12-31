@@ -59,6 +59,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   pixel. And *Measure* takes no span of 0 s any more: the end put on the reference says what to do instead.
 - `TelemetryHistory.size` says how large the file is, `TelemetryHistoryTraces.missing` that there is none. `RecordedTraces` says what of a recording can be
   saved, with its rows (`savings`, `countSavings()`), and saves it (`saveReadings()`).
+- **What somebody writes into a copy in the very moment it is read again is not lost.** Whoever had opened it by then wrote, on Linux and macOS, into a file whose name the new one had taken; on Windows so did one who was quick, and a file that somebody had open could not be read again at all. Where the
+  device has the same bytes nothing takes the copy's place any more, and else it is looked at once more afterwards, and gets its place back. Only a program that holds the file open and writes into it later still is not seen, on Linux and macOS.
 - What cannot be read is said by what it is: "This file is not a recording.", "A newer program recorded this file, …", in `problem` of a
   `TelemetryHistoryPlot` too, where SQLite's or the library's words stood. A `RecordedTraces` of a program's own keeps the words of its `words()`; `setProgramWords()` gives it these, and
   `setWholeRuns()` one entry for a run (`wholeRuns`).

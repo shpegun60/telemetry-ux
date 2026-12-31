@@ -61,6 +61,7 @@ looked for.
 | `next-question`, `left-alone` | the dialog of [the page](../../doc/QmlElements.md#the-files-without-a-panel) shows the second question; whoever asked is gone, and it is said |
 | `folder-moves`, `new-name`, `junction` | nothing comes into a folder that is no longer the copies'; one folder for a device whatever its name; a place among the copies by any way there |
 | `same-time`, `edits-stay` | a copy changed by a tool that keeps its time; edits given up for a file that did not come are still in the tab |
+| `just-then` | somebody writes into a copy the moment it comes, or while it is read once more, at 60 different moments; one that has it open; one that writes when it was looked at already |
 | `ends-there`, `version-said` | the session ends in a handler of its list; the log says where a version is kept |
 
 [`panels.cpp`](panels.cpp) has `TelemetryFilesPanel` and `TelemetryFilesTabs` in windows. `TELEMETRY_SHOTS=<folder>` keeps their pictures.

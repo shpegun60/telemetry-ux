@@ -426,6 +426,8 @@ void justThen()
 		std::unique_ptr<QThread> person(QThread::create([&] {
 			while (!QFileInfo::exists(copy))
 				;
+			// At once, or a little later: when the second one is there and was looked at.
+			QThread::usleep(static_cast<unsigned long>(round) * 500);
 			for (int again = 0; again < 1000 && !wrote; ++again)
 				if (QFile file(copy); file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write("mine") == 4)
 					wrote = true;
@@ -441,6 +443,32 @@ void justThen()
 	}
 	std::printf("  60 rounds: taken for the device's own %d, lost %d\n", asDevices, lost);
 	CHECK(asDevices == 0 && lost == 0);
+	// He has it open while it is read once more, and the device has the same: his change goes into the file that is there.
+	{
+		Program p(Who::Pump, true);
+		CHECK(p.connects() && p.files.open(settings) && p.idle());
+		QFile his(p.copyOf(settings));
+		CHECK(his.open(QIODevice::ReadWrite) && p.files.open(settings) && p.idle() && p.session.log()->problems()->count() == 0);
+		CHECK(his.write("mine") == 4);
+		his.close();
+		CHECK(files::read(p.copyOf(settings)).startsWith("mine"));
+	}
+	// The device has another one, and he writes in the last moment, when his copy was looked at already: it stays, and that is said.
+	{
+		Program p(Who::Pump, true);
+		CHECK(p.connects() && p.files.open(settings) && p.idle());
+		const auto copy = p.copyOf(settings);
+		const auto before = QDir(QFileInfo(copy).absolutePath()).entryList(QDir::Files);
+		p.address.change(Who::Pump, settings, 'X');
+		int looked = 0;
+		p.files.transfers()->setBeforeReplace([&](const QString&, const QString& file) {
+			++looked;
+			CHECK(files::write(file, "mine"));
+			return QString{};
+		});
+		CHECK(p.files.open(settings) && p.idle() && looked == 1 && files::read(copy) == "mine");
+		CHECK(p.session.log()->problems()->count() == 1 && QDir(QFileInfo(copy).absolutePath()).entryList(QDir::Files) == before);
+	}
 }
 
 // A change that a person wrote to the device, and that the device has forgotten at its restart: here is the only one left, and
