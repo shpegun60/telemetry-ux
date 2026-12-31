@@ -69,8 +69,8 @@ ThemedPane {
     function step(by) { own.step(by) }
     // Closes the tabs of these files, once all that is not saved in them was asked about in one question.
     function close(files) { own.close(files) }
-    // For a program that ends in a way of its own: true where nothing is lost by it now, no edits and no copy on its way to the device. Else that is asked
-    // first, and then() called once it may be. A window that closes, and Qt.quit(), need no call.
+    // For a program that ends in a way of its own, by Qt.exit() for one, which asks nobody: true where nothing is lost by it now, no edits and no copy on its
+    // way to the device. Else that is asked first, and then() called once it may be. A window that closes, and Qt.quit(), need no call.
     function mayClose(then) { return before.may(then) }
 
     padding: 0
