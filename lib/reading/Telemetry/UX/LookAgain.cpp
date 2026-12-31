@@ -55,6 +55,7 @@ bool LookAgain::looking() const noexcept
 
 void LookAgain::start()
 {
+	follow(); // whoever calls may have heard of the end before this did
 	if (there_)
 		return;
 	const bool began = !std::exchange(looking_, true);
