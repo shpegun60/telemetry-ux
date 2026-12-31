@@ -370,10 +370,11 @@ void looksByHand(const QString& folder)
 		program.goes();
 		CHECK(session.trying());
 		bool inside = false, told = false;
-		QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] { told = told || inside; });
+		const auto telling = QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] { told = told || inside; });
 		inside = true;
 		own.reset();
 		inside = false;
+		QObject::disconnect(telling); // the session outlives both
 		CHECK(!told);
 		CHECK(await([&] { return !session.trying(); }, 1000) && nothing(program));
 		program.root->setProperty("keep", true);
