@@ -1862,6 +1862,13 @@ void statesOf(const QString& name, int width, double body)
 		shown.address.slow(0);
 		asks("filesQuestionPutBack");
 		looks(shown, state("write-stopped"), texts);
+		// Put back, and that stops too: it is the putting back that goes on, and the copy is called by its name.
+		shown.address.goesWrong(files::Wrong::RefusesLater);
+		shown.click("filesQuestionPutBack");
+		CHECK(await([&] { return shown.text("filesQuestionPutBack") == QStringLiteral("Put it back again"); }));
+		asks("filesQuestionPutBack");
+		CHECK(shown.text("filesQuestionWrite") == QStringLiteral("Write your copy") && shown.item("filesQuestionPutBack")->isEnabled() && shown.item("filesQuestionWrite")->isEnabled());
+		looks(shown, state("write-back"), texts);
 		shown.click("filesQuestionCancel");
 		CHECK(await([&] { return !shown.item("filesQuestionWords"); }));
 		looks(shown, state("write-after"), texts);

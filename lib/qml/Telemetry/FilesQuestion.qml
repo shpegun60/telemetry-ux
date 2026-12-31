@@ -23,7 +23,9 @@ Dialog {
         // A copy that is to go to the device; and why it cannot now, for that may come while it is asked.
         readonly property bool writes: it.what === "write"
         property int asked: 0
-        readonly property string over: { void asked; return writes && dialog.visible ? dialog.files.whyNotWrite(it.path) : "" }
+        readonly property string over: { void asked; return writes && dialog.visible ? dialog.files.whyNotWrite(it.path, write.back) : "" }
+        // The other way of the two: the copy, or what had been there before.
+        function held(how) { void asked; return writes && dialog.visible && dialog.files.whyNotWrite(it.path, how === TelemetryFiles.PutBack).length > 0 }
         readonly property var rows: several ? it.files : []
         readonly property int others: several ? it.total - rows.length : 0
         readonly property bool one: rows.length === 1
@@ -226,7 +228,7 @@ Dialog {
                     objectName: modelData.name || (modelData.how === TelemetryFiles.Replace ? "filesQuestionReplace" : "filesQuestionSafe")
                     text: modelData.text
                     highlighted: modelData.safe
-                    enabled: !own.writes || modelData.opens === true || own.over.length === 0
+                    enabled: !own.writes || modelData.opens === true || !own.held(modelData.how)
                     onClicked: own.press(modelData.how, modelData.opens === true)
                 }
             }
@@ -234,7 +236,7 @@ Dialog {
                 id: cancel
                 objectName: "filesQuestionCancel"
                 // The write is past; this only puts the window away.
-                text: own.writes && (write.after === "partial" || write.after === "unchecked" || write.after === "unkept") ? qsTr("Close") : qsTr("Cancel")
+                text: own.writes && ["partial", "unchecked", "unkept", "differs"].includes(write.after) ? qsTr("Close") : qsTr("Cancel")
                 onClicked: if (!settling.running) dialog.reject()
             }
         }

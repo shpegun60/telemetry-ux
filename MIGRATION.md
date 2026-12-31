@@ -33,8 +33,9 @@ Compatible: an application changes nothing. All that is new *may still change*.
   device has the same bytes nothing takes the copy's place any more, and that is nearly every such moment. Where it has others the copy is looked at once more afterwards, and gets its place back. That closes it on Windows; on Linux and macOS a program that had opened the copy before, and writes into it after that look,
   is still not seen.
 - **What was written to the device stays a person's change when the file is read again.** A device that forgets it at its restart has the old one then, and the copy was the only one left: read once in between, it was taken for the device's own and replaced. It goes to `your versions` now.
-- **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press. A host with models of its own keeps `writeAgainRequested()`.
-- `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
+- **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press; so they do in a `DeviceTransfersPanel` of the program's own over `files.transfers`. A host with models of its own keeps `writeAgainRequested()`.
+- **A write or a read-back that its connection has ended no longer says "cancelled"**, which nobody has done: "the connection was lost", or "has ended", and the row is *Failed*. In a client that is seen as well.
+- `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write; `setWriteAgain()`: it takes *Write again* of its uploads and asks; `uploadBytes()` sends bytes that the host has read. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
 
 ## 1.11.1, with SDK 1.4.0 (December 2026)
 

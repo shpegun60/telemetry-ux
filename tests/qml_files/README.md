@@ -34,6 +34,10 @@ holds, the copy, and what was kept of the device's.
 | `write` | asked each time, and written after *Write* alone; about other bytes by then, asked anew; edits go along; each reason why not; nobody there to ask |
 | `write-over` | a colleague changed the file there: nothing goes; from the problem and from Transfers a press asks; what the device has cannot be kept: nothing goes |
 | `write-cut` | the line cut at every place, a refusal at the first piece and later, a device that cannot keep it, one that starts anew: what is said, that nothing goes by itself, and both ways on |
+| `write-moved`, `write-held`, `write-same` | after the answer and before the first byte: the folder of the copies is another one, the program has a reason of its own, another tool writes into the copy. What the device had is kept or nothing goes; what goes is what was asked about |
+| `write-ends`, `write-ignored` | cut, closed or cancelled at 75 moments: where the device's file is part old, part new, that is said and stays; a device that says it has taken the file, and has not |
+| `write-back`, `write-anew`, `write-colleague` | what goes on after a put back that did not end well, after a new order, and after a colleague was at it: what goes back is what the last write replaced |
+| `write-orders` | 40 runs of 30 events, two devices of one kind at one address: no byte without an answer, what was replaced is on this computer, a file that is part old, part new is among the problems, and what ended well is what was asked about. `TELEMETRY_SEEDS`, `TELEMETRY_SEED` as for `orders` |
 | `write-other` | another device at that address, and one that says no ID |
 | `write-goodbye` | the session taken away by whoever hears of a write, at each step |
 

@@ -36,7 +36,8 @@ inline const QString note = QStringLiteral("/cfg/note.txt");
 inline const QString fixed = QStringLiteral("/cfg/fixed.txt");
 // What goes wrong with it, once. The line is cut after it has taken the first piece, one in the middle, or the last, and before it answers; so with
 // what it is told to keep, and with what is read back. It refuses the first piece, or a later one; it cannot keep it; and it starts anew in the middle.
-enum class Wrong { Nothing, LosesFirst, LosesLater, LosesLast, LosesSave, LosesReadBack, RefusesFirst, RefusesLater, Full, Restarts };
+// And it says that it has taken the whole file, and has not.
+enum class Wrong { Nothing, LosesFirst, LosesLater, LosesLast, LosesSave, LosesReadBack, RefusesFirst, RefusesLater, Full, Restarts, Ignores };
 
 // What that device has under the path.
 QByteArray bytesOf(Who who, const QString& path);

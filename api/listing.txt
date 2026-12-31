@@ -608,6 +608,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString, view: Q
 member Telemetry Telemetry/TelemetryFiles 1.0 method openBeside(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString) -> QString
+member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString, putBack: bool) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method write(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method writeAgain(id: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 property available: bool readonly

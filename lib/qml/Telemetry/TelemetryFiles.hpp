@@ -82,7 +82,8 @@ class TelemetryFiles final : public QObject {
 	//   `since`, that an answer was given before: these came there, or were changed, after it, and only they are asked about;
 	// - "write": the copy `file` of the device's file `path`, called `name`, is to go to the `device`, its name or its id, "" where it has none, on `place`. `size`, and as of a "copy"
 	//   `known`, `changed`, `edited`, `readAt` and `written`; `unsure`, as factsOf() has it. `since`, that the copy was changed after an answer. Of one that follows a write that did not
-	//   end well `after` says how that ended, "changed", "unknown", "partial", "unchecked", "unkept", for the device could not keep it, or "failed", and `why` in words; `before`, where what the device had is kept.
+	//   end well `after` says how that ended, "changed", "unknown", "partial", "unchecked", "differs", for it read back different, "unkept", for the device could not keep it, or "failed", and `why` in words; `before`, where what the device had is kept.
+	//   `back`, that not the copy was on its way then but `before`: PutBack goes on with that, Write writes the copy. `other`, that the copy is not what was sent then.
 	//   `kept`, keptFiles() as they are before it; `difference`, as difference() has it, from the device's file as it was read.
 	Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
 	// The device's files that are to be opened once it has said who it is, by their paths; empty as soon as it has.
@@ -159,8 +160,8 @@ public:
 	// finished(); one that stopped part way, and one that found another file there, are asked about next.
 	Q_INVOKABLE bool write(const QString& path);
 	// Why that is not to be had now, the end of the same sentence: "the device does not let it be written"; "" where it is. writingChanged() says when to
-	// ask again.
-	Q_INVOKABLE QString whyNotWrite(const QString& path);
+	// ask again. With putBack: why nothing can go there at all, whatever the copy is.
+	Q_INVOKABLE QString whyNotWrite(const QString& path, bool putBack = false);
 	// A write in `transfers` that did not end well, once more, by the id of its row: asked about like the first one.
 	Q_INVOKABLE bool writeAgain(const QString& id);
 	// What is kept on this computer of the earlier files of the device that is connected: `folder`, the `count` of the files and their `size` together. Each write keeps one, and
@@ -291,6 +292,16 @@ private:
 		bool putBack = false;
 		// The row of the one that it followed.
 		QString after;
+		// A person knows that it is another file there, and has said that it goes all the same.
+		bool agreed = false;
+		// The sum of `before`, as it was kept; and what this one sends.
+		QByteArray beforeSum, sent;
+		// What the device's file is made of until it is whole again: what stood there before the first of ours, `base`, and what each has sent that has touched it.
+		QByteArray base;
+		QList<QByteArray> left;
+		bool touched = false;
+		// The device's file was written whole since: what this one says of it is past.
+		bool settled = false;
 	};
 	class Deciding;
 
@@ -315,8 +326,10 @@ private:
 	void decideWrite(Wanted wanted);
 	void begin(const Wanted& wanted, const QString& folder, const Stand& stand);
 	// What the device has is about to go: kept first, or why not.
-	QString keepBefore(const QString& id, const QString& file, const QString& path, const QByteArray& device);
+	DeviceFileTransfers::Stop keepBefore(const QString& id, const QString& file, const QString& path, const QByteArray& device);
 	void ran(const QString& id, int row, DeviceFileTransfers::State state, const QString& result);
+	// The row of the last one for this file of that device that is not settled; "" without one.
+	QString unsettled(const QString& path, const DeviceSaid& device, int connection) const;
 	// "Pump 3 (COM6)", or what is known of the two.
 	static QString whose(const Writing& writing);
 	DeviceSaid here() const;

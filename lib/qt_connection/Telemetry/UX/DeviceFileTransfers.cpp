@@ -176,9 +176,10 @@ QByteArray fileSum(const QString& file)
 }
 
 // What was read takes the place of the copy that was looked at, `looked`. Somebody may have opened that one since, and what he writes is in a file without
-// a name then: so it has a second name until it was looked at once more. Where he has changed it, it gets its place back, and `changed` says so. Not to be
-// seen is only a program that holds the file open and writes into it later still. A disk without second names does without.
-bool putOver(QSaveFile& file, const QString& place, const QByteArray& looked, bool& changed)
+// a name then: so it has a second name until it was looked at once more. Where he has changed it, it gets its place back, and `changed` says so; or it keeps that
+// second name, `keptAs`, where that is refused. Not to be seen is only a program that holds the file open and writes into it later still. A disk without second
+// names does without.
+bool putOver(QSaveFile& file, const QString& place, const QByteArray& looked, bool& changed, QString& keptAs)
 {
 	const auto aside = QStringLiteral("%1.%2").arg(place, QString::number(QRandomGenerator::global()->generate64(), 36));
 	const std::filesystem::path there(place.toStdU16String()), kept(aside.toStdU16String());
@@ -192,8 +193,9 @@ bool putOver(QSaveFile& file, const QString& place, const QByteArray& looked, bo
 		(void)QFile::remove(aside);
 		return true;
 	}
-	// Where that is refused it stays beside it, under that other name.
 	std::filesystem::rename(kept, there, none);
+	if (none)
+		keptAs = aside;
 	changed = true;
 	return true;
 }
@@ -699,6 +701,13 @@ int DeviceFileTransfers::openIn(QObject* viewer, const QString& path, int fileIn
 int DeviceFileTransfers::upload(const QString& path, int fileIndex, const QString& localFile,
                                 const QString& deviceFolder, bool overwrite, QObject* viewer)
 {
+	QFile copy(localFile);
+	return uploadBytes(path, fileIndex, localFile, copy.open(QIODevice::ReadOnly) ? copy.readAll() : QByteArray{}, deviceFolder, overwrite, viewer);
+}
+
+int DeviceFileTransfers::uploadBytes(const QString& path, int fileIndex, const QString& localFile, const QByteArray& bytes,
+                                     const QString& deviceFolder, bool overwrite, QObject* viewer)
+{
 	// The protocol's own files are never written from here, whatever their Stat
 	// says: the session refuses them (ConnectionSession::protocolFile).
 	if (!session_ || !session_->filesSupported() || fileIndex < 0 || localFile.isEmpty() ||
@@ -710,13 +719,12 @@ int DeviceFileTransfers::upload(const QString& path, int fileIndex, const QStrin
 	job->path = path;
 	job->name = path.section(QLatin1Char('/'), -1);
 	job->fileIndex = fileIndex;
-	job->size = static_cast<quint64>(QFileInfo(localFile).size());
+	job->size = static_cast<quint64>(bytes.size());
 	job->localFile = localFile;
 	job->deviceFolder = deviceFolder;
 	job->upload = true;
 	job->overwrite = overwrite;
-	if (QFile copy(localFile); copy.open(QIODevice::ReadOnly))
-		job->local = copy.readAll();
+	job->local = bytes;
 	job->viewer = qobject_cast<OpenFiles*>(viewer);
 	const auto row = static_cast<int>(jobs_.size());
 	const QPointer<DeviceFileTransfers> alive(this);
@@ -1113,6 +1121,8 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 			job.unkept = tr("the connection was lost before it was saved");
 		return notChecked(tr("not connected"));
 	}
+	// What was next is not admitted any more: by a connection that is over, and no rule of it.
+	const auto over = [&](client::Status status) { return status == client::Status::NotAdmitted && !session_->filesSupported(); };
 	if (job.reader) {
 		if (!job.reader->finished())
 			return false;
@@ -1130,12 +1140,15 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 			// Longer than the copy: read no further, and say both sizes.
 			if (state == files::ReadState::SinkStopped)
 				return otherSize(listed);
-			if (state == files::ReadState::Cancelled || (state == files::ReadState::Complete && job.cancelRequested))
+			if (job.cancelRequested && (state == files::ReadState::Cancelled || state == files::ReadState::Complete))
 				return ending(State::Cancelled, Outcome::Failed, job.locked ? lockedText() : tr("Cancelled · nothing written"));
+			// The session cancels too what is on its way when it ends: that is nobody's wish.
+			if (state == files::ReadState::Cancelled)
+				return ending(State::Failed, Outcome::Failed, tr("Not written: %1").arg(tr("the connection was lost")));
 			if (state != files::ReadState::Complete)
 				return ending(State::Failed, Outcome::Failed,
 				              tr("Not written: the device's file could not be read first: %1")
-				                  .arg(readFailure(state, status)));
+				                  .arg(over(status) ? tr("the connection has ended") : readFailure(state, status)));
 			if (job.device.size() != job.local.size())
 				return otherSize(static_cast<quint64>(job.device.size()));
 			if (!job.overwrite && !DeviceBytes::matches(job.localFile, job.path, job.device)) {
@@ -1151,8 +1164,8 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 				return ending(State::Failed, Outcome::NotKnown,
 				              tr("Not written: what the device had is not known, so it cannot be compared"));
 			}
-			if (const auto why = beforeWrite_ ? beforeWrite_(QString::number(job.id), job.localFile, job.path, job.device) : QString{}; !why.isEmpty())
-				return ending(State::Failed, Outcome::Failed, tr("Not written: %1").arg(why));
+			if (const auto stop = beforeWrite_ ? beforeWrite_(QString::number(job.id), job.localFile, job.path, job.device) : Stop{}; !stop.why.isEmpty())
+				return ending(State::Failed, stop.changed ? Outcome::Changed : Outcome::Failed, tr("Not written: %1").arg(stop.why));
 			job.step = Step::Write;
 			job.writer = std::make_unique<Job::Writer>(*session_);
 			(void)job.writer->start(index,
@@ -1168,7 +1181,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		if (state == files::ReadState::Cancelled)
 			return notChecked(tr("the connection was lost"));
 		if (state != files::ReadState::Complete)
-			return notChecked(readFailure(state, status));
+			return notChecked(over(status) ? tr("the connection has ended") : readFailure(state, status));
 		if (job.device.size() != job.local.size())
 			return notChecked(tr("read back %1 of %2").arg(DeviceFilesModel::sizeText(static_cast<quint64>(job.device.size())),
 			                                               DeviceFilesModel::sizeText(job.size)));
@@ -1190,7 +1203,8 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 	if (!job.writer || !job.writer->finished())
 		return false;
 	const auto state = job.writer->state();
-	const auto reason = writeFailure(state, job.writer->clientStatus(), job.writer->deviceStatus());
+	const bool lost = state == files::WriteState::Cancelled && !job.cancelRequested;
+	const auto reason = lost ? tr("the connection was lost") : over(job.writer->clientStatus()) ? tr("the connection has ended") : writeFailure(state, job.writer->clientStatus(), job.writer->deviceStatus());
 	if (job.step == Step::Write) {
 		job.sent = job.writer->written();
 		if (state == files::WriteState::Complete) {
@@ -1214,7 +1228,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		                        job.sent == 0) ||
 		                       heldBack;
 		if (untouched) {
-			if (state == files::WriteState::Cancelled)
+			if (state == files::WriteState::Cancelled && !lost)
 				return ending(State::Cancelled, Outcome::Failed, tr("Cancelled · nothing written"));
 			const bool refused =
 			    state == files::WriteState::NotWritable || state == files::WriteState::Refused || heldBack;
@@ -1222,7 +1236,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 			              tr("Not written: %1").arg(reason));
 		}
 		unknown();
-		if (state == files::WriteState::Cancelled)
+		if (state == files::WriteState::Cancelled && !lost)
 			return ending(State::Cancelled, Outcome::Partial,
 			              tr("Cancelled at %1. The device's %2 may now be part old, part new.")
 			                  .arg(ofInUnit(job.sent, job.size), job.name));
@@ -1234,8 +1248,10 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 	job.kept = state == files::WriteState::Complete;
 	job.untilRestart = state == files::WriteState::NotWritable;
 	if (!job.kept && !job.untilRestart)
-		job.unkept = reason;
+		job.unkept = lost ? tr("the connection was lost before it was saved") : reason;
 	job.writer.reset();
+	if (lost)
+		return notChecked(tr("the connection was lost"));
 	if (job.cancelRequested || state == files::WriteState::Cancelled)
 		return notChecked(tr("cancelled"));
 	job.step = Step::Verify;
@@ -1357,13 +1373,14 @@ void DeviceFileTransfers::poll()
 			const auto looked = whole && present.there && job.opening ? fileSum(job.localFile) : QByteArray{};
 			const bool same = !looked.isEmpty() && looked == job.sum.result();
 			bool changed = false;
-			QString kept;
+			QString kept, keptAs;
 			// Its tab has Read again and its row Try again: the words fit both. What reading it again does
 			// with a copy that was changed is the host's, where it keeps what is replaced.
 			const auto stays = [&] {
 				job.foundOther = true;
 				end(job, State::Failed,
-				    job.opening && beforeReplace_
+				    !keptAs.isEmpty() ? tr("The copy here was changed meanwhile and was kept as %1.").arg(QDir::toNativeSeparators(keptAs))
+				    : job.opening && beforeReplace_
 				                      ? job.place.there ? tr("The copy here was changed meanwhile and was kept.")
 				                                        : tr("A file came to its place meanwhile and was kept.")
 				    : job.opening     ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Reading it again replaces it.")
@@ -1393,7 +1410,7 @@ void DeviceFileTransfers::poll()
 					if (QFile there(job.localFile); !his && there.open(QIODevice::ReadWrite))
 						(void)there.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
 				}
-				const bool written = same || (looked.isEmpty() ? job.file.commit() : putOver(job.file, job.localFile, looked, changed));
+				const bool written = same || (looked.isEmpty() ? job.file.commit() : putOver(job.file, job.localFile, looked, changed, keptAs));
 				DeviceBytes::changed();
 				// Others to the same place, asked for with this one. By the names first: for two paths Qt asks the disk or the
 				// network, and hundreds may wait.
@@ -1659,6 +1676,9 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 	auto& job = *jobs_[static_cast<std::size_t>(row)];
 	if (notificationDepth_ != 0)
 		return false;
+	if (job.upload && writeAgain_)
+		if (const auto asked = writeAgain_(QString::number(job.id)))
+			return *asked;
 	if (job.generation != sessionGeneration_) {
 		job.result = tr("Not tried again: the connection is another one now. Choose the file again.");
 		(void)publish(row);

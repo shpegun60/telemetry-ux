@@ -311,10 +311,20 @@ public:
 	using BeforeReplace = std::function<QString(const QString& id, const QString& localFile)>;
 	void setBeforeReplace(BeforeReplace before) { beforeReplace_ = std::move(before); }
 	// A copy is about to be written to the device, by the row's id: nothing has left yet, and `device` is what stands there now, which is
-	// gone with the first piece. A host that wants to keep it does so here. A reason in words ends the row Failed with that, and nothing is
-	// written. It destroys nothing of this model. May still change.
-	using BeforeWrite = std::function<QString(const QString& id, const QString& localFile, const QString& path, const QByteArray& device)>;
+	// gone with the first piece. A host that wants to keep it does so here. A reason in words, `why`, ends the row Failed with that, and nothing is
+	// written; `changed`, that it is another file there than the host reckoned with, ends it as Outcome::Changed. It destroys nothing of this model. May still change.
+	struct Stop {
+		QString why;
+		bool changed = false;
+	};
+	using BeforeWrite = std::function<Stop(const QString& id, const QString& localFile, const QString& path, const QByteArray& device)>;
 	void setBeforeWrite(BeforeWrite before) { beforeWrite_ = std::move(before); }
+	// A host that asks a person before each write has retry() of its uploads, by the row's id, from whatever panel that comes: what it answers is retry()'s answer, and nothing is
+	// written here. Without a value it is no upload of the host's, and is tried again as any. May still change.
+	using WriteAgain = std::function<std::optional<bool>(const QString& id)>;
+	void setWriteAgain(WriteAgain again) { writeAgain_ = std::move(again); }
+	// upload() of bytes that the caller has read: they go, whatever stands in localFile by then. May still change.
+	int uploadBytes(const QString& path, int fileIndex, const QString& localFile, const QByteArray& bytes, const QString& deviceFolder, bool overwrite, QObject* viewer);
 	// Whether a file may still be read to be shown at localFile, by the row's id: asked as its read begins, and again before
 	// it takes its place, which may be minutes later, or a retry() of an old row. A reason in words ends the row Failed with
 	// that, and nothing is written there. It destroys nothing of this model. May still change.
@@ -343,6 +353,7 @@ private:
 	bool keepDeviceBytes_ = false, allowChanges_ = true;
 	BeforeReplace beforeReplace_;
 	BeforeWrite beforeWrite_;
+	WriteAgain writeAgain_;
 	MayOpen mayOpen_;
 	// Of every model of the program: two sessions may say of their files in one log.
 	static inline quint64 lastJobId_ = 0;

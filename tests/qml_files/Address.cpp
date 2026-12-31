@@ -256,7 +256,7 @@ struct Held {
 	QByteArray bytes, kept;
 	Trouble* trouble = nullptr;
 	int piece = 0;
-	bool whole = false;
+	bool whole = false, deaf = false;
 
 	resource::FileSize size() const noexcept { return resource::FileSize(bytes.size()); }
 	resource::ReadResult read(resource::Cursor cursor, resource::Output out) const noexcept
@@ -279,7 +279,9 @@ struct Held {
 			return {resource::Status::InvalidData, cursor};
 		if (piece == 3 && trouble->is(Wrong::RefusesLater))
 			return {resource::Status::InternalError, cursor};
-		std::memcpy(bytes.data() + cursor, in.data(), in.size());
+		deaf = piece == 1 ? trouble->is(Wrong::Ignores) : deaf;
+		if (!deaf)
+			std::memcpy(bytes.data() + cursor, in.data(), in.size());
 		trouble->written += qint64(in.size());
 		if (piece == 3 && trouble->is(Wrong::Restarts)) {
 			bytes = kept;
