@@ -35,7 +35,11 @@ struct Writer : Program {
 	}
 	bool joins()
 	{
-		return connects() && await([&] { return files.list()->fileCount() > 0 && !files.list()->loading(); });
+		const bool there = connects() && await([&] { return files.list()->fileCount() > 0 && !files.list()->loading(); });
+		if (!there)
+			std::printf("  not there: connected %d, connecting %d, identity %d, list %d of %d, loading %d; %s; %s\n", session.connected(), session.connecting(), int(session.connection()->identityState()), files.list()->fileCount(),
+			            int(session.connection()->discoveredPaths().size()), files.list()->loading(), qPrintable(session.connection()->lastError()), qPrintable(lines(session.log()).value(0)));
+		return there;
 	}
 	bool turns(Who who)
 	{
@@ -808,8 +812,8 @@ void writeRaced()
 		p.address.slow(0);
 		CHECK(p.idle());
 		bool here = false;
-		for (QDirIterator each(p.dir.path(), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
-			here = here || files::read(each.next()) == mine;
+		for (QDirIterator each(p.dir.path(), QDir::Files, QDirIterator::Subdirectories); !here && each.hasNext();)
+			here = files::read(each.next()) == mine;
 		if (!here)
 			std::printf("  opened %d ms after it: what the person wrote is nowhere\n", wait);
 		CHECK(here);
