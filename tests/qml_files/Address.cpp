@@ -240,7 +240,100 @@ struct Bare final : Served {
 };
 } // namespace
 
+namespace {
+using files::Wrong;
+// Of all stores: they are at one address, one after the other.
+struct Trouble {
+	Wrong next = Wrong::Nothing;
+	std::atomic<qint64> written = 0;
+	std::function<void()> cut;
+
+	bool is(Wrong how) { return next == how && (next = Wrong::Nothing, true); }
+};
+
+// A file that is written where it stands, so one that is cut is part old, part new. Keeps: what it holds after a restart too, once it is told to.
+struct Held {
+	QByteArray bytes, kept;
+	Trouble* trouble = nullptr;
+	int piece = 0;
+	bool whole = false;
+
+	resource::FileSize size() const noexcept { return resource::FileSize(bytes.size()); }
+	resource::ReadResult read(resource::Cursor cursor, resource::Output out) const noexcept
+	{
+		if (cursor > resource::Cursor(bytes.size()))
+			return {resource::Status::InvalidCursor, cursor};
+		const auto n = std::min<std::size_t>(out.size(), std::size_t(bytes.size()) - std::size_t(cursor));
+		std::memcpy(out.data(), bytes.constData() + cursor, n);
+		if (whole && trouble->is(Wrong::LosesReadBack))
+			trouble->cut();
+		return {resource::Status::Ok, cursor + n, std::uint32_t(n), cursor + n == resource::Cursor(bytes.size())};
+	}
+	resource::WriteResult write(resource::Cursor cursor, resource::Input in, bool final) noexcept
+	{
+		if (cursor + in.size() > resource::Cursor(bytes.size()))
+			return {resource::Status::InvalidCursor, cursor};
+		piece = cursor == 0 ? 1 : piece + 1;
+		whole = final;
+		if (piece == 1 && trouble->is(Wrong::RefusesFirst))
+			return {resource::Status::InvalidData, cursor};
+		if (piece == 3 && trouble->is(Wrong::RefusesLater))
+			return {resource::Status::InternalError, cursor};
+		std::memcpy(bytes.data() + cursor, in.data(), in.size());
+		trouble->written += qint64(in.size());
+		if (piece == 3 && trouble->is(Wrong::Restarts)) {
+			bytes = kept;
+			trouble->cut();
+		}
+		if ((piece == 1 && trouble->is(Wrong::LosesFirst)) || (piece == 3 && trouble->is(Wrong::LosesLater)) || (final && trouble->is(Wrong::LosesLast)))
+			trouble->cut();
+		return {resource::Status::Ok, cursor + in.size(), std::uint32_t(in.size()), final};
+	}
+};
+struct Kept : Held {
+	resource::SaveResult save(resource::Cursor cursor) noexcept
+	{
+		if (trouble->is(Wrong::Full))
+			return {resource::Status::InternalError, cursor};
+		kept = bytes;
+		if (trouble->is(Wrong::LosesSave))
+			trouble->cut();
+		return {resource::Status::Ok, cursor, true};
+	}
+};
+
+QByteArray planOf()
+{
+	QByteArray out = "time,temperature,limit\n";
+	for (int row = 0; out.size() < 5000; ++row)
+		out += QByteArray::number(row / 60).rightJustified(2, '0') + ':' + QByteArray::number(row % 60).rightJustified(2, '0') + ",20.5,22.0\n";
+	return out.left(4999) + '\n';
+}
+
+struct Store final : Served {
+	Store(Who who, Trouble& trouble) : Served(who)
+	{
+		plan.bytes = plan.kept = planOf();
+		note.bytes = note.kept = "Checked by A. on Monday\n";
+		fixed.bytes = "Made by the works\n";
+		plan.trouble = note.trouble = &trouble;
+		good = (who == Who::NamelessStore || identity.set(who == Who::Store ? "S-0001" : "S-0002", "Store", "S1", "1.0")) && listener.listen(0);
+		port = quint16(listener.port());
+	}
+	void change(const QString& path, char to) override { (path == files::plan ? static_cast<Held&>(plan) : note).bytes[0] = to; }
+	bool good = false;
+	Kept plan;
+	Held note;
+	Ram fixed;
+	resource::telemetry::v3::IdentityFile identity;
+	tcp::DeviceServer<room, {.rxBytes = 1100, .txBytes = 2048, .files = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
+	                                                                                                      resource::file("/cfg/note.txt", note), resource::file("/cfg/fixed.txt", fixed)};
+	qt::DeviceListener listener{server};
+};
+} // namespace
+
 struct files::Address::Impl {
+	Trouble trouble;
 	QThread thread;
 	QObject there;
 	std::map<Who, std::unique_ptr<Served>> served;
@@ -256,6 +349,7 @@ struct files::Address::Impl {
 			device = who == Who::Newer || who == Who::NewerNameless ? std::unique_ptr<Served>(std::make_unique<ServedOf<newer>>(who))
 			         : who == Who::Kitchen ? std::make_unique<Kitchen>()
 			         : who == Who::Bare    ? std::unique_ptr<Served>(std::make_unique<Bare>())
+			         : who >= Who::Store   ? std::unique_ptr<Served>(std::make_unique<Store>(who, trouble))
 			                               : std::make_unique<ServedOf<model>>(who);
 		return *device;
 	}
@@ -309,6 +403,10 @@ files::Address::Address(Who who) : impl_(std::make_unique<Impl>())
 	QMetaObject::invokeMethod(&impl_->there, [&] {
 		impl_->line = std::make_unique<QTcpServer>();
 		QObject::connect(impl_->line.get(), &QTcpServer::newConnection, impl_->line.get(), [this] { impl_->connected(); });
+		impl_->trouble.cut = [this] {
+			for (auto* host : impl_->line->findChildren<QTcpSocket*>(Qt::FindDirectChildrenOnly))
+				host->abort();
+		};
 		good = impl_->line->listen(QHostAddress::LocalHost);
 		impl_->port = impl_->line->serverPort();
 		impl_->turn(who);
@@ -339,7 +437,7 @@ void files::Address::turn(Who who)
 void files::Address::change(Who who, const QString& path, char to)
 {
 	QMetaObject::invokeMethod(&impl_->there, [&] {
-		if (who == Who::Kitchen)
+		if (who == Who::Kitchen || who >= Who::Store)
 			return impl_->of(who).change(path, to);
 		auto& content = impl_->of(who).content;
 		(path == settings ? content.settings[0] : path == events ? content.events[0] : content.capture[0]) = std::byte(to);
@@ -353,9 +451,36 @@ void files::Address::breaks(const QString& path)
 
 void files::Address::cut()
 {
-	QMetaObject::invokeMethod(&impl_->there, [this] {
-		for (auto* host : impl_->line->findChildren<QTcpSocket*>(Qt::FindDirectChildrenOnly))
-			host->abort();
+	QMetaObject::invokeMethod(&impl_->there, [this] { impl_->trouble.cut(); }, Qt::BlockingQueuedConnection);
+}
+
+void files::Address::goesWrong(Wrong how)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->trouble.next = how; }, Qt::BlockingQueuedConnection);
+}
+
+qint64 files::Address::written() const
+{
+	return impl_->trouble.written;
+}
+
+QByteArray files::Address::held(Who who, const QString& path) const
+{
+	QByteArray out;
+	QMetaObject::invokeMethod(&impl_->there, [&] {
+		auto& store = static_cast<Store&>(impl_->of(who));
+		out = path == plan ? store.plan.bytes : path == note ? store.note.bytes : store.fixed.bytes;
+	}, Qt::BlockingQueuedConnection);
+	return out;
+}
+
+void files::Address::restart(Who who)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] {
+		auto& store = static_cast<Store&>(impl_->of(who));
+		store.plan.bytes = store.plan.kept;
+		store.note.bytes = store.note.kept;
+		impl_->trouble.cut();
 	}, Qt::BlockingQueuedConnection);
 }
 
@@ -373,6 +498,8 @@ QByteArray files::bytesOf(Who who, const QString& path)
 {
 	if (who == Who::Kitchen)
 		return kitchenFiles().value(path);
+	if (who >= Who::Store)
+		return path == plan ? planOf() : path == note ? QByteArray("Checked by A. on Monday\n") : QByteArray("Made by the works\n");
 	const auto& content = contentOf(who);
 	const auto of = [](const auto& bytes) { return QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())); };
 	return path == settings ? of(content.settings) : path == events ? of(content.events) : of(content.capture);
@@ -382,6 +509,7 @@ QString files::folderOf(Who who)
 {
 	return who == Who::Pump || who == Who::Newer ? QStringLiteral("Pump [L-0001]") : who == Who::Other ? QStringLiteral("Pump [L-0002]")
 	       : who == Who::Kitchen || who == Who::Bare ? QStringLiteral("Thermostat, kitchen [T-0001]")
+	       : who == Who::Store ? QStringLiteral("Store [S-0001]") : who == Who::OtherStore ? QStringLiteral("Store [S-0002]")
 	                                                 : QString();
 }
 

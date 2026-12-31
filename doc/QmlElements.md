@@ -507,7 +507,8 @@ needs a width or a height. **All of it may still change**, new in 1.11.0.
 - **In a row too narrow for both** the list is the first of the tabs, with all that was chosen and folded in it, and comes back by itself when there is
   room: from the list's width and 24 times the height of the letters on, 654 px as a rule. `Layout.preferredWidth` of the list is its share. So in a small window
   `TelemetryFilesTabs { files: dev.files }` alone has everything, and `TelemetryFilesPanel` alone only saves files.
-- **Nothing here changes the device**, and nothing is asked of it before one of the panels is to be seen.
+- **Nothing here changes the device** unless the session has `allowChanges: true`: then an open file has *Write to the device…*, and [each write asks](#a-copy-back-to-the-device). Nothing is asked of the device before one of the
+  panels is to be seen.
 - **The device's file never takes the place of a copy that was changed.** It opens beside it: `settings.json` *your copy*, `settings.json` *device, 14:20*. A line over
   the device's file says what is another, by its values in JSON and in a table, and has the ways on, *Open your copy* and *Replace your copy…*. That file is looked at and not
   changed: it is the copy that is edited, written to the device and given to another program.
@@ -568,6 +569,9 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
+| `write(path)`, `whyNotWrite(path)`, `writes` | asks, and writes the copy of a file to the device; why that is not to be had now, a few words, "" where it is; whether the session allows changes at all |
+| `writeBlocked` | why this program does not write just now, in a few words of its own: `files.writeBlocked: pump.running ? "the pump is running" : ""` |
+| `writeAgain(id)`, `writingChanged()` | one that did not end well, by its row in `transfers`, once more: asked about like the first; when to ask `whyNotWrite()` again |
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
 | `difference(file)` | what is another in the copy than in the device's file beside it, by its values: `what`, `device`, `yours`, and how many `more`. Of JSON and tables up to 1 MiB |
@@ -598,6 +602,26 @@ Dialog {
 The answer holds for what it was asked about: where that was changed meanwhile it is asked anew, and when the connection ends the question goes with it. It holds
 minutes later too: a file that is another by the time the device's has been read stays, and the row says so. A copy is known again by its bytes, a file in a folder
 of yours by its size and its time.
+
+### A copy back to the device
+
+`Device.files.write("/cfg/settings.csv")`, or *Write to the device…* on the open file. The session has to say `allowChanges: true`, the firmware has to let the file be written, and the copy has to be as long as the device's file. Then
+
+1. a person is asked, every time, with what is different: "limit: 21.5 on the device, 23 in your copy", or how many bytes. In a program without the two panels nobody is until it handles `asked` for `question.what === "write"` and answers `TelemetryFiles.Write`; until then the call is `false`;
+2. edits of the copy that are not saved are saved;
+3. the device's file is read. If it is not what the copy was read from, nothing is written, and it is asked about: a colleague may have changed it;
+4. what the device has is kept on this computer, in `device versions` in the device's folder, under the time. If it cannot be, nothing is written. Each write that changes something keeps one, and the program never takes them away: the
+   question says how many there are, what they take together, and shows them; so does the line in the log. `files.keptFiles()` has it for a window of your own: `folder`, `count`, `size`;
+5. the file goes whole, the device is told to keep it, where it can, and it is read back.
+
+| It ended | What there is then |
+| --- | --- |
+| written and read back | a line in the log, with where the old one is |
+| the device refused it, or its file is another | the device has what it had; the reason, and *Write again…* |
+| in the middle: refused, the line cut, a device that started anew | **the device's file may be part old, part new.** It stays among the problems, with the device's name and the time. *Write again*, or *Put back what it had*: also after a new connection, to that very device |
+| whole, and then the line was cut | it says "not checked": nobody knows whether the device keeps it. *Write again* looks |
+
+Nothing goes again by itself, and the copy for one device cannot go to another: each has [a folder of its own](#which-device-it-is), and `write()` takes the one of the device that is there. Of a device without an ID the question says so.
 
 ## TelemetryPlot
 

@@ -1,5 +1,5 @@
-// What is to be said of the downloads in one line: the one that runs, else the last that failed, else the last that was
-// saved. What is read to be opened is not one of them. MIT.
+// What is to be said of the downloads, and of what is written to the device, in one line: the one that runs, else the last that
+// failed, else the last that went well. What is read to be opened is not one of them. MIT.
 import QtQml
 import Telemetry
 
@@ -10,6 +10,9 @@ QtObject {
     property bool runs: false
     property bool failed: false
     property bool saved: false
+    // It goes to the device; and its id, for another try.
+    property bool up: false
+    property string id: ""
     property string name: ""
     property string reason: ""
     // How many more run or wait; how far it is, -1 while that is not known.
@@ -42,12 +45,14 @@ QtObject {
                     waiting = at
             } else if (state === 4) {
                 broken = at
-            } else if (state === 2) {
+            } else if (state === 2 || state === 6) {
                 done = at
             }
         }
         const found = running >= 0 ? running : waiting >= 0 ? waiting : broken >= 0 ? broken : done
         name = found < 0 ? "" : get(found, 1)
+        up = found >= 0 && get(found, 12) === true
+        id = found < 0 ? "" : model.idAt(found)
         const progress = active > 0 ? get(found, 7) : -1
         percent = progress < 0 ? -1 : Math.round(progress * 100)
         more = Math.max(0, active - 1)

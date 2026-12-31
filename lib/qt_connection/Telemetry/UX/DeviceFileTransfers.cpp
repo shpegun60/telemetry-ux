@@ -752,6 +752,14 @@ QByteArray DeviceFileTransfers::sumOf(const QString& id) const
 	return row < 0 || jobs_[std::size_t(row)]->upload || jobs_[std::size_t(row)]->state != State::Saved ? QByteArray{} : jobs_[std::size_t(row)]->sum.result();
 }
 
+QString DeviceFileTransfers::unkeptAt(int row) const
+{
+	if (row < 0 || row >= int(jobs_.size()))
+		return {};
+	const auto& job = *jobs_[std::size_t(row)];
+	return job.state == State::Written && !job.untilRestart && !job.kept ? job.unkept : QString{};
+}
+
 bool DeviceFileTransfers::uploading(const QString& localFile) const
 {
 	return std::any_of(jobs_.begin(), jobs_.end(), [&](const auto& job) {
@@ -1110,6 +1118,8 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 				return ending(State::Failed, Outcome::NotKnown,
 				              tr("Not written: what the device had is not known, so it cannot be compared"));
 			}
+			if (const auto why = beforeWrite_ ? beforeWrite_(QString::number(job.id), job.localFile, job.path, job.device) : QString{}; !why.isEmpty())
+				return ending(State::Failed, Outcome::Failed, tr("Not written: %1").arg(why));
 			job.step = Step::Write;
 			job.writer = std::make_unique<Job::Writer>(*session_);
 			(void)job.writer->start(index,
@@ -1119,8 +1129,11 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 			return false;
 		}
 		// Read back: what the device holds now is the record.
-		if (state == files::ReadState::Cancelled || job.cancelRequested)
+		if (job.cancelRequested)
 			return notChecked(tr("cancelled"));
+		// Nobody cancelled it: its connection went.
+		if (state == files::ReadState::Cancelled)
+			return notChecked(tr("the connection was lost"));
 		if (state != files::ReadState::Complete)
 			return notChecked(readFailure(state, status));
 		if (job.device.size() != job.local.size())

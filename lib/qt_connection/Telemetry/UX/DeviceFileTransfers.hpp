@@ -195,6 +195,9 @@ public:
 	Q_INVOKABLE int upload(const QString& path, int fileIndex, const QString& localFile,
 	                       const QString& deviceFolder = {}, bool overwrite = false,
 	                       QObject* viewer = nullptr);
+	// Of a copy that was written whole: why the device may not have it any more after a restart, in words; "" where it was kept, or
+	// where the file is one that the device never keeps. May still change.
+	QString unkeptAt(int row) const;
 	// SHA-256 of what the device sent for that row, once it was read whole and has its place; empty before. What stands
 	// there may be somebody's by then. May still change.
 	QByteArray sumOf(const QString& id) const;
@@ -307,6 +310,11 @@ public:
 	// since is kept without asking. It destroys nothing of this model. May still change.
 	using BeforeReplace = std::function<QString(const QString& id, const QString& localFile)>;
 	void setBeforeReplace(BeforeReplace before) { beforeReplace_ = std::move(before); }
+	// A copy is about to be written to the device, by the row's id: nothing has left yet, and `device` is what stands there now, which is
+	// gone with the first piece. A host that wants to keep it does so here. A reason in words ends the row Failed with that, and nothing is
+	// written. It destroys nothing of this model. May still change.
+	using BeforeWrite = std::function<QString(const QString& id, const QString& localFile, const QString& path, const QByteArray& device)>;
+	void setBeforeWrite(BeforeWrite before) { beforeWrite_ = std::move(before); }
 	// Whether a file may still be read to be shown at localFile, by the row's id: asked as its read begins, and again before
 	// it takes its place, which may be minutes later, or a retry() of an old row. A reason in words ends the row Failed with
 	// that, and nothing is written there. It destroys nothing of this model. May still change.
@@ -334,6 +342,7 @@ Q_SIGNALS:
 private:
 	bool keepDeviceBytes_ = false, allowChanges_ = true;
 	BeforeReplace beforeReplace_;
+	BeforeWrite beforeWrite_;
 	MayOpen mayOpen_;
 	// Of every model of the program: two sessions may say of their files in one log.
 	static inline quint64 lastJobId_ = 0;

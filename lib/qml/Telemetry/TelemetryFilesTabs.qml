@@ -37,7 +37,8 @@ ThemedPane {
     signal endpointRequested(string path, string place)
     signal writeRequested()
     signal programRequested(string localFile)
-    // Why the file in front is not to be written now, for a program that writes: the item of the menu is grey then.
+    // Why the file in front is not to be written now, for a program that hears writeRequested() and writes by itself: the item of the menu is grey then.
+    // Where nobody hears it, and the session allows changes, the copy is written here, and the reason is files.writeBlocked.
     property string writeBlocked: ""
 
     // For a window with keys, menus and a project of its own. The files are said by their places on this computer.
@@ -148,6 +149,17 @@ ThemedPane {
         property bool keeps: false
         property bool points: false
         property bool writes: false
+        // Written here: by files.write(), which asks.
+        readonly property bool offers: !writes && !!panel.files && panel.files.writes
+        // The file that was ordered last, and that its reason may be another by now.
+        property string ordered: ""
+        property int asked: 0
+        function whyNot(content) { void asked; return content && content.devicePath.length > 0 ? files.whyNotWrite(content.devicePath) : "" }
+        function write(content) {
+            notice.close()
+            ordered = content.devicePath
+            say(files.write(content.devicePath))
+        }
         property bool programs: false
         // What each file is beside the others, by its place on this computer; and what runs has moved on.
         property var facts: ({})
@@ -229,13 +241,9 @@ ThemedPane {
             return differenceOf(facts, it) + (facts.unsure ? " " + facts.unsure : "")
         }
         function differenceOf(facts, it) {
-            if (it.what !== undefined) {
-                const first = Panels.fill(it.device === undefined ? qsTr("%1: only in your copy") : it.yours === undefined ? qsTr("%1: only on the device") : qsTr("%1: %2 on the device, %3 in your copy"),
-                                          it.what, it.device, it.yours)
-                const all = it.more === 0 ? "%1" : it.more === 1 ? qsTr("%1, and 1 more is different") : qsTr("%1, and %2 more are different")
-                return qsTr("This is the device's file.") + " " + Panels.fill(all, first, Number(it.more).toLocaleString(Qt.locale(), "f", 0))
-                       + ". " + qsTr("Your copy on this computer stays as it is.")
-            }
+            const values = Panels.differs(it)
+            if (values.length > 0)
+                return qsTr("This is the device's file.") + " " + values + ". " + qsTr("Your copy on this computer stays as it is.")
             return facts.changed < 0 ? qsTr("This is the device's file. A copy that was here before stays as it is.")
                  : facts.changed === 1 ? qsTr("This is the device's file. Your copy on this computer has 1 changed byte and stays as it is.")
                  : qsTr("This is the device's file. Your copy on this computer has %L1 changed bytes and stays as it is.").arg(facts.changed)
@@ -504,12 +512,27 @@ ThemedPane {
         function onCopiesChanged() { looking.start() }
         function onFolderChanged() { own.wake() }
         function onUsedChanged() { own.wake() }
-        // Not replaced after all.
-        function onFinished(path, problem) { if (problem.length > 0) own.replaced = "" }
+        // Not replaced after all. And what became of a write that was ordered here, where no list is on show that has it.
+        function onFinished(path, problem) {
+            if (problem.length > 0)
+                own.replaced = ""
+            if (path !== own.ordered)
+                return
+            // A question that was put away is no news.
+            if (problem.length === 0)
+                notice.close()
+            else if (problem !== qsTranslate("telemetry::ux::TelemetryFiles", "Cancelled"))
+                notice.say(problem, "", null, { failed: true })
+        }
+        function onWritingChanged() { ++own.asked }
+        function onStateChanged() { ++own.asked }
     }
     Connections {
         target: own.opened ? panel.files.transfers : null
-        function onSummaryChanged() { ++own.tick }
+        function onSummaryChanged() {
+            ++own.tick
+            ++own.asked
+        }
     }
     Timer {
         id: going
@@ -543,10 +566,10 @@ ThemedPane {
                 front: own.at < 0
                 text: qsTr("Files")
                 // Another tab is in front: what is downloaded, or that it failed.
-                suffix: own.at < 0 ? "" : now.runs ? (now.percent >= 0 ? qsTr("↓ %L1 %").arg(now.percent) : "↓") : now.failed ? "⊗" : ""
+                suffix: own.at < 0 ? "" : now.runs ? (now.up ? "↑" : "↓") + (now.percent >= 0 ? qsTr(" %L1 %").arg(now.percent) : "") : now.failed ? "⊗" : ""
                 alarming: own.at >= 0 && !now.runs && now.failed
-                Accessible.name: own.at < 0 ? text : now.runs ? (now.percent >= 0 ? qsTr("Files, downloading, %L1 percent").arg(now.percent) : qsTr("Files, downloading"))
-                               : now.failed ? qsTr("Files, a download failed") : text
+                Accessible.name: own.at < 0 ? text : now.runs && now.up ? qsTr("Files, writing to the device") : now.runs ? (now.percent >= 0 ? qsTr("Files, downloading, %L1 percent").arg(now.percent) : qsTr("Files, downloading"))
+                               : now.failed ? (now.up ? qsTr("Files, a write failed") : qsTr("Files, a download failed")) : text
                 onClicked: {
                     own.at = -1
                     own.toFront()
@@ -845,6 +868,10 @@ ThemedPane {
                         programShown: own.programs
                         onProgramRequested: place => panel.programRequested(place)
                         onDownloadRequested: own.download()
+                        // Not of the device's own file beside a copy, nor of what lies apart.
+                        writeOffered: panel.toolsShown && own.offers && !!page.content && page.content.devicePath.length > 0 && !page.facts.beside && !page.facts.yours
+                        writeBlocked: { void (page.content && page.content.modified); return writeOffered && page.visible ? own.whyNot(page.content) : "" }
+                        onWriteRequested: own.write(page.content)
                         onReloadRequested: own.readAgain(page.index)
                         onCopySaved: file => panel.files.saveFolder = String(panel.files.transfers.urlOfLocalFile(file)).replace(/\/[^\/]*$/, "")
                         onShowInFolderRequested: own.showInFolder()
@@ -934,11 +961,11 @@ ThemedPane {
         MenuItem {
             objectName: "fileTabMenuWrite"
             // Not from the device's own file; and of two the copy says that it is the one.
-            visible: own.writes && menu.ofDevice && !own.facts[menu.content.localFile]?.latest
+            visible: (own.writes || own.offers) && menu.ofDevice && !own.facts[menu.content.localFile]?.latest
             height: visible ? implicitHeight : 0
-            enabled: !menu.busy && panel.writeBlocked.length === 0
+            enabled: !menu.busy && (own.writes ? panel.writeBlocked : visible ? own.whyNot(menu.content) : "").length === 0
             text: !!menu.content && own.paired(menu.content.localFile) ? qsTr("&Write your copy to the device…") : qsTr("&Write to the device…")
-            onTriggered: panel.writeRequested()
+            onTriggered: own.writes ? panel.writeRequested() : own.write(menu.content)
         }
         MenuItem {
             objectName: "fileTabMenuRestore"

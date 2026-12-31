@@ -269,7 +269,7 @@ A device that offers its logs or settings as files has them in `Device.files`. T
 The first is the list. The second is what is opened from it: double-click a file, and it is there, as a table, as text or as bytes. Both fill what
 room there is; no size has to be written. In a narrow window the list becomes the first of the tabs by itself, and the two lines stay as they are.
 
-*Download…* saves a file where you say: in the list those you chose, on an open file that one. **Nothing here changes the device.** A copy of each
+*Download…* saves a file where you say: in the list those you chose, on an open file that one. **Nothing here changes the device** while `Device.qml` has no `allowChanges: true`. A copy of each
 file you open stays on this computer, in the program's own folder; *Show in folder* in the `⋯` menu leads there. Change it with another program if
 you like: the device's file then opens beside your copy, never over it.
 

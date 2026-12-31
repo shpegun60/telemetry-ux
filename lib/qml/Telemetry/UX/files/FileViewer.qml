@@ -93,6 +93,11 @@ ThemedPane {
     property bool reloadAsks: true
     // Where Save a copy as… begins; empty: at the copy itself. copySaved() says where one went.
     property alias saveFolder: hexPane.saveFolder
+    // The copy, written to the device: a pictogram beside Download and an item of the `⋯` menu, and writeRequested() from both, for a
+    // host that asks and writes. writeBlocked: why not now, in a few words, "" where it can be.
+    property bool writeOffered: false
+    property string writeBlocked: ""
+    signal writeRequested()
     // A low window: no line at the foot. The host says its words, footerText, elsewhere.
     property bool low: false
     readonly property alias footerText: footer.text
@@ -542,6 +547,16 @@ ThemedPane {
                 enabled: viewer.reloadable
                 onClicked: viewer.downloadRequested()
             }
+            IconToolButton {
+                objectName: "fileViewerWrite"
+                visible: viewer.writeOffered
+                iconName: "upload"
+                readonly property bool runs: viewer.ready && viewer.content.writing
+                text: runs ? qsTr("Writing %1 to the device").arg(viewer.fileName) : qsTr("Write %1 to the device…").arg(viewer.fileName)
+                disabledReason: runs ? "" : viewer.writeBlocked
+                enabled: viewer.ready && !runs && viewer.writeBlocked.length === 0
+                onClicked: viewer.writeRequested()
+            }
             // The file's actions, as the tab's menu has them.
             ToolButton {
                 id: moreButton
@@ -590,6 +605,14 @@ ThemedPane {
                 text: qsTr("&Read again from the device%1\tCtrl+R").arg(viewer.reloadable ? "" : qsTr(" (not connected)"))
                 enabled: viewer.reloadable && !viewer.reading
                 onTriggered: viewer.askReload()
+            }
+            MenuItem {
+                objectName: "fileViewerWriteItem"
+                visible: viewer.writeOffered
+                height: visible ? implicitHeight : 0
+                text: qsTr("&Write to the device…")
+                enabled: viewer.ready && !viewer.content.writing && viewer.writeBlocked.length === 0
+                onTriggered: viewer.writeRequested()
             }
             MenuItem {
                 objectName: "fileViewerRestore"

@@ -128,6 +128,9 @@ qml Telemetry.UX FileViewer.qml property bool low*
 qml Telemetry.UX FileViewer.qml readonly property alias footerText*
 qml Telemetry.UX FileViewer.qml readonly property bool ownBytes*
 qml Telemetry.UX FileViewer.qml signal downloadRequested(*
+qml Telemetry.UX FileViewer.qml property bool writeOffered*
+qml Telemetry.UX FileViewer.qml property string writeBlocked*
+qml Telemetry.UX FileViewer.qml signal writeRequested(*
 qml Telemetry.UX FileViewer.qml signal copySaved(*
 qml Telemetry.UX HexPane.qml property bool restoreOffered*
 qml Telemetry.UX HexPane.qml property url saveFolder*

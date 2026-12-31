@@ -60,6 +60,12 @@ FocusScope {
             // The list keeps its last four rows, and this one of its own.
             Layout.maximumHeight: Math.max(2 * Type.rowHeight, area.height - 5 * Type.rowHeight)
             onShowInFolderRequested: place => own.showInFolder(place)
+            // Nothing goes to the device by a press here: it is asked about like the first one.
+            onWriteAgainRequested: id => {
+                notice.close()
+                if (!area.files.writeAgain(id))
+                    area.say(area.files.problem, "", null)
+            }
         }
     }
     QtObject {
@@ -81,13 +87,15 @@ FocusScope {
     Connections {
         target: area.files ? area.files.transfers : null
         function onFinished(row, state, result) {
-            // DeviceFileTransfers' NameRole and OpeningRole, Saved and Failed, as numbers.
+            // DeviceFileTransfers' NameRole and OpeningRole, Saved, Failed and Written, as numbers.
             const model = area.files.transfers, at = model.index(row, 0)
             if (!area.visible || model.data(at, Qt.UserRole + 11))
                 return
             const name = model.data(at, Qt.UserRole + 1)
             if (state === 2)
                 area.Accessible.announce(qsTr("%1 saved").arg(name))
+            else if (state === 6)
+                area.Accessible.announce(qsTr("%1: %2").arg(name).arg(result))
             else if (state === 4)
                 area.Accessible.announce(qsTr("%1: %2").arg(name).arg(result))
         }

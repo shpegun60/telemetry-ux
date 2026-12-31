@@ -1,5 +1,5 @@
-// The one question of the files, asked by one of their panels: what is to be done with what would be lost. Cancel has the
-// keys, Esc is Cancel. MIT.
+// The one question of the files, asked by one of their panels: what is to be done with what would be lost, and whether a copy
+// goes to the device. Cancel has the keys, Esc is Cancel. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -20,13 +20,19 @@ Dialog {
         property var it: ({})
         property bool following: false
         readonly property bool several: it.what === "files"
+        // A copy that is to go to the device; and why it cannot now, for that may come while it is asked.
+        readonly property bool writes: it.what === "write"
+        property int asked: 0
+        readonly property string over: { void asked; return writes && dialog.visible ? dialog.files.whyNotWrite(it.path) : "" }
         readonly property var rows: several ? it.files : []
         readonly property int others: several ? it.total - rows.length : 0
         readonly property bool one: rows.length === 1
         readonly property string at: it.savedAt ? Panels.timeText(it.savedAt) : ""
         readonly property string title: several ? (one ? qsTr("Replace 1 file?") : qsTr("Replace %L1 files?").arg(rows.length))
-                                                : qsTr("Replace your copy of %1?").arg(it.name || "")
+                                                : writes ? write.title : qsTr("Replace your copy of %1?").arg(it.name || "")
         readonly property string words: {
+            if (writes)
+                return write.words
             if (several && it.since)
                 return (one ? qsTr("It came there, or was changed, after you chose.") : qsTr("They came there, or were changed, after you chose."))
                        + " " + qsTr("What is there would be lost.")
@@ -52,6 +58,8 @@ Dialog {
         // The way on that loses nothing comes first and carries the accent.
         readonly property var answers: {
             const out = []
+            if (writes)
+                return write.answers
             if (several && others > 0)
                 out.push({ text: one ? qsTr("Skip it") : qsTr("Skip them"), safe: true, how: TelemetryFiles.Skip })
             out.push({ text: !several ? qsTr("Replace") : one ? qsTr("Replace it") : qsTr("Replace them"), safe: false, how: TelemetryFiles.Replace })
@@ -67,7 +75,15 @@ Dialog {
                 dialog.open()
             }
         }
-        function press(how) { if (!settling.running) answer(how) }
+        function sizeOf(bytes) { return dialog.files ? dialog.files.list.formatSize(bytes) : "" }
+        function press(how, opens) {
+            if (settling.running)
+                return
+            const files = dialog.files, path = it.path
+            answer(opens ? TelemetryFiles.Cancel : how)
+            if (opens)
+                files.openBeside(path)
+        }
         function answer(how) {
             const number = it.number
             dialog.close()
@@ -77,6 +93,12 @@ Dialog {
     }
     onAsksChanged: asking.start()
     Timer { id: asking; interval: 0; onTriggered: own.look() }
+    FilesWrite { id: write; it: own.writes ? Object.assign({ sizeText: own.sizeOf(own.it.size), keptText: own.sizeOf(own.it.kept.size) }, own.it) : ({}) }
+    Connections {
+        target: own.writes && dialog.visible ? dialog.files : null
+        function onWritingChanged() { ++own.asked }
+        function onStateChanged() { ++own.asked }
+    }
     // Only the one that asks listens, so `files` knows when nobody is there to ask.
     Connections {
         target: dialog.asks ? dialog.files : null
@@ -129,6 +151,32 @@ Dialog {
             textFormat: Text.PlainText
             text: own.words
         }
+        // Of a device without an ID: this may be another one than the copy was read from.
+        Label {
+            objectName: "filesQuestionUnsure"
+            visible: text.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            color: Theme.warning
+            text: own.writes && own.it.unsure ? own.it.unsure : ""
+        }
+        LinkButton {
+            objectName: "filesQuestionKept"
+            visible: own.writes && write.after !== "partial" && own.it.kept.count > 0
+            text: qsTr("Show the earlier files")
+            onClicked: Qt.openUrlExternally(dialog.files.transfers.urlOfLocalFile(own.it.kept.folder))
+        }
+        Label {
+            objectName: "filesQuestionOver"
+            visible: text.length > 0
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            color: Theme.warning
+            text: own.over.length > 0 ? qsTr("Not to be written now: %1.").arg(own.over) : ""
+            Accessible.role: Accessible.AlertMessage
+        }
         // Six at most, the rest is counted: a list to look over, not to work through.
         Repeater {
             model: own.rows.slice(0, 6)
@@ -175,16 +223,18 @@ Dialog {
                 model: own.answers
                 Button {
                     required property var modelData
-                    objectName: modelData.how === TelemetryFiles.Replace ? "filesQuestionReplace" : "filesQuestionSafe"
+                    objectName: modelData.name || (modelData.how === TelemetryFiles.Replace ? "filesQuestionReplace" : "filesQuestionSafe")
                     text: modelData.text
                     highlighted: modelData.safe
-                    onClicked: own.press(modelData.how)
+                    enabled: !own.writes || modelData.opens === true || own.over.length === 0
+                    onClicked: own.press(modelData.how, modelData.opens === true)
                 }
             }
             Button {
                 id: cancel
                 objectName: "filesQuestionCancel"
-                text: qsTr("Cancel")
+                // The write is past; this only puts the window away.
+                text: own.writes && (write.after === "partial" || write.after === "unchecked" || write.after === "unkept") ? qsTr("Close") : qsTr("Cancel")
                 onClicked: if (!settling.running) dialog.reject()
             }
         }

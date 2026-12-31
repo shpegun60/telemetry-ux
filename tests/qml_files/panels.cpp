@@ -9,6 +9,7 @@
 #include <Telemetry/UX/FileContent.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTranslator>
@@ -17,6 +18,7 @@
 #include <QtGui/QDesktopServices>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QStyleHints>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
@@ -1521,6 +1523,135 @@ void yours()
 	CHECK(shown.fileShown()->localFile() == copy && shown.tabs().size() == 2 && shown.quiet());
 }
 
+// Writing, as it is seen: no word of it where the program does not change the device; else a button that says why not, a question with
+// all that is to be known, and each way on in Transfers asks again.
+void writes()
+{
+	const auto two = QStringLiteral("    RowLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } }");
+	const auto copyIn = [](const Shown& shown) { return shown.dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Store) + files::plan); };
+	const auto opens = [&](Shown& shown) {
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle() && await([&] { return shown.tabs().size() == 1; }));
+		auto bytes = files::read(copyIn(shown));
+		bytes[2500] = '#';
+		CHECK(files::write(copyIn(shown), bytes));
+		ux::DeviceBytes::changed();
+		shown.files->opened()->contentFor(copyIn(shown))->reload();
+		Q_EMIT shown.files->writingChanged();
+		calm(shown.window);
+		return bytes;
+	};
+	const auto menuWords = [](Shown& shown) {
+		shown.press(shown.tabs()[0], Qt::RightButton);
+		auto all = shown.menuItems("fileTabMenu");
+		shown.key(Qt::Key_Escape);
+		CHECK(await([&] { return !shown.menu("fileTabMenu"); }));
+		shown.click("fileViewerMore");
+		auto* dots = shown.viewer()->findChild<QObject*>(QStringLiteral("fileViewerMenu"));
+		CHECK(dots && await([&] { return dots->property("opened").toBool(); }));
+		for (int at = 0; at < dots->property("count").toInt(); ++at) {
+			QQuickItem* each = nullptr;
+			QMetaObject::invokeMethod(dots, "itemAt", Q_RETURN_ARG(QQuickItem*, each), Q_ARG(int, at));
+			if (each && each->isVisible() && each->height() > 0)
+				all << each->property("text").toString().remove(QLatin1Char('&'));
+		}
+		shown.key(Qt::Key_Escape);
+		CHECK(await([&] { return !dots->property("visible").toBool(); }));
+		return all;
+	};
+	{
+		Shown shown(two, {.who = Who::Store});
+		(void)opens(shown);
+		QStringList words = menuWords(shown);
+		checks::collect(shown.window->contentItem(), words);
+		CHECK(!shown.item("fileViewerWrite") && words.filter(QRegularExpression(QStringLiteral("[Ww]rit|allow"))).isEmpty() && shown.quiet());
+	}
+	Shown shown(two, {.who = Who::Store, .more = QStringLiteral("allowChanges: true;")});
+	CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle() && await([&] { return shown.item("fileViewerWrite"); }));
+	auto* button = shown.item("fileViewerWrite");
+	const auto why = [&] { return button->property("disabledReason").toString(); };
+	CHECK(!button->isEnabled() && why() == QStringLiteral("your copy is the same as the device's file"));
+	const auto mine = opens(shown);
+	const auto old = files::bytesOf(Who::Store, files::plan);
+	CHECK(await([&] { return button->isEnabled(); }) && why().isEmpty() && menuWords(shown).filter(QStringLiteral("Write to the device")).size() == 2);
+	shown.root->findChild<ux::TelemetrySession*>(QStringLiteral("session"))->files()->setWriteBlocked(QStringLiteral("the pump is running"));
+	CHECK(!button->isEnabled() && why() == QStringLiteral("the pump is running"));
+	shown.files->setWriteBlocked({});
+	shown.click("fileViewerWrite");
+	CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+	auto* dialog = shown.root->findChild<QObject*>(QStringLiteral("filesQuestion"));
+	const auto said = [&] { return dialog->property("title").toString() + QStringLiteral(" | ") + shown.text("filesQuestionWords"); };
+	std::printf("  %s\n", qPrintable(said()));
+	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store? | 02:34, limit: 22.0 on the device, ")) && said().contains(QStringLiteral(" in your copy, as it was read at ")) &&
+	      said().endsWith(QStringLiteral(". The whole file, 4.9\u00a0KiB, goes to the device's /cfg/plan.csv. What the device has now is kept on this computer.")));
+	CHECK(shown.item("filesQuestionCancel")->hasActiveFocus() && !shown.item("filesQuestionOver"));
+	shown.picture(QStringLiteral("write"));
+	// The gate closes under it.
+	shown.session->setAllowChanges(false);
+	CHECK(await([&] { return shown.item("filesQuestionOver"); }) && !shown.item("filesQuestionWrite")->isEnabled() && shown.text("filesQuestionOver") == QStringLiteral("Not to be written now: this program does not change the device."));
+	shown.session->setAllowChanges(true);
+	CHECK(await([&] { return shown.item("filesQuestionWrite")->isEnabled() && !shown.item("filesQuestionOver"); }));
+	// Refused in the middle: said, and what one can do.
+	shown.address.goesWrong(files::Wrong::RefusesLater);
+	shown.click("filesQuestionWrite");
+	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
+	std::printf("  %s\n", qPrintable(said()));
+	CHECK(said().startsWith(QStringLiteral("Writing plan.csv stopped part way | Writing stopped at 2.0 of 4.9\u00a0KiB: ")) && said().endsWith(QStringLiteral("may now be part old, part new. What it had before is kept on this computer.")));
+	CHECK(shown.text("filesQuestionCancel") == QStringLiteral("Close") && shown.item("filesQuestionCancel")->hasActiveFocus());
+	shown.picture(QStringLiteral("write-stopped"));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("filesQuestionCancel");
+	CHECK(await([&] { return !shown.item("filesQuestionCancel"); }));
+	// It says so still, over the file and in Transfers; and there a press asks, and sends nothing.
+	std::printf("  %s\n", qPrintable(shown.text("fileTabsNotice", "said")));
+	CHECK(shown.text("fileTabsNotice", "said").contains(QStringLiteral("part old, part new")) && shown.item("deviceFileTransferWriteAnyway"));
+	shown.picture(QStringLiteral("write-after"));
+	const auto sent = shown.address.written();
+	shown.click("deviceFileTransferWriteAnyway");
+	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
+	QTest::qWait(150);
+	CHECK(shown.address.written() == sent);
+	shown.click("filesQuestionPutBack");
+	CHECK(await([&] { return !shown.item("filesQuestionPutBack"); }) && shown.idle() && shown.address.held(Who::Store, files::plan) == old && await([&] { return !shown.item("fileTabsNotice"); }));
+	// A colleague's, there meanwhile: his file first, and mine beside it.
+	shown.address.change(Who::Store, files::plan, '!');
+	const auto his = shown.address.held(Who::Store, files::plan);
+	CHECK(await([&] { return button->isEnabled(); }));
+	shown.click("fileViewerWrite");
+	CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("filesQuestionWrite");
+	CHECK(await([&] { return shown.item("filesQuestionOpen"); }));
+	std::printf("  %s\n", qPrintable(said()));
+	CHECK(said().startsWith(QStringLiteral("The device's plan.csv has changed | It is another one than your copy was read from at ")) && said().endsWith(QStringLiteral(". Writing puts your copy in its place. What the device has now is kept on this computer, beside 1 earlier file of it, 4.9\u00a0KiB.")));
+	shown.picture(QStringLiteral("write-changed"));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("filesQuestionOpen");
+	CHECK(shown.idle() && await([&] { return shown.tabs().size() == 2; }) && files::read(copyIn(shown)) == mine && shown.address.held(Who::Store, files::plan) == his);
+	// From the device's own file there is nothing to write; from the copy there is.
+	CHECK(await([&] { return !shown.item("fileViewerWrite"); }));
+	shown.click("fileNoteOpenCopy");
+	CHECK(await([&] { return shown.item("fileViewerWrite"); }));
+	// As narrow as it gets: all of it is there, and each of the three is to be had.
+	shown.size(320, 480);
+	shown.address.goesWrong(files::Wrong::RefusesLater);
+	CHECK(shown.files->write(files::plan) && await([&] { return shown.item("filesQuestionWrite"); }));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.picture(QStringLiteral("write-narrow"));
+	shown.click("filesQuestionWrite");
+	CHECK(await([&] { return shown.item("filesQuestionOpen"); }));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("filesQuestionWrite");
+	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
+	calm(shown.window);
+	for (const char* each : {"filesQuestionWrite", "filesQuestionPutBack", "filesQuestionCancel", "filesQuestionWords"}) {
+		auto* at = shown.item(each);
+		const auto place = at->mapRectToScene(QRectF(0, 0, at->width(), at->height()));
+		CHECK(!at->property("truncated").toBool() && QRectF(0, 0, 320, 480).contains(place));
+	}
+	shown.picture(QStringLiteral("write-stopped-narrow"));
+	CHECK(shown.quiet());
+}
+
 // What is another in a file is told whatever its names and values are.
 void signs()
 {
@@ -2095,7 +2226,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-signs", signs}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-signs", signs}, {"panel-write", writes}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

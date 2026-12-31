@@ -30,7 +30,7 @@ RowLayout {
             : now.runs ? (now.more > 0 ? qsTr("%1, and %L2 more").arg(now.name).arg(now.more) : now.name)
             : now.failed ? qsTr("%1: %2").arg(now.name).arg(now.reason)
             : line.listFailed ? line.files.problem
-            : now.saved ? qsTr("%1 saved").arg(now.name) : ""
+            : now.saved ? (now.up ? qsTr("%1 written") : qsTr("%1 saved")).arg(now.name) : ""
         Accessible.name: now.percent >= 0 ? qsTr("%1, %L2 percent").arg(text).arg(now.percent) : text
         ToolTip.visible: (hovered || visualFocus) && words.truncated
         ToolTip.delay: 700
@@ -47,7 +47,7 @@ RowLayout {
                 visible: now.runs || now.failed
                 Layout.preferredWidth: Type.iconSize
                 Layout.preferredHeight: Type.iconSize
-                name: now.failed ? "error" : "download"
+                name: now.failed ? "error" : now.up ? "upload" : "download"
                 color: now.failed ? Theme.error : Theme.textSecondary
                 Accessible.ignored: true
             }
@@ -85,10 +85,10 @@ RowLayout {
     }
     LinkButton {
         objectName: "filesLastAgain"
-        visible: now.failed && !!line.files && line.files.available
+        visible: now.failed && !!line.files && line.files.available && (!now.up || line.files.writes)
         Layout.rightMargin: Type.tight
-        text: qsTr("Try again")
-        Accessible.name: qsTr("Try %1 again").arg(now.name)
-        onClicked: line.files.transfers.retry(now.row)
+        text: now.up ? qsTr("Write again…") : qsTr("Try again")
+        Accessible.name: (now.up ? qsTr("Write %1 to the device again") : qsTr("Try %1 again")).arg(now.name)
+        onClicked: now.up ? line.files.writeAgain(now.id) : line.files.transfers.retry(now.row)
     }
 }

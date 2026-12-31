@@ -764,6 +764,8 @@ int main(int argc, char** argv)
 		all.push_back(each);
 	for (const auto& each : files::edgeScenarios())
 		all.push_back(each);
+	for (const auto& each : files::writeScenarios())
+		all.push_back(each);
 	for (const auto& each : files::panelScenarios())
 		all.push_back(each);
 	const int result = checks::run("Qml files", application.arguments().value(1), all);

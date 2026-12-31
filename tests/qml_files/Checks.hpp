@@ -15,7 +15,8 @@ namespace files {
 // Who answers at the address: a pump; another pump of the same make, with the same files; the first with another
 // firmware; two that do not say who they are, and one of these with another firmware; a thermostat with a day's work of files, and
 // it as it leaves the works, with the connection's own files alone.
-enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare };
+// And three whose files can be written: a store; another one of the same make, with the same files; and one that does not say who it is.
+enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare, Store, OtherStore, NamelessStore };
 
 inline const QString settings = QStringLiteral("/cfg/settings.csv"); // 40 bytes
 inline const QString events = QStringLiteral("/logs/events.csv");    // 300 bytes
@@ -28,6 +29,14 @@ inline const QString week = QStringLiteral("/logs/events.csv");
 inline const QString big = QStringLiteral("/logs/capture.bin");
 inline const QString json = QStringLiteral("/config/settings.json");
 inline const QString notes = QStringLiteral("/notes.txt");
+
+// What a store has: a table of 5,000 bytes, which is written in five pieces and kept, a text that it has forgotten after a restart, and one that is only read.
+inline const QString plan = QStringLiteral("/cfg/plan.csv");
+inline const QString note = QStringLiteral("/cfg/note.txt");
+inline const QString fixed = QStringLiteral("/cfg/fixed.txt");
+// What goes wrong with it, once. The line is cut after it has taken the first piece, one in the middle, or the last, and before it answers; so with
+// what it is told to keep, and with what is read back. It refuses the first piece, or a later one; it cannot keep it; and it starts anew in the middle.
+enum class Wrong { Nothing, LosesFirst, LosesLater, LosesLast, LosesSave, LosesReadBack, RefusesFirst, RefusesLater, Full, Restarts };
 
 // What that device has under the path.
 QByteArray bytesOf(Who who, const QString& path);
@@ -50,6 +59,11 @@ public:
 	void slow(int milliseconds);
 	// Bytes that have come from the host.
 	qint64 received() const;
+	// Of a store: what goes wrong next; how many bytes of files anybody has written to any of them; what it holds; and that it starts anew.
+	void goesWrong(Wrong how);
+	qint64 written() const;
+	QByteArray held(Who who, const QString& path) const;
+	void restart(Who who);
 
 private:
 	struct Impl;
@@ -82,5 +96,7 @@ const std::vector<std::pair<const char*, void (*)()>>& orderScenarios();
 int reads(const QStringList& arguments);
 // The two panels in windows (panels.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
+// A copy written back, and everything that can go wrong with that (writes.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& writeScenarios();
 } // namespace files
 #endif

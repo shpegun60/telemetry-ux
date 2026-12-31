@@ -593,7 +593,7 @@ member Telemetry Telemetry/TelemetryField 1.0 signal writableChanged()
 member Telemetry Telemetry/TelemetryField 1.0 signal writeOutcomeChanged()
 member Telemetry Telemetry/TelemetryField 1.0 signal writeOutcomeTextChanged()
 member Telemetry Telemetry/TelemetryField 1.0 signal writingChanged()
-member Telemetry Telemetry/TelemetryFiles 1.0 enum Answer: Cancel, Replace, Skip
+member Telemetry Telemetry/TelemetryFiles 1.0 enum Answer: Cancel, Replace, Skip, Write, PutBack
 member Telemetry Telemetry/TelemetryFiles 1.0 method amongCopies(file: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method answer(number: int, how: telemetry::ux::TelemetryFiles::Answer) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method cancelAwaiting()
@@ -602,10 +602,14 @@ member Telemetry Telemetry/TelemetryFiles 1.0 method difference(file: QString) -
 member Telemetry Telemetry/TelemetryFiles 1.0 method download(path: QString, file: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method downloadInto(paths: QStringList, folder: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method factsOf(file: QString) -> QVariantMap
+member Telemetry Telemetry/TelemetryFiles 1.0 method keptFiles() -> QVariantMap
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString, view: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method openBeside(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString) -> QString
+member Telemetry Telemetry/TelemetryFiles 1.0 method write(path: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method writeAgain(id: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 property available: bool readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property awaiting: QStringList readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property connectionNumber: int readonly
@@ -618,6 +622,8 @@ member Telemetry Telemetry/TelemetryFiles 1.0 property question: QVariantMap rea
 member Telemetry Telemetry/TelemetryFiles 1.0 property saveFolder: QUrl
 member Telemetry Telemetry/TelemetryFiles 1.0 property transfers: telemetry::ux::DeviceFileTransfers readonly pointer
 member Telemetry Telemetry/TelemetryFiles 1.0 property used: bool readonly
+member Telemetry Telemetry/TelemetryFiles 1.0 property writeBlocked: QString
+member Telemetry Telemetry/TelemetryFiles 1.0 property writes: bool readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 signal asked(question: QVariantMap)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal awaitingChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal copiesChanged()
@@ -632,6 +638,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 signal saveFolderChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal stateChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal usedChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal versionKept(path: QString, file: QString)
+member Telemetry Telemetry/TelemetryFiles 1.0 signal writingChanged()
 member Telemetry Telemetry/TelemetryLink 1.0 property label: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 signal changed()
@@ -2118,11 +2125,13 @@ qml Telemetry.UX FileViewer.qml property bool programShown
 qml Telemetry.UX FileViewer.qml property bool reloadAsks
 qml Telemetry.UX FileViewer.qml property bool reloadable
 qml Telemetry.UX FileViewer.qml property bool retiring
+qml Telemetry.UX FileViewer.qml property bool writeOffered
 qml Telemetry.UX FileViewer.qml property string announcedState
 qml Telemetry.UX FileViewer.qml property string mode
 qml Telemetry.UX FileViewer.qml property string readOnlyNote
 qml Telemetry.UX FileViewer.qml property string waitingFor
 qml Telemetry.UX FileViewer.qml property string waitingWords
+qml Telemetry.UX FileViewer.qml property string writeBlocked
 qml Telemetry.UX FileViewer.qml property var announcedContent
 qml Telemetry.UX FileViewer.qml readonly property alias footerText
 qml Telemetry.UX FileViewer.qml readonly property bool codecFailed
@@ -2152,6 +2161,7 @@ qml Telemetry.UX FileViewer.qml signal openExternallyRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal programRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal reloadRequested()
 qml Telemetry.UX FileViewer.qml signal showInFolderRequested(string localFile)
+qml Telemetry.UX FileViewer.qml signal writeRequested()
 qml Telemetry.UX FoldMemory.qml function clear()
 qml Telemetry.UX FoldMemory.qml function currentPath(scope, section)
 qml Telemetry.UX FoldMemory.qml function entries(scope, section)
@@ -3024,6 +3034,7 @@ qmldir Telemetry internal FilesNow FilesNow.qml
 qmldir Telemetry internal FilesQuestion FilesQuestion.qml
 qmldir Telemetry internal FilesTools FilesTools.qml
 qmldir Telemetry internal FilesUnset FilesUnset.qml
+qmldir Telemetry internal FilesWrite FilesWrite.qml
 qmldir Telemetry internal LogLastLine LogLastLine.qml
 qmldir Telemetry internal LogList LogList.qml
 qmldir Telemetry internal LogRow LogRow.qml
