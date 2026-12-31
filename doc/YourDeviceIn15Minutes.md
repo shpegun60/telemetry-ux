@@ -384,9 +384,9 @@ which file is meant. The third is the window: it fills what room there is, no si
 first:** *+ Value* draws anything else that was recorded; untick it there to take it off. The file stays as it is.
 
 **Before you leave it alone over night,** look at the end of the line: it says *Recording*. A path that the device has not is named in words. If the
-device has none of them, the panel says so in its middle, and nothing is recorded. And let the program look for a device that went, so that a loose cable
-does not end the night: a line in `Device.qml`, `reconnect: TelemetrySession.WhileRecording`. While something is recorded it then tries by itself, and the bar
-says what it looks for, with *Stop looking*.
+device has none of them, the panel says so in its middle, and nothing is recorded. A loose cable does not end the night: a device that went is looked for
+by itself, and the bar says for which one, with *Stop looking*. `reconnectInterval` in `Device.qml` does that every two seconds, whatever the program is at. With
+`reconnect: TelemetrySession.WhileRecording` in the place of that line it is looked for only while something is recorded, soon at first and then every ten seconds.
 
 **A run** is from the start of recording to its end, mostly from one start of the program to its end. The newest is shown, and it grows while you
 look. The button with its time, *Today 14:02 ▾*, lists the others. If the cable comes off, or the disk is full for a while, the same run goes on
