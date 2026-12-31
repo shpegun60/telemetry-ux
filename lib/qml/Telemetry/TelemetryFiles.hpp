@@ -304,6 +304,9 @@ private:
 		// To whom, and when it was ordered; and what the device had then, kept as this file.
 		DeviceSaid device;
 		QString place, before;
+		// The folder of the device that `before` is in: `folder` may be another by the time it goes back. And what the device had before the first one, where a write of ours came there whole
+		// since then and nobody had heard of it: it does not go back, and is told of.
+		QString home, earlier;
 		QDateTime at;
 		int connection = 0;
 		bool putBack = false;
@@ -356,6 +359,9 @@ private:
 	QString unsettled(const QString& path, const DeviceSaid& device, int connection) const;
 	// Something of ours may be there, or what was there before was on its way back; and that is here.
 	static bool goesBack(const Writing& writing);
+	// Where that lies by now, and the folder of the device that it is in; empty where it is no more.
+	static QString beforeNow(const Writing& writing);
+	static QString homeNow(const Writing& writing);
 	// The device's file is what those that did not end well have left there.
 	static bool leftSo(const QByteArray& device, const QByteArray& base, const QList<Sent>& left);
 	// "Pump 3", with its ID where another one of that name has its copies here.

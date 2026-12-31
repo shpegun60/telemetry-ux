@@ -242,6 +242,14 @@ ThemedPane {
         files: panel.files
         asks: own.asks
         onClosed: back.restart()
+        onRefused: words => {
+            // Once: over the files where they are on show, else over the list.
+            const tabs = Panels.near(Panels.tabsOf(panel.files), own)
+            if (tabs)
+                tabs.refused(words)
+            else
+                own.area?.say(words, "", null)
+        }
     }
     Timer {
         id: back

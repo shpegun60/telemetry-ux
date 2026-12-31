@@ -67,6 +67,8 @@ public:
 	void restart(Who who);
 	// Somebody has written that there, by another way.
 	void puts(Who who, const QString& path, const QByteArray& bytes);
+	// It is called so from the next connection on.
+	void named(Who who, const char* name);
 
 private:
 	struct Impl;

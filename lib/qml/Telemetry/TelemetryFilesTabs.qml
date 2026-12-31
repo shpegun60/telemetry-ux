@@ -174,6 +174,7 @@ ThemedPane {
             orderedOn = files.connectionNumber
             say(files.write(content.devicePath, content.localFile))
         }
+        function refused(words) { notice.say(words, "", null, { failed: true }) }
         property bool programs: false
         // What each file is beside the others, by its place on this computer; and what runs has moved on.
         property var facts: ({})
@@ -1068,5 +1069,6 @@ ThemedPane {
         files: panel.files
         asks: own.asks
         onClosed: if (own.asks) own.toFront()
+        onRefused: words => own.refused(words)
     }
 }

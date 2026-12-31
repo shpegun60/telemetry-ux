@@ -13,19 +13,23 @@ Dialog {
     property TelemetryFiles files: null
     // This panel is the one that asks.
     property bool asks: false
+    // What was pressed here could not be begun, in words.
+    signal refused(string words)
 
     QtObject {
         id: own
         // What is asked, kept while the window goes; and whether it waited behind another.
         property var it: ({})
         property bool following: false
+        // The file that something else than Cancel was pressed for, until it is on its way or has ended.
+        property string pressed: ""
         readonly property bool several: it.what === "files"
         // A copy that is to go to the device; and why it cannot now, for that may come while it is asked.
         readonly property bool writes: it.what === "write"
         property int asked: 0
-        readonly property string over: { void asked; return writes && dialog.visible ? dialog.files.whyNotWrite(it.path, write.back) : "" }
+        readonly property string over: { void asked; return writes && dialog.visible ? dialog.files.whyNotWrite(it.path, write.back, it.file) : "" }
         // The other way of the two: the copy, or what had been there before.
-        function held(how) { void asked; return writes && dialog.visible && dialog.files.whyNotWrite(it.path, how === TelemetryFiles.PutBack).length > 0 }
+        function held(how) { void asked; return writes && dialog.visible && dialog.files.whyNotWrite(it.path, how === TelemetryFiles.PutBack, it.file).length > 0 }
         readonly property var rows: several ? it.files : []
         readonly property int others: several ? it.total - rows.length : 0
         readonly property bool one: rows.length === 1
@@ -89,6 +93,7 @@ Dialog {
         function answer(how) {
             const number = it.number
             dialog.close()
+            pressed = how === TelemetryFiles.Cancel || several ? "" : it.path
             dialog.files.answer(number, how)
             following = dialog.files.question.number !== undefined
         }
@@ -100,6 +105,16 @@ Dialog {
         target: own.writes && dialog.visible ? dialog.files : null
         function onWritingChanged() { ++own.asked }
         function onStateChanged() { ++own.asked }
+    }
+    Connections {
+        target: own.pressed.length > 0 ? dialog.files : null
+        function onFinished(path, problem) {
+            if (path !== own.pressed)
+                return
+            own.pressed = ""
+            if (problem.length > 0 && problem === dialog.files.problem)
+                dialog.refused(problem)
+        }
     }
     // Only the one that asks listens, so `files` knows when nobody is there to ask.
     Connections {

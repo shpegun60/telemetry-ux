@@ -1362,6 +1362,18 @@ void writes()
 	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
 	QTest::qWait(150);
 	CHECK(shown.address.written() == sent);
+	// What it had is taken away on this computer while it is asked: the window says why it does not go back.
+	const auto kept = shown.files->question().value(QStringLiteral("before")).toString();
+	CHECK(QFile::rename(kept, kept + QStringLiteral(".away")));
+	shown.click("filesQuestionPutBack");
+	const auto refused = [&] { return shown.text("fileTabsNotice", "said") + shown.text("filesNotice", "said"); };
+	CHECK(await([&] { return refused().contains(QStringLiteral("no longer on this computer")); }, 3000) && refused().count(QStringLiteral("no longer")) == 1 && shown.address.written() == sent);
+	std::printf("  %s\n", qPrintable(refused()));
+	CHECK(QFile::rename(kept + QStringLiteral(".away"), kept));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("deviceFileTransferWriteAnyway");
+	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
 	shown.click("filesQuestionPutBack");
 	CHECK(await([&] { return !shown.item("filesQuestionPutBack"); }) && shown.idle() && shown.address.held(Who::Store, files::plan) == old && await([&] { return !shown.item("fileTabsNotice"); }));
 	// A colleague's, there meanwhile: his file first, and mine beside it.

@@ -31,7 +31,11 @@ struct Writer : Program {
 	QString folder() const
 	{
 		const auto named = files::folderOf(whom);
-		return named.isEmpty() ? QStringLiteral("127.0.0.1_%1").arg(address.port()) : named;
+		if (named.isEmpty())
+			return QStringLiteral("127.0.0.1_%1").arg(address.port());
+		// Whatever it was called when it was made.
+		const auto there = QDir(files.folder()).entryList({QStringLiteral("*") + named.mid(named.indexOf(QLatin1Char(' '))).replace(QLatin1Char('['), QStringLiteral("[[]"))}, QDir::Dirs);
+		return there.isEmpty() ? named : there[0];
 	}
 	bool joins()
 	{
@@ -145,6 +149,13 @@ void writeAsked()
 	auto* content = p.files.opened()->contentFor(p.copy(plan));
 	// One file has one tab, however it is opened: with two there would be two of its edits.
 	const auto tabs = p.files.opened()->rowCount();
+	auto other = QDir::toNativeSeparators(p.copy(plan));
+	const auto round = QFileInfo(p.copy(plan)).absolutePath() + QStringLiteral("/../cfg/plan.csv");
+#ifdef Q_OS_WIN
+	other = other.toUpper();
+#endif
+	for (const auto& each : {other, round})
+		CHECK(p.files.opened()->open(each) == p.files.opened()->rowOf(p.copy(plan)) && p.files.opened()->rowOf(each) == p.files.opened()->rowOf(p.copy(plan)));
 	CHECK(p.files.opened()->open(p.copy(plan)) == p.files.opened()->rowOf(p.copy(plan)) && p.files.opened()->rowCount() == tabs && p.files.opened()->contentFor(p.copy(plan))->devicePath() == plan);
 	content->reload();
 	content->setEditing(true);
@@ -910,6 +921,26 @@ void writeOrders()
 						// What it had kept was part of each already.
 						told << QStringLiteral("(mixed)");
 					break;
+				case 10:
+				case 11:
+					// Its folder is another one: the device has another name, or the program keeps its files elsewhere; with its tabs open, or not.
+					if (one(3) != 0)
+						break;
+					while (one(2) == 0 && p.files.opened()->rowCount() > 0 && p.files.opened()->modifiedNames().isEmpty())
+						p.files.opened()->close(0);
+					if (one(2) == 0) {
+						p.address.named(p.whom, std::array{"Store", "Yard", "Shed"}[std::size_t(one(3))]);
+						(void)p.closes();
+						p.address.goesWrong(Wrong::Nothing);
+						told << QStringLiteral("other name");
+						CHECK(p.joins());
+					} else {
+						p.files.setFolder(p.dir.filePath(one(2) == 0 ? QStringLiteral("devices") : QStringLiteral("project")));
+						told << QStringLiteral("other folder");
+					}
+					if (one(2) == 0)
+						(void)p.files.open(plan);
+					break;
 				default:
 					break;
 			}
@@ -1012,11 +1043,137 @@ void writeOrders()
 	std::printf("  %d answers, %d writes that touched a file, %d ended well, %d of them put back, %d times part of each\n", answers, touched, good, backs, mixtures);
 	CHECK(first != 0 || (touched > 40 && mixtures > 20 && good > 20));
 }
+// What the third look found.
+
+// Stopped part way, and then the device's folder is another one: it was given another name, the program keeps its files elsewhere, or it is on another port and has no ID. What it had
+// lies where it was kept, and goes back from there; and where that cannot be, it is said why.
+void writeElsewhere()
+{
+	const auto old = bytesOf(Who::Store, plan);
+	const auto stopped = [](Writer& p) {
+		const auto mine = p.edits(plan, '#').replace("20.5", "20.4");
+		CHECK(files::write(p.copy(plan), mine) && p.files.write(plan) && p.asksToWrite());
+		p.address.goesWrong(Wrong::LosesLater);
+		CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }) && p.troubles().size() == 1 && p.kept().size() == 1);
+		while (p.files.opened()->rowCount() > 0)
+			p.files.opened()->close(0);
+		return mine;
+	};
+	const auto backs = [&](Writer& p, Who who = Who::Store) {
+		const auto sent = p.address.written();
+		p.ended.clear();
+		const bool went = p.answer(Files::PutBack) && p.idle() && p.address.held(who, plan) == old && p.address.written() == sent + everything && p.troubles().isEmpty();
+		if (!went)
+			std::printf("  did not go back: %s | %s | %s\n", qPrintable(p.files.problem()), qPrintable(p.ended.join(QLatin1Char(' '))), qPrintable(p.troubles().join(QStringLiteral(" | "))));
+		return went;
+	};
+	const auto root = [](Writer& p) { return p.files.folder(); };
+	// Another name: its folder has it before the link is pressed, or as it is asked; and the copy went along, so it can be written as well.
+	for (const bool back : {true, false}) {
+		Writer p;
+		CHECK(p.joins());
+		const auto mine = stopped(p);
+		p.address.named(Who::Store, "Yard");
+		CHECK(p.joins());
+		p.presses();
+		CHECK(p.asksToWrite("partial"));
+		std::printf("  %s\n  %s\n", qPrintable(p.fact("before").toString()), qPrintable(p.fact("file").toString()));
+		CHECK(QFileInfo::exists(root(p) + QStringLiteral("/Yard [S-0001]")) && !QFileInfo::exists(root(p) + QStringLiteral("/Store [S-0001]")) && files::read(p.fact("before").toString()) == old);
+		CHECK(p.files.whyNotWrite(plan, false, p.fact("file").toString()).isEmpty() && !p.fact("other").toBool() && files::read(p.fact("file").toString()) == mine);
+		if (back)
+			CHECK(backs(p) && Transfers::copyState(root(p) + QStringLiteral("/Yard [S-0001]") + plan, plan).value(QStringLiteral("differs")).toLongLong() > 0);
+		else
+			CHECK(p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, plan) == mine && p.troubles().isEmpty());
+	}
+	// Renamed while it is asked.
+	{
+		Writer p;
+		CHECK(p.joins());
+		(void)stopped(p);
+		CHECK(p.joins());
+		p.presses();
+		CHECK(p.asksToWrite("partial") && QDir(root(p)).rename(QStringLiteral("Store [S-0001]"), QStringLiteral("Shed [S-0001]")) && backs(p));
+	}
+	// The program keeps its files elsewhere now: with nothing there, and with a copy of its own there.
+	for (const bool has : {false, true}) {
+		Writer p;
+		CHECK(p.joins());
+		(void)stopped(p);
+		const auto before = p.kept().value(0), copy = p.copy(plan);
+		p.files.setFolder(p.dir.filePath(QStringLiteral("project")));
+		CHECK(p.joins());
+		if (has)
+			CHECK(p.files.open(plan) && p.idle() && QFileInfo::exists(p.copy(plan)) && p.copy(plan) != copy);
+		p.presses();
+		CHECK(p.asksToWrite("partial") && p.fact("before") == before && p.fact("file") == copy && p.fact("other").toBool() == false);
+		const auto why = p.files.whyNotWrite(plan, false, copy);
+		std::printf("  %s\n", qPrintable(why));
+		CHECK(why.startsWith(QStringLiteral("your copy is in ")) && p.files.whyNotWrite(plan, true, copy).isEmpty());
+		// Not the copy: that is said, and nothing goes.
+		const auto sent = p.address.written();
+		p.ended.clear();
+		CHECK(p.answer(Files::Write) && p.idle() && p.address.written() == sent && p.ended.size() == 1 && p.ended[0].contains(why) && p.files.problem().contains(why));
+		p.presses();
+		CHECK(p.asksToWrite("partial") && backs(p));
+		CHECK(!has || Transfers::copyState(p.copy(plan), plan).value(QStringLiteral("differs")).toLongLong() > 0);
+		CHECK(files::read(before) == old);
+	}
+	// Without an ID, on another port: the doubt stands, and it goes when a person says so.
+	{
+		Writer p(Who::NamelessStore);
+		CHECK(p.joins());
+		(void)stopped(p);
+		Address other(Who::NamelessStore);
+		other.puts(Who::NamelessStore, plan, p.address.held(Who::NamelessStore, plan));
+		p.session.setPort(other.port());
+		CHECK(p.joins());
+		p.presses();
+		CHECK(p.asksToWrite("partial") && p.fact("unsure").toString().contains(QStringLiteral("was on its way to what was on 127.0.0.1:%1 then").arg(p.address.port())) && files::read(p.fact("before").toString()) == old);
+		std::printf("  %s\n  %s\n", qPrintable(p.fact("unsure").toString()), qPrintable(p.files.whyNotWrite(plan, false, p.fact("file").toString())));
+		CHECK(p.answer(Files::PutBack) && p.idle() && other.held(Who::NamelessStore, plan) == old && p.troubles().isEmpty());
+	}
+	// It was taken away on this computer while it was asked: said so, and no Cancel.
+	{
+		Writer p;
+		CHECK(p.joins());
+		(void)stopped(p);
+		CHECK(p.joins());
+		p.presses();
+		CHECK(p.asksToWrite("partial") && QFile::remove(p.fact("before").toString()));
+		p.ended.clear();
+		const auto sent = p.address.written();
+		CHECK(p.answer(Files::PutBack) && p.idle() && p.quiet() && p.address.written() == sent && p.ended.size() == 1);
+		std::printf("  %s\n", qPrintable(p.ended.value(0)));
+		CHECK(p.ended.value(0).contains(QStringLiteral("what the device had before is no longer on this computer")) && p.files.problem().contains(QStringLiteral("no longer on this computer")) && p.troubles().size() == 1);
+	}
+	// It came there whole and nobody heard of it: once the second one is written the log says where the old one is all the same.
+	for (const auto how : {Wrong::LosesLast, Wrong::LosesSave, Wrong::LosesReadBack}) {
+		Writer p;
+		CHECK(p.joins());
+		const auto mine = p.edits(plan, '#');
+		CHECK(p.files.write(plan) && p.asksToWrite());
+		p.address.goesWrong(how);
+		CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }) && p.address.held(Who::Store, plan) == mine && p.joins());
+		p.presses();
+		CHECK(await([&] { return p.fact("what") == QStringLiteral("write"); }) && p.answer(Files::Write) && p.idle() && p.troubles().isEmpty() && p.kept().size() == 1);
+		CHECK(says(p.session.log(), QStringLiteral("Files  /cfg/plan.csv written to Store (127.0.0.1:%1): Written \u00b7 checked. What it had is kept as %2").arg(p.address.port()).arg(native(p.kept().value(0)))));
+	}
+	// A tab that is told another device path, and is closed by whoever hears of it: no other file's row comes back.
+	Writer p;
+	const auto one = p.dir.filePath(QStringLiteral("one.csv")), two = p.dir.filePath(QStringLiteral("two.csv"));
+	auto* opened = p.files.opened();
+	CHECK(files::write(one, "1\n") && files::write(two, "2\n") && opened->open(one) == 0 && opened->open(two) == 1);
+	QObject::connect(opened->contentFor(one), &ux::FileContent::changed, opened, [=] {
+		if (const int row = opened->rowOf(one); row >= 0)
+			opened->close(row);
+	});
+	CHECK(opened->open(one, QStringLiteral("/logs/one.csv")) == -1 && opened->rowCount() == 1);
+}
 } // namespace
 
 const std::vector<std::pair<const char*, void (*)()>>& files::writeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}, {"write-goodbye", writeGoodbye},
-	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-orders", writeOrders}};
+	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
 	return all;
 }

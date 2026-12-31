@@ -494,6 +494,11 @@ void files::Address::puts(Who who, const QString& path, const QByteArray& bytes)
 	}, Qt::BlockingQueuedConnection);
 }
 
+void files::Address::named(Who who, const char* name)
+{
+	QMetaObject::invokeMethod(&impl_->there, [&] { CHECK(static_cast<Store&>(impl_->of(who)).identity.set(who == Who::Store ? "S-0001" : "S-0002", name, "S1", "1.0")); }, Qt::BlockingQueuedConnection);
+}
+
 void files::Address::slow(int milliseconds)
 {
 	impl_->delay = milliseconds;

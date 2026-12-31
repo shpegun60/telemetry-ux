@@ -7,6 +7,7 @@
 #include "FileContent.hpp"
 #include "DeviceBytes.hpp"
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
 #include <QtCore/QFileInfo>
@@ -1113,21 +1114,30 @@ int OpenFiles::append()
 
 int OpenFiles::open(const QString& localFile, const QString& devicePath)
 {
-	for (std::size_t row = 0; row < files_.size(); ++row) {
-		auto& file = *files_[row];
-		// One file has one row, with one set of edits: opened as a file of this computer it is the device's copy that it is, and the other way round.
-		if (file.localFile() == localFile) {
-			if (!devicePath.isEmpty() && file.devicePath() != devicePath) {
-				file.setCopyFromDisk(true);
-				file.setDevicePath(devicePath);
-			}
-			// Its edits are kept: a host asks before it reads the file again.
-			if (!file.modified())
-				file.reload();
-			const auto changed = index(static_cast<int>(row));
-			Q_EMIT dataChanged(changed, changed);
-			return static_cast<int>(row);
+	// One file has one row, with one set of edits: opened as a file of this computer it is the device's copy that it is, and the other way round.
+	if (const int there = rowOf(localFile); there >= 0) {
+		const QPointer<OpenFiles> alive(this);
+		const QPointer<FileContent> file(files_[static_cast<std::size_t>(there)].get());
+		// Whoever hears of it may close it, or another before it.
+		const auto rowNow = [&] {
+			for (std::size_t row = 0; alive && file && row < files_.size(); ++row)
+				if (files_[row].get() == file)
+					return static_cast<int>(row);
+			return -1;
+		};
+		if (!devicePath.isEmpty() && file->devicePath() != devicePath) {
+			file->setCopyFromDisk(true);
+			file->setDevicePath(devicePath);
 		}
+		// Its edits are kept: a host asks before it reads the file again.
+		if (rowNow() >= 0 && !file->modified())
+			file->reload();
+		const int row = rowNow();
+		if (row < 0)
+			return -1;
+		const auto changed = index(row);
+		Q_EMIT dataChanged(changed, changed);
+		return rowNow();
 	}
 	const auto row = append();
 	if (row < 0)
@@ -1185,6 +1195,17 @@ int OpenFiles::rowOf(const QString& localFile) const
 {
 	for (std::size_t row = 0; row < files_.size(); ++row)
 		if (files_[row]->localFile() == localFile)
+			return static_cast<int>(row);
+	// In capitals, with \, or by a way round it is the same file.
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+	constexpr auto letters = Qt::CaseInsensitive;
+#else
+	constexpr auto letters = Qt::CaseSensitive;
+#endif
+	const auto whole = [](const QString& file) { return file.isEmpty() ? QString{} : QDir::cleanPath(QFileInfo(file).absoluteFilePath()); };
+	const auto place = whole(localFile);
+	for (std::size_t row = 0; !place.isEmpty() && row < files_.size(); ++row)
+		if (whole(files_[row]->localFile()).compare(place, letters) == 0)
 			return static_cast<int>(row);
 	return -1;
 }

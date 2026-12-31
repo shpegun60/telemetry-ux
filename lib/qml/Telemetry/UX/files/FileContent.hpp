@@ -561,7 +561,7 @@ public:
 	void setShownOnlyLookup(FileContent::ShownOnlyLookup lookup) { shownOnlyLookup_ = std::move(lookup); }
 	// Opens a local copy of devicePath (empty for a file from disk), or reads
 	// it again when that copy is already open - not one with edits not saved;
-	// returns its row.
+	// returns its row, -1 where somebody closed it as he heard of it. One file has one row, however its place is written.
 	Q_INVOKABLE int open(const QString& localFile, const QString& devicePath = {});
 	// A tab for a device file whose copy is still being read into localFile:
 	// made at once (or reused), in its reading state; returns its row. One

@@ -694,7 +694,7 @@ It is `true` where nothing is lost. Else it asks, and calls the function once it
 | --- | --- |
 | written and read back | a line in the log, with where the old one is |
 | the device refused it, or its file is another | the device has what it had; the reason, and *Write again…* |
-| in the middle: refused, the line cut, a device that started anew | **the device's file may be part old, part new.** It stays among the problems, with the device's name and the time. *Write again*, or *Put back what it had*: also after a new connection, to that very device |
+| in the middle: refused, the line cut, a device that started anew | **the device's file may be part old, part new.** It stays among the problems, with the device's name and the time. *Write again*, or *Put back what it had*: also after a new connection, to that very device, and from where it was kept: when the device has another name since, or `files.folder` is another. Where that cannot be the window says why |
 | whole, and then the line was cut | it says "not checked": nobody knows whether the device keeps it. *Write again* looks |
 | the device says that it has taken it, and reads back something else | a warning: it may have made its own of it. After one that stopped part way an error, for it may be part old, part new still |
 
