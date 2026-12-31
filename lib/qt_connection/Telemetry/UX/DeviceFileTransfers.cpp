@@ -18,12 +18,15 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLocale>
+#include <QtCore/QRandomGenerator>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QSaveFile>
 #include <QtCore/QTimer>
 #include <optional>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <system_error>
 
 namespace telemetry::ux {
 namespace files = integration::files;
@@ -165,6 +168,36 @@ private:
 };
 
 namespace {
+QByteArray fileSum(const QString& file)
+{
+	QFile there(file);
+	QCryptographicHash sum(QCryptographicHash::Sha256);
+	return there.open(QIODevice::ReadOnly) && sum.addData(&there) ? sum.result() : QByteArray{};
+}
+
+// What was read takes the place of the copy that was looked at, `looked`. Somebody may have opened that one since, and what he writes is in a file without
+// a name then: so it has a second name until it was looked at once more. Where he has changed it, it gets its place back, and `changed` says so. Not to be
+// seen is only a program that holds the file open and writes into it later still. A disk without second names does without.
+bool putOver(QSaveFile& file, const QString& place, const QByteArray& looked, bool& changed)
+{
+	const auto aside = QStringLiteral("%1.%2").arg(place, QString::number(QRandomGenerator::global()->generate64(), 36));
+	const std::filesystem::path there(place.toStdU16String()), kept(aside.toStdU16String());
+	std::error_code none;
+	std::filesystem::create_hard_link(there, kept, none);
+	if (!file.commit()) {
+		(void)QFile::remove(aside);
+		return false;
+	}
+	if (none || fileSum(aside) == looked) {
+		(void)QFile::remove(aside);
+		return true;
+	}
+	// Where that is refused it stays beside it, under that other name.
+	std::filesystem::rename(kept, there, none);
+	changed = true;
+	return true;
+}
+
 // Gives a download's file up: the temporary file is removed and the file is
 // closed, which cancelWriting alone does not do - an open QSaveFile refuses to
 // be opened again, so a retry of the row would fail on it.
@@ -1319,16 +1352,16 @@ void DeviceFileTransfers::poll()
 			const auto state = job.reader->state();
 			const bool whole = state == files::ReadState::Complete;
 			const auto present = Place::of(job.localFile);
+			// It has these bytes already, for it was asked for twice, or the device has nothing new: then nothing takes its place, and whoever has it open
+			// writes into it as he meant to.
+			const auto looked = whole && present.there && job.opening ? fileSum(job.localFile) : QByteArray{};
+			const bool same = !looked.isEmpty() && looked == job.sum.result();
+			bool changed = false;
 			QString kept;
-			if (whole && job.opening && mayOpen_ && !(kept = mayOpen_(QString::number(job.id), job.localFile)).isEmpty()) {
-				discard(job.file);
-				end(job, State::Failed, kept);
-			} else if (whole && present.there && present != job.place) {
-				// Somebody wrote there while it waited or was read.
-				discard(job.file);
+			// Its tab has Read again and its row Try again: the words fit both. What reading it again does
+			// with a copy that was changed is the host's, where it keeps what is replaced.
+			const auto stays = [&] {
 				job.foundOther = true;
-				// Its tab has Read again and its row Try again: the words fit both. What reading it again does
-				// with a copy that was changed is the host's, where it keeps what is replaced.
 				end(job, State::Failed,
 				    job.opening && beforeReplace_
 				                      ? job.place.there ? tr("The copy here was changed meanwhile and was kept.")
@@ -1337,12 +1370,26 @@ void DeviceFileTransfers::poll()
 				                                        : tr("A file came to its place meanwhile and was kept. Reading it again replaces it.")
 				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Try again replaces it.")
 				                      : tr("Not saved: a file came there meanwhile and was kept. Try again replaces it."));
-			} else if (whole && present.there && job.opening && beforeReplace_ &&
+			};
+			if (whole && job.opening && mayOpen_ && !(kept = mayOpen_(QString::number(job.id), job.localFile)).isEmpty()) {
+				discard(job.file);
+				end(job, State::Failed, kept);
+			} else if (whole && present.there && present != job.place) {
+				// Somebody wrote there while it waited or was read.
+				discard(job.file);
+				stays();
+			} else if (whole && present.there && !same && job.opening && beforeReplace_ &&
 			           !(kept = beforeReplace_(QString::number(job.id), job.localFile)).isEmpty()) {
 				discard(job.file);
 				end(job, State::Failed, kept);
 			} else if (state == files::ReadState::Complete) {
-				const bool written = job.file.commit();
+				if (same) {
+					discard(job.file);
+					// It was read now, as the times beside it say.
+					if (QFile there(job.localFile); there.open(QIODevice::ReadWrite))
+						(void)there.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+				}
+				const bool written = same || (looked.isEmpty() ? job.file.commit() : putOver(job.file, job.localFile, looked, changed));
 				DeviceBytes::changed();
 				// Others to the same place, asked for with this one. By the names first: for two paths Qt asks the disk or the
 				// network, and hundreds may wait.
@@ -1362,7 +1409,7 @@ void DeviceFileTransfers::poll()
 				// Somebody may have written into it since it came, a moment ago: then it is his, and nobody takes it for the device's.
 				const bool keeps = written && keepDeviceBytes_ && job.opening && !job.deviceFolder.isEmpty();
 				QString notKept;
-				if (written) {
+				if (written && !changed) {
 					const auto now = Place::of(job.localFile);
 					QByteArray bytes;
 					bool ours = false;
@@ -1389,7 +1436,9 @@ void DeviceFileTransfers::poll()
 					if (!notKept.isEmpty())
 						DeviceBytes::forget(job.localFile);
 				}
-				if (!written)
+				if (changed)
+					stays();
+				else if (!written)
 					end(job, State::Failed,
 					    tr("Could not write %1: %2")
 					        .arg(QDir::toNativeSeparators(job.localFile), job.file.errorString()));

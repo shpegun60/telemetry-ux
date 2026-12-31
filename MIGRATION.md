@@ -29,6 +29,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - `FileViewer` has `undoOffered`, `edited` and `undo(back)`; its own *Edit* and *Save* go into the `⋯` menu where the row is too short. `DeviceFilesPanel.accessOffered` gives a `quiet` list the letters. In the menu of a file *Restore*, *Discard* and *Wrap lines* have
   letters of their own now: T, I and L.
 - What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before.
+- **What somebody writes into a copy in the very moment it is read again is not lost.** Whoever had opened it by then wrote, on Linux and macOS, into a file whose name the new one had taken; on Windows so did one who was quick, and a file that somebody had open could not be read again at all. Where the
+  device has the same bytes nothing takes the copy's place any more, and else it is looked at once more afterwards, and gets its place back. Only a program that holds the file open and writes into it later still is not seen, on Linux and macOS.
 - **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press. A host with models of its own keeps `writeAgainRequested()`.
 - `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
 
