@@ -1392,6 +1392,14 @@ void whose()
 	CHECK(files::write(shown.copyOf(files::week), files::read(shown.latestOf(files::week))) && shown.files->openBeside(files::week) && shown.idle());
 	calm(shown.window);
 	CHECK(note().isEmpty() || note() == QStringLiteral("This is the device's file, and your copy on this computer is the same."));
+	// Two large ones are the same or not, read a piece at a time, and no more is said of them.
+	const QByteArray large(5 * 1024 * 1024 + 1, 'x');
+	const auto between = [&](const QByteArray& device, const QByteArray& yours) {
+		CHECK(files::write(shown.latestOf(files::week), device) && files::write(shown.copyOf(files::week), yours));
+		return shown.files->difference(shown.latestOf(files::week));
+	};
+	CHECK(between(large, large).value(QStringLiteral("same")).toBool());
+	CHECK(between(large, QByteArray(large).replace(large.size() - 1, 1, "y")).isEmpty() && between(large, large + 'x').isEmpty() && between("x", large).isEmpty());
 	CHECK(shown.quiet());
 }
 

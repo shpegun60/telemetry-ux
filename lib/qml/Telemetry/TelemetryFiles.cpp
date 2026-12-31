@@ -645,13 +645,25 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 QVariantMap TelemetryFiles::difference(const QString& file)
 {
 	const auto copy = factsOf(file).value(QStringLiteral("copy")).toString();
-	const auto bytesOf = [this](const QString& of) {
-		if (const auto* content = opened()->contentFor(of); content && content->modified())
-			return content->bytes();
+	if (copy.isEmpty() || !QFileInfo::exists(copy))
+		return {};
+	const auto editsOf = [this](const QString& of) -> const FileContent* {
+		const auto* content = opened()->contentFor(of);
+		return content && content->modified() ? content : nullptr;
+	};
+	const auto *one = editsOf(file), *other = editsOf(copy);
+	const auto sizeOf = [](const FileContent* edits, const QString& of) { return edits ? qint64(edits->size()) : QFileInfo(of).size(); };
+	const auto size = sizeOf(one, file), yours = sizeOf(other, copy);
+	// Large ones do not come into memory for it: the same bytes or not, a piece at a time.
+	if (std::max(size, yours) > fileDifferenceMost)
+		return size == yours && !one && !other && sameBytes(file, copy) ? QVariantMap{{QStringLiteral("same"), true}} : QVariantMap{};
+	const auto bytesOf = [](const FileContent* edits, const QString& of) {
+		if (edits)
+			return edits->bytes();
 		QFile read(of);
 		return read.open(QIODevice::ReadOnly) ? read.readAll() : QByteArray{};
 	};
-	return copy.isEmpty() || !QFileInfo::exists(copy) ? QVariantMap{} : fileDifference(nameOf(copy), bytesOf(file), bytesOf(copy));
+	return fileDifference(nameOf(copy), bytesOf(one, file), bytesOf(other, copy));
 }
 
 void TelemetryFiles::follow()

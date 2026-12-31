@@ -15,8 +15,6 @@
 
 namespace telemetry::ux {
 namespace {
-constexpr qsizetype atOnce = 1024 * 1024;
-
 struct Found {
 	QVariantMap first;
 	int count = 0;
@@ -100,7 +98,7 @@ QVariantMap fileDifference(const QString& name, const QByteArray& device, const 
 {
 	if (device == yours)
 		return {{QStringLiteral("same"), true}};
-	if (std::max(device.size(), yours.size()) > atOnce)
+	if (std::max(device.size(), yours.size()) > fileDifferenceMost)
 		return {};
 	Found found;
 	if (name.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
