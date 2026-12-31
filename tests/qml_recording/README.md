@@ -21,7 +21,9 @@ another device at the same address, a run of its own. The connection lost and ba
 for a moment and for seconds, while a page of three lines looks on: the run is one entry of the list
 and is drawn from its first reading to its newest, a pause at each break, the zoom and Follow of a plot
 left as they were; so it is after the next start of the program, chosen beside a newer run, and among
-every run. The file read back by the
+every run. A device that is recorded and goes is looked for by itself (`looks-…`): after 1, 2, 5 and 10 seconds, gone for three
+seconds and for forty, ten times one after the other with one line in the log, another one and one without an ID at its place; not a
+device that nobody records, and not after `close()`, in a pause or in the middle of a try. The file read back by the
 engine alone: who it came from, exact types, units. Stopped, the file is closed. A
 file that is no recording is left byte for byte and said, so are a name that is none
 and a folder that is not there; a second writer is told so and the first goes on. A

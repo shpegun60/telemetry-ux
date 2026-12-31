@@ -21,6 +21,7 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `program` | a connection that the program opens itself: each attempt of its own, with the reason of that one alone |
 | `network` | an address and a port typed, Enter, the state, the end; all of it by the keyboard |
 | `steady` | the bar while nobody answers: the same words, the same button, the same height at every attempt |
+| `went` | a device that was there is looked for: its name and where, the same words at every attempt, *Stop looking*, and by hand after it |
 | `named` | what is missing, in words: one, two, four, six names |
 | `serial` | the ports by what they are, one chosen by the keyboard, one typed, one unplugged, none there; another baud rate |
 | `typed` | COM1 typed where there is a COM10 stays COM1, and 10000 baud is not 1000000 |

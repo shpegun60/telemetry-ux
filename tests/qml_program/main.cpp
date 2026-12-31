@@ -348,6 +348,38 @@ void steady()
 	CHECK(shown.text("connectionState") == QStringLiteral("Not connected") && shown.text("connectionProblem") == problem);
 }
 
+// A device that was there and went: the bar says for which one it looks, and where, without a flicker while it is tried
+// again; Stop looking ends it, and Connect finds the device by hand.
+void went()
+{
+	auto device = std::make_unique<Device>("Pump 3");
+	const auto port = device->listener.port();
+	Shown shown(plain, QStringLiteral("reconnect: TelemetrySession.Always; port: %1").arg(port));
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }) && shown.session->lookingFor().isEmpty());
+	const auto below = [&] { return shown.item("connectionState")->mapToScene(QPointF{}); };
+	const auto at = below();
+	device.reset();
+	const auto words = QStringLiteral("Looking for Pump 3 on 127.0.0.1:%1…").arg(port);
+	CHECK(await([&] { return !shown.session->connected(); }) && shown.text("connectionState") == words && shown.text("connectionButton") == QStringLiteral("Stop looking"));
+	unsigned tries = 0;
+	bool still = true;
+	QObject::connect(shown.session, &ux::TelemetrySession::stateChanged, &shown.engine, [&] {
+		tries += shown.session->connecting();
+		still = still && shown.text("connectionState") == words && shown.text("connectionButton") == QStringLiteral("Stop looking");
+	});
+	CHECK(await([&] { return tries >= 2; }, 30000) && still && below() == at);
+	QObject::disconnect(shown.session, nullptr, &shown.engine, nullptr);
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.text("connectionButton") == QStringLiteral("Connect"); }) && shown.text("connectionState") == QStringLiteral("Not connected"));
+	QTest::qWait(1500);
+	CHECK(!shown.session->trying() && shown.session->lookingFor().isEmpty());
+	device = std::make_unique<Device>("Pump 3", port);
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.session->connected(); }));
+	shown.close();
+}
+
 // What this device does not have, beside the word that it is connected.
 void named()
 {
@@ -1634,7 +1666,7 @@ int main(int argc, char** argv)
 	QCoreApplication::setApplicationName(QStringLiteral("ProgramCheck"));
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
-	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"named", named},
+	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"went", went}, {"named", named},
 	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }
