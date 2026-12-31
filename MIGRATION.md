@@ -48,6 +48,11 @@ Compatible: an application changes nothing, but one that takes the first of `Ser
   ask before a call is sent again; `changes` and `why` in `operationOutcome()` and `batchOutcome()`; `setUnanswered()` and `callRepeatWords()` of the provider. *They may still change.*
 - **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for
   nothing, `portsKnown`, and `likelyPort`, the only one on USB. *They may still change.*
+## 1.11.1, with SDK 1.4.0 (December 2026)
+
+**A Debug build of the library on Windows works again.** Built inside a project of one's own (`add_subdirectory`), or as part of the Telemetry client in Qt Creator, 1.10.0 and
+1.11.0 ended with "too many sections" and "file too big" at `DynamicConfiguratorProvider.cpp`. Release builds, and the libraries that `Install.bat` puts on the computer, are not concerned:
+a program that uses those needs nothing.
 
 ## 1.11.0, with SDK 1.4.0 (December 2026)
 
