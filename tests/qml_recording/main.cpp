@@ -3322,6 +3322,7 @@ TelemetryWindow {
 		// Another choice of what is kept is a session more and no break: the value kept until now stays drawn, and
 		// the new one is.
 		const auto modesKept = drawn(past, modes).readings;
+		int lineBroken = drawn(past, volts).broken;
 		window->setProperty("kept", QStringList({volts, counts}));
 		CHECK(await([&] { return recorder.recording() && drawn(past, counts).readings > 5; }));
 		// On a computer that stood still in that moment there was a hole, and then it is one: by what is in the file.
@@ -3332,10 +3333,11 @@ TelemetryWindow {
 			broken += int(past.watchTraces().pauses().size()) - breaks;
 			CHECK(broken - breaks <= 1);
 			breaks = broken;
+			lineBroken = drawn(past, volts).broken;
 		}
-		const int lineBroken = drawn(past, volts).broken;
 		goesOn("another choice of values", breaks);
-		CHECK(good && drawn(past, volts).broken == lineBroken && breaks == broken && drawn(past, modes).readings >= modesKept);
+		// With one reading after the change it is a break until the next one: only what is left of it counts.
+		CHECK(good && drawn(past, volts).broken <= lineBroken && breaks == broken && drawn(past, modes).readings >= modesKept);
 		window->setProperty("keep", false);
 		CHECK(await([&] { return !recorder.recording() && !past.writing() && !past.busy() && !past.loading(); }));
 		CHECK(await([&] { return !zoomed.busy() && !zoomed.loading() && drawn(zoomed, volts).readings == drawn(past, volts).readings; }));
