@@ -364,9 +364,8 @@ void TableWork::load(QSqlDatabase& db, Session& session)
     };
     std::vector<Row> order;
     order.reserve(std::size_t(size_));
-    auto rows = sql(db, QStringLiteral("SELECT end_ns,sequence,(status=0 AND dispatch=0 AND endpoint_status=0 AND codec=0 AND value_status=0 AND disposition=1) "
-                                       "FROM batches INDEXED BY batch_end WHERE run=? AND session=? AND end_ns>=? AND end_ns<=? "
-                                       "AND (end_ns>? OR sequence>?) ORDER BY end_ns,sequence LIMIT ?"),
+    auto rows = sql(db, QStringLiteral("SELECT end_ns,sequence,%1 FROM batches INDEXED BY batch_end WHERE run=? AND session=? AND end_ns>=? AND end_ns<=? "
+                                       "AND (end_ns>? OR sequence>?) ORDER BY end_ns,sequence LIMIT ?").arg(answeredBatch()),
                     {session.run, session.key, std::max(session.fromNs, session.afterNs), session.throughNs, session.afterNs, session.afterSequence, size_});
     while (rows.next()) {
         const auto ns = rows.value(0).toLongLong();

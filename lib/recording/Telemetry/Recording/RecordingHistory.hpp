@@ -97,6 +97,10 @@ struct HistoryRun {
     // was mostly read there; and a quarter of a second, for a computer that stands still. 0 for any other. With one
     // reading on each side nobody can tell, and it is 0 until there are more. May still change.
     qint64 goesOnFrom = 0;
+    // The first and last time a request was answered in the session, 0 where none was: a device that has gone leaves a
+    // request that comes back without a value, half a minute later or a whole night. An answer that refuses each single
+    // value is one. May still change.
+    qint64 firstValueNs = 0, lastValueNs = 0;
     bool operator==(const HistoryRun&) const = default;
 };
 struct HistoryPoint {

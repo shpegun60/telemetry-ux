@@ -2,6 +2,7 @@
 #include "RecordingHistory.hpp"
 #include "LocalPath.hpp"
 #include "RecordingSql.hpp"
+#include "RecordingThreads.hpp"
 #include "RecordingTable.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
@@ -341,6 +342,14 @@ bool writtenLately(QSqlDatabase& db, const HistoryRun& run)
     }
     return QDateTime::currentMSecsSinceEpoch() - last <= std::max(shortMs, 3 * step);
 }
+// The first answered request of a session from one end of it, 0 where none was. SQLite goes by the index past those without
+// an answer: a million of them, more than a day of ten a second, take it a quarter of a second.
+qint64 valueFrom(QSqlDatabase& db, qint64 run, const HistoryRun& session, bool newest)
+{
+    auto rows = sql(db, QStringLiteral("SELECT end_ns FROM batches WHERE run=? AND session=? AND %1 ORDER BY end_ns %2 LIMIT 1")
+        .arg(detail::answeredBatch(), newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session.session});
+    return rows.next() ? rows.value(0).toLongLong() : 0;
+}
 // Every run and session, newest first, as the Catalog's series are ordered. Their times come
 // from the ends of batch_end: every completed request left at least one sample. The runs'
 // integers come back beside them.
@@ -349,8 +358,10 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
     auto rows = sql(db, QStringLiteral(
         "SELECT r.uuid,r.state,s.key,r.utc,r.origin_ns,s.utc,s.mono_ns,s.run,"
         "(SELECT min(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),"
-        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),r.confidence='connection-local',s.native "
-        "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?"), {request.maximumSessions + 1});
+        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),r.confidence='connection-local',s.native,"
+        "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns LIMIT 1),"
+        "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns DESC LIMIT 1) "
+        "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?").arg(detail::answeredBatch()), {request.maximumSessions + 1});
     // One look at all of them: a file from before the index has it looked for among its events once.
     QHash<QPair<qint64, qint64>, QString> reasons;
     for (auto why = sql(db, QStringLiteral("SELECT run,session,reason FROM events WHERE kind='session'")); why.next();)
@@ -370,6 +381,11 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         if (QUuid::fromString(run.runId).isNull() || run.session <= 0 || run.state.isEmpty() || run.utcMs < 0 ||
             run.monotonicOriginNs < 0 || run.sessionUtcMs < 0 || run.sessionMonotonicNs < 0 || run.firstSampleNs < 0)
             fail(QStringLiteral("Invalid recording run or session."));
+        if (run.hasSamples) {
+            const auto key = rows.value(7).toLongLong();
+            run.firstValueNs = rows.value(12).toBool() ? run.firstSampleNs : valueFrom(db, key, run, false);
+            run.lastValueNs = !run.firstValueNs ? 0 : rows.value(13).toBool() ? run.lastSampleNs : valueFrom(db, key, run, true);
+        }
         run.reason = reasons.value({rows.value(7).toLongLong(), run.session});
         const auto own = rows.value(11).toString();
         if (!keys.isEmpty() && keys.back() == rows.value(7).toLongLong())
@@ -584,9 +600,10 @@ auto rowKey(const QVariantList& row) { return std::tuple(row[0].toLongLong(), ro
 // order and the limit. Bound as page() binds it; historyStatements() asks the same text.
 const QString& pageTail()
 {
-    static const QString tail = QStringLiteral(
-        ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?");
-    return tail;
+    // Never deleted: a static object that is would be made under a lock that exit() holds (RecordingThreads.hpp).
+    static const auto* const tail = new QString(QStringLiteral(
+        ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?"));
+    return *tail;
 }
 // A page of the range after a key. The samples' statement is held to [first, last] of the
 // series and is not run when that is empty (a value silent for most of the run costs nothing
@@ -976,19 +993,22 @@ struct HistoryReader::Shared {
     bool stop = false;
     int idleCloseMs = HistoryReader::defaultIdleCloseMs;
     Statistics statistics;
+    // Nobody is there any more to hear of it.
+    void abandon()
+    {
+        QMutexLocker lock(&mutex);
+        stop = true;
+        for (const auto& job : queue) job->cancelled.store(true, std::memory_order_relaxed);
+        if (running) running->cancelled.store(true, std::memory_order_relaxed);
+        wake.wakeOne();
+    }
 };
 
 HistoryReader::HistoryReader(QObject* parent) : QObject(parent), shared_(std::make_shared<Shared>()) {}
 HistoryReader::~HistoryReader()
 {
-    {
-        QMutexLocker lock(&shared_->mutex);
-        shared_->stop = true;
-        for (const auto& job : shared_->queue) job->cancelled.store(true, std::memory_order_relaxed);
-        if (shared_->running) shared_->running->cancelled.store(true, std::memory_order_relaxed);
-        shared_->wake.wakeOne();
-    }
-    if (thread_) { thread_->wait(); delete thread_; }
+    shared_->abandon();
+    detail::end(thread_);
     // Results posted to consumers that are still there, and not yet run, are dropped
     // with this reader. That is legal teardown (an owning consumer's reader goes in
     // its destructor, while the consumer is still a live pointer), so never fatal: it
@@ -1113,7 +1133,7 @@ quint64 HistoryReader::enqueue(QObject* consumer, std::shared_ptr<Job> job, Deli
     if (!thread_) {
         thread_ = QThread::create([shared = shared_, this] { run(shared, this); });
         thread_->setObjectName(QStringLiteral("history-reader"));
-        thread_->start();
+        detail::begin(thread_, [shared = shared_] { shared->abandon(); });
     }
     if (replaced) dropped(replaced, true);
     return job->token;

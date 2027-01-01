@@ -39,6 +39,7 @@ Item {
     // function(index, text): the value's text into the element; true when it
     // is a value. function(index, text): the device's refusal, or "".
     // function(index, text, direction): the text moved by the device's step.
+    // back: the value from before, as ValueCell.setText has it.
     property var setText: null
     property var limitsCheck: null
     property var stepText: null
@@ -326,6 +327,7 @@ Item {
             typeText: element.typeText || ""
             editable: element.editable === true
             editorText: String(element.editorText === undefined ? "" : element.editorText)
+            deviceText: String(element.deviceText === undefined ? "" : element.deviceText)
             editorKind: element.editorKind || "text"
             editorChoices: element.editorChoices !== undefined ? element.editorChoices : []
             defaultText: element.defaultText || ""
@@ -341,7 +343,9 @@ Item {
             highlighted: grid.highlighted
             locked: grid.locked
             reducedMotion: grid.reducedMotion
-            setText: function(text) { return typeof grid.setText === "function" && grid.setText(grid.editing, text) }
+            // For the panel that asks what it holds.
+            readonly property string path: element.path || ""
+            setText: function(text, back) { return typeof grid.setText === "function" && grid.setText(grid.editing, text, back === true) }
             limitsCheck: function(text) { return typeof grid.limitsCheck === "function" ? grid.limitsCheck(grid.editing, text) : "" }
             stepText: function(text, direction) {
                 return typeof grid.stepText === "function" ? grid.stepText(grid.editing, text, direction) : ""
@@ -378,7 +382,7 @@ Item {
         text: wrong ? cell.whyInvalid()
             : grid.refusal.length > 0 ? grid.refusal
             : cell === null ? ""
-            : [cell.limitsHint, encoded ? qsTr("Encoded: %1 (%2)").arg(cell.canonicalText).arg(cell.typeText) : ""]
+            : [cell.besideWords, cell.limitsHint, encoded ? qsTr("Encoded: %1 (%2)").arg(cell.canonicalText).arg(cell.typeText) : ""]
                 .filter(function(part) { return part.length > 0 }).join(" · ")
         color: wrong || grid.refusal.length > 0 ? Theme.error : grid.highlighted ? Theme.selectedForeground : Theme.textSecondary
         HoverHandler { id: captionHover }

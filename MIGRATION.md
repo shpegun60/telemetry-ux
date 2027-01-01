@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## Not released yet, with SDK 1.6.0
+## 1.15.0, with SDK 1.6.0 (January 2027)
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
@@ -29,12 +29,22 @@ Compatible: an application changes nothing. All that is new *may still change*.
   - Tried on a NUCLEO over its serial port: a write cut, the board started anew in the middle of it, no room on it, and a recording beside a write, which left no answer out. A real memory card was not tried.
 - **A copy can be changed in its tab**, where the session allows changes: *Edit* and *Save* on its line, *Discard*, *Restore the device's version* and *Undo* in the menu, Ctrl+Z, and the letters `rws` in the list. Ctrl+S saves the edits, and downloads only a
   file without any. `takesUndoKey: false` is for a window with an `UndoRouter`; `toolsShown: false` says it too.
-- **A window with the panels asks before it closes** over edits that are not saved, and when the program would end in the middle of a write: [what is asked](doc/QmlElements.md#a-copy-changed-in-its-tab). A program needs no line for it; one that asks by itself says
-  `questionsShown: false`. New are `TelemetryFilesTabs.mayClose(then)`, `TelemetryFiles.writing`, and `LeaveGuard`, which holds a window or the end of a program for a question of any kind.
-- `FileViewer` has `undoOffered`, `edited` and `undo(back)`; its own *Edit* and *Save* go into the `⋯` menu where the row is too short. `DeviceFilesPanel.accessOffered` gives a `quiet` list the letters. In the menu of a file *Restore*, *Discard* and *Wrap lines* have
-  letters of their own now: T, I and L.
 - **What is kept can be the copy again:** *Earlier versions…* in the menus of a file lists them, and *Make it your copy* over one is an edit that *Undo* takes back: [what is kept of before](doc/QmlElements.md#what-is-kept-of-before). What a device has forgotten at its restart had to be brought back by hand from
   `your versions`. What your copy was until then goes there too, where the device never had it. In C++ and QML `files.versionsOf(file)` and `files.takeBack(file)`; `FileViewer` has `earlierOffered`, `earlierRequested()` and `menuOpening()`, `FileContent::takeBytes()` takes other bytes as one step.
+- **A window with the panels asks before it closes** over edits that are not saved, and when the program would end in the middle of a write: [what is asked](doc/QmlElements.md#a-copy-changed-in-its-tab). A program needs no line for it; one that asks by itself says
+  `questionsShown: false`. New are `TelemetryFilesTabs.mayClose(then)`, `TelemetryFiles.writing`, and `LeaveGuard`, which holds a window or the end of a program for a question of any kind.
+- **A cell in which you type stays open when something else changes the device.** It closed in the middle of a number: of 1234 the 12 stood as an edit, and the 34 went nowhere. Now it takes every key, however often a program or another panel
+  writes, and "The device holds 2500 Hz" stands under it. What you typed stands also where the device's value comes to it and goes on, and *Enter* leaves the cell whatever others do. The Field is read again meanwhile, so the
+  other values are the device's, and what you typed is sent over those. A cell in which nothing is typed yet has the new value.
+  The arguments of a Command stay as they are, and the line says that something else has changed the device since. A backend of a program's own hears `overtaken()` of its panel and need not do anything; one that keeps the cell
+  open as well answers with `stayOpen(row, text)`, and has `rereads`, `takeBackText(index, text)` and the role `deviceText` for it (*may still change*).
+- **A break of a recording is as long as nothing came.** It was counted from the last request, also from one that came back without a value: of a device that stopped answering, whose connection is given up after half a minute, the list said
+  "1.9 s, no connection" for a hole of 34, and after a night that cost the connection "0 s". Now it is counted, and its band drawn, from the last answer to the next one, in recordings that are there already too. An answer in which the device refuses each single value is one all the same. In code it is
+  `HistoryRun::firstValueNs` and `lastValueNs` (*may still change*).
+- **A program that calls `exit()` ends, and its recording is whole.** In the first tenth of a second of its first recording, or of reading one, it could stand for ever on Windows: one end of a hundred there. A return from `main()` and
+  `Qt.quit()` never had that. The thread is told to end now and waited for, ten seconds at the most, so what was read before is in the file. What it needs the first time is made before it begins, which takes 4 ms, once.
+- `FileViewer` has `undoOffered`, `edited` and `undo(back)`; its own *Edit* and *Save* go into the `⋯` menu where the row is too short. `DeviceFilesPanel.accessOffered` gives a `quiet` list the letters. In the menu of a file *Restore*, *Discard* and *Wrap lines* have
+  letters of their own now: T, I and L.
 - Of several folders with one device's ID the one with the shortest name is the program's: a person's "A copy of Store [S-0001]" was taken for it once the device had another name.
 - *Restore the device's version* shows the file as it is then in the table, the text and a codec's view too, not in the bytes alone.
 - What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before. And where the session allows no changes *Edit bytes* is gone from the bytes' own menu in the tabs (`HexPane.editOffered`): a copy could be changed there that could go nowhere.

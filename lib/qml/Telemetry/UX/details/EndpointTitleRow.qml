@@ -48,11 +48,11 @@ Item {
     readonly property bool ownActions: panel.actionsComponent === null
     // Its own action runs. A Batch keeps the provider busy too: that greys the
     // buttons and is not theirs to say.
-    readonly property bool working: panel.providerBusy && panel.statusInfo.working !== false
+    readonly property bool working: panel.working && panel.statusInfo.working !== false
     readonly property bool fieldShown: !!panel.fieldActions && !panel.commandSelected && !panel.serviceSelected
     // The draft goes with its write, and comes back when that is refused: its
     // buttons stay meanwhile, and it is Apply that says what is going on.
-    readonly property bool applying: panel.providerBusy && panel.selectedCategory === 1
+    readonly property bool applying: panel.working && panel.selectedCategory === 1
         && draftOf.length > 0 && draftOf === panel.selection
     // A Command or a Service with its start values is not sent beside what was typed for it:
     // that is put in first or left out, or a value typed.

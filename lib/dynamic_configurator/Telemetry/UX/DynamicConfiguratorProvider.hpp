@@ -465,6 +465,15 @@ public:
 	// It is left out (detailsStatus().typedWaits): the Log has it, and a call is as it starts.
 	// May still change.
 	bool dropTyped();
+	// The answer to detailsOvertaken(), there and then: somebody types in the cell of this row (its path),
+	// and text stands in it; none where nothing is typed, or what is no value. May still change.
+	void stayOpen(const QString& row = {}, const QString& text = {});
+	// busy(), and by nothing but a read of the Field under that cell: setScalarText() takes text all the
+	// same, and that stands over what the read brings. May still change.
+	bool rereads() const;
+	// setScalarText() of the value from before: nothing that was typed stands in the row any more. May
+	// still change.
+	bool takeBackText(const QModelIndex& index, const QString& text);
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
@@ -642,6 +651,10 @@ Q_SIGNALS:
 	// stays the Watchlist's (a recording records the Watchlist).
 	void plotReadCompleted(const telemetry::ux::WatchFrame& frame);
 	void readFinished(bool published);
+	// Something else changes the device. A panel in which somebody types answers with stayOpen():
+	// the rows stay, a Field is read again under the open cell (rereads()), and what is typed stands over it.
+	// Without an answer detailsClosing() follows. May still change.
+	void detailsOvertaken();
 	// The binding is about to retire, or something else has changed the device and
 	// the view is about to go; the draft still takes text: a panel closes the cell
 	// being typed into (EndpointDetails::closing()).

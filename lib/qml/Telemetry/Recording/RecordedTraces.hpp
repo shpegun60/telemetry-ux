@@ -274,6 +274,7 @@ private:
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
         qint64 firstNs = 0, lastNs = 0; // the whole run's readings
         qint64 sessionFirstNs = 0, sessionLastNs = 0; // the session's own, 0 without one
+        qint64 valueFirstNs = 0, valueLastNs = 0;     // of those the ones that brought values: a break is between two of them
         QString reason; // why the session began, as the file has it
         bool maybeAnother = false; // as HistoryRun has it
         qint64 goesOnFrom = 0; // as HistoryRun has it

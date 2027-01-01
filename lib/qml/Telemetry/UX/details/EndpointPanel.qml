@@ -163,12 +163,12 @@ ThemedPane {
         // has until then: one with another value has got that from elsewhere.
         property string before: ""
         property string part: ""
-        readonly property bool shut: panel.changesOff || panel.providerBusy || panel.disconnected
+        readonly property bool shut: panel.changesOff || panel.working || panel.disconnected
         onShutChanged: if (!shut) Qt.callLater(owed.settle)
         // A cell's text to its row. Of those not taken now the last one counts,
         // and that is the value from before (ValueCell.check).
-        function give(index, rowPath, shown, text) {
-            const taken = panel.details.setScalarText(index, text)
+        function give(index, rowPath, shown, text, back) {
+            const taken = back ? panel.details.takeBackText(index, text) : panel.details.setScalarText(index, text)
             if (!taken && shut && text !== shown) {
                 standing = true
                 scope = panel.memoryScope
@@ -181,7 +181,8 @@ ThemedPane {
             return taken
         }
         function settle() {
-            if (!standing || shut)
+            // An open cell offers its own text again (ValueCell.given).
+            if (!standing || shut || (editor.open && editor.here && editor.cell.path === path))
                 return
             standing = false
             const values = panel.valuesModel
@@ -189,7 +190,7 @@ ThemedPane {
                 return
             const index = values.indexOfPath(path)
             if (index.valid && roleAt(values, index, "editorText") === part)
-                standing = !panel.details.setScalarText(index, before)
+                standing = !panel.details.takeBackText(index, before)
         }
         // What a row holds, by its role's name, with no delegate made for it.
         function roleAt(values, index, role) {
@@ -795,7 +796,7 @@ ThemedPane {
     // while none does: looking for one would scroll the whole table past, from a
     // handler of a row that is deleted on the way, and that ends the program.
     function openNext(view, row, forward) {
-        const none = changesOff || providerBusy
+        const none = changesOff || working
         for (let r = row + (forward ? 1 : -1); !none && r >= 0 && r < view.rows; r += forward ? 1 : -1) {
             ensureVisible(view, r)
             const item = view.itemAtCell(Qt.point(0, r))
@@ -860,6 +861,9 @@ ThemedPane {
             editor.path = ""
     }
     readonly property bool providerBusy: !!details && details.busy
+    // ... and not only because it reads the Field again under an open cell: the cells
+    // take text all the same then, and nothing here says that it works. May still change.
+    readonly property bool working: providerBusy && details.rereads !== true
     // An action ran and ended: the status line's time flashes once, so a
     // Read at the same values is visibly new. A failure does not flash: its
     // glyph and words say it.
@@ -872,8 +876,8 @@ ThemedPane {
         ++statusFlashes
         statusRow.flash()
     }
-    onProviderBusyChanged: {
-        if (providerBusy) {
+    onWorkingChanged: {
+        if (working) {
             readArmed = false
             wasBusy = true
             statusSettled.stop()
@@ -2502,6 +2506,7 @@ ThemedPane {
                             readonly property string rowPath: typeof model.path === "string" ? model.path : ""
                             readonly property int unsentRows: typeof model.unsentCount === "number" ? model.unsentCount : (model.unsent === true ? 1 : 0)
                             readonly property string typeText: typeof model.typeText === "string" ? model.typeText : ""
+                            readonly property string deviceText: typeof model.deviceText === "string" ? model.deviceText : ""
                             readonly property string canonicalText: typeof model.canonicalText === "string" ? model.canonicalText : ""
                             readonly property string editorKind: typeof model.editorKind === "string" ? model.editorKind : "text"
                             readonly property var editorChoices: model.editorChoices !== undefined ? model.editorChoices : []
@@ -2526,11 +2531,11 @@ ThemedPane {
                             gridParent: model.gridParent === true
                             gridItems: itemCount
                             cellStale: stale
-                            cellsLocked: panel.changesOff || panel.providerBusy || aside
-                            cellSetText: function(index, text) {
+                            cellsLocked: panel.changesOff || panel.working || aside
+                            cellSetText: function(index, text, back) {
                                 const values = panel.valuesModel
                                 return !!values && owed.give(values.index(index, 0, valueTree.index(valueDelegate.row, 0)),
-                                                             gridCells[index].path, gridCells[index].editorText, text)
+                                                             gridCells[index].path, gridCells[index].editorText, text, back)
                             }
                             cellLimitsCheck: function(index, text) {
                                 const values = panel.valuesModel
@@ -2590,6 +2595,7 @@ ThemedPane {
                                 captionRightRoom: valueDelegate.captionRightRoom
                                 editable: valueDelegate.editable
                                 editorText: valueDelegate.editorText
+                                deviceText: valueDelegate.deviceText
                                 editorKind: valueDelegate.editorKind
                                 editorChoices: valueDelegate.editorChoices
                                 defaultText: valueDelegate.defaultText
@@ -2610,15 +2616,15 @@ ThemedPane {
                                 // Changes off: the value shows, nothing takes input,
                                 // and the strip above says why. A row put aside is
                                 // nobody's until it is used again.
-                                locked: panel.changesOff || panel.providerBusy || valueDelegate.aside
+                                locked: panel.changesOff || panel.working || valueDelegate.aside
                                 // While the owner is busy the frames stay, though
                                 // no cell takes text then: a request's, and a
                                 // writable Field's values as they stand.
                                 framed: !panel.changesOff && !panel.disconnected && !isAggregate
                                         && (editable || (panel.providerBusy && (valueTree.headed
                                             || (panel.selectionInfo.writable === true && !noValue && !stale))))
-                                setText: function(text) {
-                                    return owed.give(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), path, editorText, text)
+                                setText: function(text, back) {
+                                    return owed.give(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), path, editorText, text, back === true)
                                 }
                                 limitsCheck: function(text) {
                                     const values = panel.valuesModel
@@ -2897,7 +2903,7 @@ ThemedPane {
         z: 2
         width: panel.width
         visible: panel.progressShown
-        running: panel.progressShown && panel.providerBusy
+        running: panel.progressShown && panel.working
         reducedMotion: panel.reducedMotion
         description: panel.statusInfo.text
     }
@@ -2941,6 +2947,7 @@ ThemedPane {
                 Qt.callLater(function() { if (valueTree) valueTree.forceLayout() })
             }
         }
+        function onOvertaken() { if (editor.open) panel.details.stayOpen(editor.cell.path, editor.cell.typedText()) }
         function onClosing() { editor.close() }
     }
 }

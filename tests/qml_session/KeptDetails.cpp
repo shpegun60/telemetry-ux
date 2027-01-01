@@ -1071,15 +1071,18 @@ void outdatedByOthers()
 		check("read again", push(bench, "refreshButton") && editor(bench, "gain") == QStringLiteral("4.25") && editor(bench, "enabled") == QStringLiteral("false") && bench.text("gain", Note) == QStringLiteral("Not applied \u00b7 device holds 1.5") && bench.status() == QStringLiteral("Edited, not applied \u00b7 1 change"), bench);
 		check("applied", push(bench, "applyButton") && config.gain == 4.25F && !config.enabled, bench);
 	}
-	// A cell that is open with what is no value: said under it, as when the link ends, and the digits before it were never meant.
+	// A cell that is open with what is no value stays open too, and what is said as it is left is of what was typed.
 	for (const bool field : {true, false}) {
 		Bench bench;
 		bench.pick(field ? "control/Setpoint" : "control/Start");
-		bench.openCell(field ? "" : "times");
+		auto* cell = bench.openCell(field ? "" : "times");
 		bench.keys(field ? "70000" : "300");
 		batch(bench);
-		check(field ? "no value in an open cell" : "nor in a Command's", bench.shows(field ? QStringLiteral("Not changed: \u201c70000\u201d") : QStringLiteral("Not changed: \u201c300\u201d")) && !offers(bench) &&
-		                                                                     !bench.status().contains(QStringLiteral("not applied")) && (!field || !bench.provider->editing()), bench);
+		check(field ? "no value in an open cell" : "nor in a Command's", cell->property("open").toBool() && cell->property("invalid").toBool() && !offers(bench) && !bench.pressable(field ? "applyButton" : "executeButton"), bench);
+		QTest::keyClick(bench.window, Qt::Key_Tab);
+		bench.settle();
+		check("and left", bench.shows(field ? QStringLiteral("Not changed: \u201c70000\u201d") : QStringLiteral("Not changed: \u201c300\u201d")) && !offers(bench) && !bench.status().contains(QStringLiteral("not applied")) &&
+		                      bench.text(field ? "" : "times", ux::ValueModel::EditorTextRole) == (field ? QStringLiteral("2500") : QStringLiteral("0")) && (!field || !bench.provider->editing()), bench);
 	}
 	// And where a program picks something else, asking nobody, the Log has it.
 	{
@@ -1148,6 +1151,7 @@ void outdatedByOthers()
 
 // The line of Details, what Problems keeps account of and what a question asks are of one thing and say one thing of it:
 // over a break with a device that does not say which one it is, which is where they could differ. And there is a no.
+void typedOn();
 void oneStory()
 {
 	unsigned wrong = 0;
@@ -1218,6 +1222,337 @@ void oneStory()
 	CHECK(wrong == 0);
 }
 
+// While somebody types a number something else changes the device, again and again: the cell stays open and takes every key, and what
+// the device holds now is said beside it. What is sent in the end is what was typed, over what the device holds. What stands in an
+// open cell is the person's, also where the device's value goes through it; and Enter leaves the cell, whatever others do.
+void typedOn()
+{
+	unsigned wrong = 0;
+	const auto batch = [](Bench& bench, const char* what) {
+		auto& provider = *bench.provider;
+		CHECK(await([&] { return provider.batchSupported() && !provider.busy(); }));
+		(void)provider.clearBatch();
+		CHECK(provider.addBatchPaths({QLatin1String(what)}).value(QStringLiteral("refused")).toList().isEmpty());
+		const auto before = writes;
+		CHECK(provider.executeBatch() && await([&] { return !provider.batchPending() && writes == before + 1; }));
+	};
+	const auto textOf = [](QQuickItem* cell) {
+		auto* input = visual(cell, "scalarEditor");
+		return input ? input->property("text").toString() : QStringLiteral("(no editor)");
+	};
+	const auto check = [&](const char* what, bool right, Bench& bench, QQuickItem* cell = nullptr) {
+		std::printf("%s %s: \"%s\"%s\n", right ? "ok " : "BAD", what, qPrintable(bench.status()), cell ? qPrintable(QStringLiteral(", open %1, \"%2\", beside it \"%3\"").arg(cell->property("open").toBool()).arg(textOf(cell), cell->property("besideWords").toString())) : "");
+		wrong += !right;
+	};
+	// A number, and with each of its digits another write to the same Field.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("control/Setpoint");
+		auto* cell = bench.openCell("");
+		bench.keys("12");
+		batch(bench, "control/Setpoint = 2500");
+		bench.settle();
+		check("half a number", cell->property("open").toBool() && textOf(cell) == QStringLiteral("12"), bench, cell);
+		check("what the device holds now is beside it", bench.shows(QStringLiteral("device holds 2500 Hz")), bench);
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			for (const int width : {320, 480, 900}) {
+				bench.window->resize(width, 900);
+				calm(bench.window);
+				bench.window->grabWindow().save(shots + QStringLiteral("/typed-on-%1.png").arg(width));
+			}
+		batch(bench, "control/Setpoint = 2600");
+		bench.keys("3");
+		batch(bench, "control/Setpoint = 2700");
+		bench.keys("4");
+		bench.settle();
+		check("the whole of it", cell->property("open").toBool() && textOf(cell) == QStringLiteral("1234") && bench.shows(QStringLiteral("device holds 2700 Hz")), bench, cell);
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("kept", !cell->property("open").toBool() && bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("1234") && bench.provider->canApply(), bench);
+		const auto before = writes;
+		CHECK(bench.provider->apply());
+		bench.settle();
+		check("applied", writes == before + 1 && bench.text("") == QStringLiteral("1234"), bench);
+	}
+	// A value of a struct: the others are what the device holds now, also in what is sent.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Config");
+		auto* cell = bench.openCell("gain");
+		bench.keys("4.");
+		config.enabled = false;
+		config.gain = 9;
+		batch(bench, "control/Setpoint = 2500");
+		bench.keys("25");
+		bench.settle();
+		check("in a struct", cell->property("open").toBool() && textOf(cell) == QStringLiteral("4.25") && bench.text("enabled") == QStringLiteral("false") && bench.shows(QStringLiteral("device holds 9")), bench, cell);
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		CHECK(bench.provider->apply());
+		bench.settle();
+		check("sent over what it holds", config.gain == 4.25F && !config.enabled, bench);
+	}
+	// What was edited before stands while the next one is typed, also where the device comes to it and goes on.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Config");
+		bench.type("enabled", "false");
+		(void)bench.openCell("gain");
+		bench.keys("4.");
+		for (const bool enabled : {false, true, false, true}) {
+			config.enabled = enabled;
+			batch(bench, "control/Setpoint = 2500");
+			bench.settle();
+		}
+		bench.keys("25");
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("an edit before it", bench.text("enabled", ux::ValueModel::EditorTextRole) == QStringLiteral("false") && bench.at("enabled", Unsent).toBool() && bench.status() == QStringLiteral("Edited, not applied \u00b7 2 changes"), bench);
+	}
+	// An element of an array, eight to a line: the same.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Steps");
+		QQuickItem* third = nullptr;
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+			if (item->isVisible() && item->objectName() == QStringLiteral("gridCell") && item->property("index").toInt() == 3)
+				third = item;
+			for (auto* child : item->childItems())
+				look(child);
+		};
+		CHECK(await([&] { look(bench.details); return third != nullptr; }));
+		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, third->mapToScene(QPointF(third->width() / 2, 8)).toPoint());
+		QQuickItem* cell = nullptr;
+		CHECK(await([&] { return (cell = visual(bench.details, "gridCellEditor")) && cell->property("open").toBool(); }, 1000));
+		bench.keys("12");
+		for (const int held : {11, 12, 13}) {
+			steps[3] = std::uint16_t(held);
+			steps[4] = std::uint16_t(held * 2);
+			batch(bench, "control/Setpoint = 2500");
+			bench.settle();
+		}
+		check("in an array", cell->property("open").toBool() && textOf(cell) == QStringLiteral("12") && bench.shows(QStringLiteral("The device holds 13")) && bench.text("[4]", ux::ValueModel::EditorTextRole) == QStringLiteral("26"), bench, cell);
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("and kept there", !cell->property("open").toBool() && bench.text("[3]", ux::ValueModel::EditorTextRole) == QStringLiteral("12") && bench.provider->canApply(), bench);
+	}
+	// A program that writes all the time, and as fast as it can: no key is lost, and the last it wrote is what stands beside it.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		auto& other = *bench.session->newProvider();
+		other.setAllowMutations(true);
+		CHECK(await([&] { return other.batchSupported(); }) && other.addBatchPaths({QStringLiteral("control/Setpoint = 3000")}).value(QStringLiteral("refused")).toList().isEmpty());
+		bench.pick("control/Setpoint");
+		auto* cell = bench.openCell("");
+		const auto before = writes;
+		QTimer all;
+		QObject::connect(&all, &QTimer::timeout, &all, [&] {
+			if (!other.batchPending())
+				(void)other.executeBatch();
+		});
+		all.start(0);
+		bool stays = true;
+		for (const char* key : {"1", "2", "3", "4", "5"}) {
+			bench.keys(key);
+			QTest::qWait(60);
+			stays = stays && cell->property("open").toBool();
+		}
+		all.stop();
+		CHECK(await([&] { return !other.batchPending(); }));
+		bench.settle();
+		std::printf("  %u writes of another panel meanwhile\n", writes - before);
+		check("under many writes", stays && writes > before + 20 && textOf(cell) == QStringLiteral("12345") && bench.shows(QStringLiteral("device holds 3000 Hz")), bench, cell);
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("and kept", bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("12345") && bench.provider->canApply(), bench);
+	}
+	// The device's value comes to what is typed and goes on, one step at a time, and back: what is typed stands, and the line has each.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("control/Setpoint");
+		auto* cell = bench.openCell("");
+		bench.keys("2500");
+		for (const char* step : {"2498", "2499", "2500", "2501", "2502", "2500", "3000", "2500"}) {
+			batch(bench, qPrintable(QStringLiteral("control/Setpoint = ") + QLatin1String(step)));
+			bench.settle();
+			check(step, cell->property("open").toBool() && textOf(cell) == QStringLiteral("2500") && cell->property("besideWords") == QStringLiteral("The device holds %1 Hz").arg(QLatin1String(step)) &&
+			                bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("2500"), bench, cell);
+		}
+		// Equal as Enter is pressed is equal: nothing to send.
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("the same as the device", !cell->property("open").toBool() && bench.text("") == QStringLiteral("2500") && !bench.provider->editing(), bench);
+		(void)bench.openCell("");
+		bench.keys("2600");
+		batch(bench, "control/Setpoint = 2600");
+		batch(bench, "control/Setpoint = 2700");
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("gone through it", bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("2600") && bench.provider->canApply(), bench);
+		const bool applied = bench.provider->apply();
+		bench.settle();
+		check("and sent", applied && setpoint == 2600, bench);
+	}
+	// Escape leaves what the device holds, also where that has gone through what was typed.
+	for (const char* last : {"2500", "2700"}) {
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("control/Setpoint");
+		auto* cell = bench.openCell("");
+		bench.keys("2500");
+		batch(bench, "control/Setpoint = 2500");
+		bench.settle();
+		if (setpoint != QString::fromLatin1(last).toUInt())
+			batch(bench, qPrintable(QStringLiteral("control/Setpoint = ") + QLatin1String(last)));
+		bench.settle();
+		QTest::keyClick(bench.window, Qt::Key_Escape);
+		bench.settle();
+		check("Escape over it", !cell->property("open").toBool() && bench.text("") == QLatin1String(last) && !bench.provider->editing(), bench);
+	}
+	// A value that goes between 0 and 1, in a struct.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		config.gain = 0;
+		bench.pick("device/Config");
+		auto* cell = bench.openCell("gain");
+		bench.keys("1");
+		for (int i = 1; i <= 6; ++i) {
+			config.gain = float(i % 2);
+			batch(bench, "control/Setpoint = 2500");
+		}
+		bench.settle();
+		check("between 0 and 1", cell->property("open").toBool() && textOf(cell) == QStringLiteral("1") && cell->property("besideWords") == QStringLiteral("The device holds 0"), bench, cell);
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("is 1", bench.text("gain", ux::ValueModel::EditorTextRole) == QStringLiteral("1") && bench.provider->canApply(), bench);
+	}
+	// While the value is read again under the cell it takes keys, Enter and Tab, and nothing says that it works. What is no value is
+	// said as the cell is left and is no edit; and a connection that ends just then takes none of it.
+	for (const char* what : {"Enter", "Tab", "no value", "a cut"}) {
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		const bool member = QLatin1String(what) == QLatin1String("Tab"), no = QLatin1String(what) == QLatin1String("no value"), cuts = QLatin1String(what) == QLatin1String("a cut");
+		const char* path = member ? "gain" : "";
+		bench.pick(member ? "device/Config" : "control/Setpoint");
+		auto* cell = bench.openCell(path);
+		bench.keys("12");
+		bool closed = false, offered = true, quiet = false;
+		const auto before = reads;
+		onRead = [&] {
+			onRead = {};
+			for (const char* key = no ? "70000" : "34"; *key; ++key)
+				QTest::keyClick(bench.window, *key);
+			quiet = !bench.status().contains(QStringLiteral("Reading")) && !bench.shows(QStringLiteral("Applying"));
+			if (cuts) {
+				bench.device.listener.disconnectClient();
+				return;
+			}
+			QTest::keyClick(bench.window, QLatin1String(what) == QLatin1String("Enter") ? Qt::Key_Return : Qt::Key_Tab);
+			closed = !cell->property("open").toBool();
+			// The one after it is open: a choice of two.
+			offered = !member || visual(bench.details, "valueChoice");
+		};
+		batch(bench, "control/Setpoint = 2500");
+		if (cuts)
+			bench.gone();
+		else
+			bench.settle();
+		CHECK(reads > before && !onRead);
+		const auto role = cuts ? int(ux::ValueModel::ValueRole) : int(ux::ValueModel::EditorTextRole);
+		const auto wanted = no ? QStringLiteral("2500") : QStringLiteral("1234");
+		const bool words = !no || bench.shows(QStringLiteral("Not changed: \u201c1270000\u201d"));
+		check(what, (cuts || closed) && quiet && offered && words && bench.text(path, role) == wanted && bench.provider->editing() == !no, bench, nullptr);
+		if (cuts) {
+			bench.open(bench.device.listener.port());
+			check("and back", bench.text("", ux::ValueModel::EditorTextRole) == QStringLiteral("1234") && bench.provider->editing() && writes == 1, bench);
+		}
+		if (closed != !cuts || !quiet || !offered || !words)
+			std::printf("  closed %d, quiet %d, next %d, words %d, \"%s\"\n", closed, quiet, offered, words, qPrintable(bench.text(path, role)));
+	}
+	// A program that writes as fast as it can: Enter leaves the cell, what was typed stays, and another is picked.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		auto& other = *bench.session->newProvider();
+		other.setAllowMutations(true);
+		CHECK(await([&] { return other.batchSupported(); }) && other.addBatchPaths({QStringLiteral("control/Setpoint = 3000")}).value(QStringLiteral("refused")).toList().isEmpty());
+		bench.pick("control/Setpoint");
+		auto* cell = bench.openCell("");
+		QTimer all;
+		QObject::connect(&all, &QTimer::timeout, &all, [&] {
+			if (!other.batchPending())
+				(void)other.executeBatch();
+		});
+		all.start(0);
+		bench.keys("123");
+		QTest::qWait(300);
+		bench.keys("4");
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		check("Enter under many writes", !cell->property("open").toBool(), bench, cell);
+		QTest::qWait(300);
+		check("it stays", bench.text("") == QStringLiteral("1234") && bench.provider->editing() && bench.status().startsWith(QStringLiteral("Edited, not applied \u00b7 1 change")), bench);
+		check("and another is picked", await([&] { return bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), QStringLiteral("device/Config"))); }, 2000), bench);
+		all.stop();
+		CHECK(await([&] { return !other.batchPending(); }));
+	}
+	// Opened, and nothing typed: it has the value that the device has now. Escape leaves that.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("control/Setpoint");
+		auto* cell = bench.openCell("");
+		batch(bench, "control/Setpoint = 2500");
+		bench.settle();
+		check("nothing typed yet", cell->property("open").toBool() && textOf(cell) == QStringLiteral("2500") && !bench.provider->editing(), bench, cell);
+		bench.keys("7");
+		bench.settle();
+		check("then typed over", textOf(cell) == QStringLiteral("7"), bench, cell);
+		batch(bench, "control/Setpoint = 2600");
+		bench.settle();
+		QTest::keyClick(bench.window, Qt::Key_Escape);
+		bench.settle();
+		check("Escape", !cell->property("open").toBool() && bench.text("") == QStringLiteral("2600") && !bench.provider->editing(), bench);
+	}
+	// A Command's argument: none of it is the device's, so it goes on and can be sent, and the line says what happened.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		auto* cell = bench.openCell("times");
+		bench.keys("1");
+		batch(bench, "control/Setpoint = 2500");
+		bench.keys("2");
+		bench.settle();
+		check("an argument", cell->property("open").toBool() && textOf(cell) == QStringLiteral("12") && bench.status() == QStringLiteral("Not executed yet \u00b7 something else has changed the device since"), bench, cell);
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		check("executed", starts == 1 && startedAt == 2000 && bench.status().startsWith(QStringLiteral("Executed ")), bench);
+	}
+	// The link ends in the middle of it: closed and kept, as ever.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("control/Setpoint");
+		bench.openCell("");
+		bench.keys("12");
+		batch(bench, "control/Setpoint = 2500");
+		bench.keys("34");
+		bench.cut();
+		check("a break", bench.text("") == QStringLiteral("1234") && bench.provider->editing(), bench);
+	}
+	CHECK(wrong == 0);
+}
+
 int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
@@ -1237,7 +1572,7 @@ int main(int argc, char** argv)
 	    {"breaks-again", breaksAgain},       {"picked-on-connect", pickedOnConnect},
 	    {"same-name", sameName},             {"host-swaps", hostSwaps},
 	    {"left-in-the-log", leftInTheLog}, {"outdated-by-others", outdatedByOthers},
-	    {"one-story", oneStory},
+	    {"one-story", oneStory}, {"typed-on", typedOn},
 	    {"old-calls", oldCalls},
 	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

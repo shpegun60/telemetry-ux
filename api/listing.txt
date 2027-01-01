@@ -967,7 +967,9 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method replyProperties(row:
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method resetDefaultsUnder(row: QString) -> int
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setOperation(operation: QString) -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setScalarText(index: QModelIndex, text: QString) -> bool
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method stayOpen(row: QString, text: QString)
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackText(index: QModelIndex, text: QString) -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property calls: telemetry::ux::CallActions readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property canEdit: bool readonly
@@ -976,6 +978,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property definitionRootInde
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property definitions: QAbstractItemModel readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property editing: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property fieldActions: telemetry::ux::FieldActions readonly pointer
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property rereads: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property responses: QAbstractItemModel readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property retained: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property selection: QString readonly
@@ -987,6 +990,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property switchable: bool r
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property valueNote: QString readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property values: QAbstractItemModel readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 signal closing()
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 signal overtaken()
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 signal readFinished(published: bool)
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 method apply() -> bool
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 method beginEdit() -> bool
@@ -1949,6 +1953,7 @@ qml Telemetry.UX EndpointPanel.qml readonly property bool showResponse
 qml Telemetry.UX EndpointPanel.qml readonly property bool showSelection
 qml Telemetry.UX EndpointPanel.qml readonly property bool statusFlashing
 qml Telemetry.UX EndpointPanel.qml readonly property bool typeFirst
+qml Telemetry.UX EndpointPanel.qml readonly property bool working
 qml Telemetry.UX EndpointPanel.qml readonly property int selectedCategory
 qml Telemetry.UX EndpointPanel.qml readonly property string commandOutcomeText
 qml Telemetry.UX EndpointPanel.qml readonly property string idNote
@@ -2702,6 +2707,7 @@ qml Telemetry.UX ValueCell.qml function stepBy(direction)
 qml Telemetry.UX ValueCell.qml function summaryAll()
 qml Telemetry.UX ValueCell.qml function summaryFor(room)
 qml Telemetry.UX ValueCell.qml function takenOf(text)
+qml Telemetry.UX ValueCell.qml function typedText()
 qml Telemetry.UX ValueCell.qml function whyInvalid()
 qml Telemetry.UX ValueCell.qml function withoutUnit(text)
 qml Telemetry.UX ValueCell.qml property bool changed
@@ -2742,6 +2748,7 @@ qml Telemetry.UX ValueCell.qml property string checkError
 qml Telemetry.UX ValueCell.qml property string checkPreview
 qml Telemetry.UX ValueCell.qml property string defaultText
 qml Telemetry.UX ValueCell.qml property string detail
+qml Telemetry.UX ValueCell.qml property string deviceText
 qml Telemetry.UX ValueCell.qml property string editorKind
 qml Telemetry.UX ValueCell.qml property string editorText
 qml Telemetry.UX ValueCell.qml property string extraDescription
@@ -2793,6 +2800,7 @@ qml Telemetry.UX ValueCell.qml readonly property real editorWidth
 qml Telemetry.UX ValueCell.qml readonly property real ownUnitWidth
 qml Telemetry.UX ValueCell.qml readonly property real textWidth
 qml Telemetry.UX ValueCell.qml readonly property real unitSlot
+qml Telemetry.UX ValueCell.qml readonly property string besideWords
 qml Telemetry.UX ValueCell.qml readonly property string scalarName
 qml Telemetry.UX ValueCell.qml readonly property string stepWords
 qml Telemetry.UX ValueCell.qml readonly property string summaryShown

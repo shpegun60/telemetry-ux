@@ -225,6 +225,25 @@ struct Writer {
 	qint64 lastNs() const { return 1000 + sequence * 100'000'000; }
 	// The state is 1 in every second ten of readings, 0 in the others.
 	double lastState() const { return double((sequence - 1) / 10 % 2); }
+	// So many requests that came back without a value: their time was over, or the connection.
+	bool fails(int times = 1)
+	{
+		bool good = true;
+		for (int i = 1; i <= times && good; ++i) {
+			rec::RecordedFrame frame;
+			frame.sequence = ++sequence;
+			frame.session = session.key;
+			frame.startedNs = frame.completedNs = lastNs();
+			frame.utcMs = context.startedUtcMs + sequence * 100;
+			frame.status = 5;
+			frame.disposition = rec::FrameDisposition::Failed;
+			frame.count = 2;
+			frame.rows[0].field = 1;
+			frame.rows[1].field = session.fields.back().id;
+			good = store.submit(frame) == rec::RecordingStore::Submission::Queued && (i % 500 != 0 || written(store));
+		}
+		return good && written(store);
+	}
 	// So many readings of both values, of the newest session or an older one, all in the file.
 	bool reads(int times, qint64 key = 0)
 	{

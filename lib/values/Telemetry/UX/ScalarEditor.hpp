@@ -1,10 +1,12 @@
 // Exact text conversion shared by Dynamic panels and the Inspector. MIT.
 #pragma once
 #include <telemetry/runtime/DynamicValueWriter.hpp>
+#include "ScalarEditorMetadata.hpp"
 #include <QtCore/QString>
 #include <bit>
 #include <charconv>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 
 namespace telemetry::ux::detail {
@@ -91,5 +93,23 @@ runtime::Status setScalarText(Editor& editor, const Node& node, ScalarCode code,
 			break;
 	}
 	return status;
+}
+
+// What a typed text stands for, as a value of this type is written: "2.0" is "2"; none where it is no value of it.
+struct CanonicalText {
+	QString text;
+	template<class T>
+	runtime::Status setScalar(int, T value)
+	{
+		text = scalarEditorText(value);
+		return runtime::Status::Ok;
+	}
+};
+inline std::optional<QString> canonicalText(ScalarCode code, const QString& text)
+{
+	CanonicalText out;
+	bool parsed = false;
+	(void)setScalarText(out, 0, code, text, parsed);
+	return parsed ? std::optional(out.text) : std::nullopt;
 }
 } // namespace telemetry::ux::detail

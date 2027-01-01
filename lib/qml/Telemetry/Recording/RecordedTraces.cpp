@@ -696,6 +696,8 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.sessionUtcMs = run.sessionUtcMs;
         row.sessionFirstNs = run.hasSamples ? run.firstSampleNs : 0;
         row.sessionLastNs = run.hasSamples ? run.lastSampleNs : 0;
+        row.valueFirstNs = run.firstValueNs;
+        row.valueLastNs = run.lastValueNs;
         rowOf_.insert(row.key, int(runs_.size()));
         runs_.push_back(std::move(row));
     }
@@ -706,12 +708,12 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.firstNs = extent.first;
         row.lastNs = extent.second;
     }
-    // A break is all the time between two readings, whatever sessions without one lie in it: its reason is the first
+    // A break is all the time between two values, whatever sessions without one lie in it: its reason is the first
     // stop among theirs, else that the connection was lost, and any of them may say that it is another device since.
     const auto rank = [](const QString& reason) { return reason.startsWith(QStringLiteral("stopped:")) ? 2 : reason == QStringLiteral("connection") ? 1 : 0; };
     for (std::size_t i = 0; i < runs_.size() && wholeRuns_; ++i) {
         auto& row = runs_[i];
-        for (auto before = i + 1; row.sessionLastNs > 0 && before < runs_.size() && runs_[before].runId == row.runId && runs_[before].sessionLastNs <= 0; ++before) {
+        for (auto before = i + 1; row.valueLastNs > 0 && before < runs_.size() && runs_[before].runId == row.runId && runs_[before].valueLastNs <= 0; ++before) {
             if (rank(runs_[before].reason) > 0 && rank(runs_[before].reason) >= rank(row.reason))
                 row.reason = runs_[before].reason;
             row.maybeAnother = row.maybeAnother || runs_[before].maybeAnother;
@@ -1189,9 +1191,9 @@ QVariantList RecordedTraces::listWhole() const
         const RunRow* later = nullptr;
         for (std::size_t i = std::size_t(at); i < runs_.size() && runs_[i].runId == row.runId; ++i) {
             const auto& session = runs_[i];
-            if (session.sessionLastNs <= 0)
+            if (session.valueLastNs <= 0)
                 continue;
-            const auto from = utc(session.sessionLastNs), to = later ? utc(later->sessionFirstNs) : 0;
+            const auto from = utc(session.valueLastNs), to = later ? utc(later->valueFirstNs) : 0;
             if (later && to > from && later->goesOnFrom != session.session) {
                 bool wrong = false;
                 const auto why = whyOf(later->reason, &wrong);
@@ -1773,13 +1775,22 @@ void RecordedTraces::setRunGaps()
     QSet<QString> seen;
     for (const auto& row : runs_) {
         const auto& part = wholeRuns_ ? row.key : row.runId;
-        const auto exact = drawn.constFind(part);
-        const bool begun = wholeRuns_ ? row.sessionLastNs > 0 || exact != drawn.cend() : row.any;
+        const auto exact = drawn.find(part);
+        bool begun = wholeRuns_ ? row.sessionLastNs > 0 || exact != drawn.end() : row.any;
+        // What came back without a value at either end of a session lies in the break, also of a curve that is drawn. Of the
+        // one that is being written the list may not have the newest yet.
+        if (wholeRuns_ && row.sessionLastNs > 0 && (exact == drawn.end() || exact->second <= row.sessionLastNs)) {
+            begun = row.valueLastNs > 0;
+            if (exact != drawn.end()) {
+                exact->first = std::max(exact->first, row.valueFirstNs);
+                exact->second = std::min(exact->second, row.valueLastNs);
+            }
+        }
         if (!begun || !among(row.runId) || seen.contains(part))
             continue;
         seen.insert(part);
-        qint64 first = wholeRuns_ ? row.sessionFirstNs : row.firstNs, last = wholeRuns_ ? row.sessionLastNs : row.lastNs;
-        if (exact != drawn.cend()) {
+        qint64 first = wholeRuns_ ? row.valueFirstNs : row.firstNs, last = wholeRuns_ ? row.valueLastNs : row.lastNs;
+        if (exact != drawn.end()) {
             // Another value that was read half a second later is not seen: the band begins where the
             // line ends, and ends where it goes on. Not when what is drawn had long gone before.
             const auto near = [&](qint64 ns) { return wholeRuns_ && std::abs(ns) <= std::max<qint64>(2'000'000'000, 2 * exact->step); };
