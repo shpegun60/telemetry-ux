@@ -44,7 +44,7 @@ TelemetryWindow {
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
 | [`TelemetryLogPanel`](#the-log-and-what-is-wrong-now) | what happened: the connection, every write and call, lines of the program's own |
 | [`TelemetryProblem`, `TelemetryProblemsPanel`, `TelemetryProblemsButton`](#what-is-wrong-now) | what is wrong now, since when, and what mends it |
-| [`TelemetryFilesPanel`, `TelemetryFilesTabs`](#the-devices-files) | the device's files: seen, opened, saved |
+| [`TelemetryFilesPanel`, `TelemetryFilesTabs`](#the-devices-files), [`TelemetryFilesQuestion`](#a-copy-back-to-the-device) | the device's files: seen, opened, saved, written back; and the question before a write for a window without those panels |
 | [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
 | [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
 | [`TelemetryArrayPanel`](#telemetryarraypanel) | any array of the device as a picture, chosen by the person |
@@ -629,10 +629,10 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
 | `write(path)`, `whyNotWrite(path)`, `writes` | asks, and writes the copy of a file to the device; why that is not to be had now, a few words, "" where it is; whether the session allows changes at all |
-| `writeBlocked` | why this program does not write just now, in a few words of its own: `files.writeBlocked: pump.running ? "the pump is running" : ""`. It holds until the first byte has left, also after an answer |
+| `writeBlocked` | why this program does not write just now, in a few words of its own: `Binding { target: dev.files; property: "writeBlocked"; value: pump.value === false ? "" : "the pump is running, or it is not known" }`, beside the `TelemetryField` that is its `pump`: in another file that name is none, and then nothing is held back. It holds until the first byte has left, also after an answer |
 | `device` | who is connected, as a question names it: "Pump 3", and "Pump 3, ID L-0002" where there is another one of that name |
 | `writing` | the files that are on their way to the device now, or wait their turn, by their paths |
-| `refused(why, copy)` | a way on that was pressed among the problems, or in a list of transfers, came to nothing: a sentence, and the place of the copy it was about. The tabs say it, and the log of the session; a program that has neither on show says it itself |
+| `refused(why, copy)` | a way on that was pressed among the problems, or in a list of transfers, or `write(path)` of a button of your own, came to nothing: a sentence, and the place of the copy it was about, where that is known. The tabs say it, and the log of the session; a program that has neither on show says it itself |
 | `writeAgain(id)`, `writingChanged()` | one that did not end well, by its row in `transfers`, once more: asked about like the first; when to ask `whyNotWrite()` again |
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |

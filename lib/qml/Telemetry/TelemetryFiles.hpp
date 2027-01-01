@@ -233,8 +233,8 @@ Q_SIGNALS:
 	void opening(const QString& path, const QString& file, const QString& view, bool beside);
 	// A file that a call here took has come to its end; problem is "" when it went well.
 	void finished(const QString& path, const QString& problem);
-	// A way on that was pressed among the problems, or in a list of transfers, came to nothing: why, a sentence; and the place of the copy that it was about. Whoever calls a
-	// function here hears that from it, and from `problem`.
+	// A way on that was pressed among the problems, or in a list of transfers, or a write(path) of a button that names no copy, came to nothing: why, a sentence; and the place
+	// of the copy that it was about, where that is known. The panels say it.
 	void refused(const QString& why, const QString& copy);
 	// The device has another firmware than the one its copied descriptor is from; or it is another device, where it does not say which one it is. That copy is kept as a device version:
 	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
@@ -280,8 +280,9 @@ private:
 		std::optional<Stand> answered;
 		QHash<QString, DeviceFileTransfers::Place> agreed;
 		bool asked = false;
-		// Of a write: whose copy it is.
+		// Of a write: whose copy it is. And that a button of the program's own has asked for it.
 		QString copy;
+		bool button = false;
 		// Of a write that follows another one: the row of that, and how it ended. And that not the copy goes there, but what was there before.
 		QString after;
 		bool putBack = false;

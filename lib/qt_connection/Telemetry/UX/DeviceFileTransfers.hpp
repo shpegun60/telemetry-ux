@@ -301,7 +301,7 @@ public:
 	// Forgets the rows that have ended. Inside a publication callback, the
 	// clear waits until its whole outcome has been delivered.
 	Q_INVOKABLE void clearFinished();
-	// Takes these rows away, by their ids, those that have ended: a later one has taken their place. May still change.
+	// Takes these rows away, by their ids, those that have ended: a later one has taken their place. It waits as clearFinished() does. May still change.
 	void forget(const QStringList& ids);
 	// Whether a file read for the viewer (openIn, given its device's folder),
 	// and a copy written to the device and read back, leave the device's
@@ -456,6 +456,7 @@ private:
 	std::unique_ptr<Looking> looking_;
 	QTimer lookTimer_;
 	bool clearQueued_ = false;
+	QStringList forgetQueued_;
 };
 } // namespace telemetry::ux
 #endif

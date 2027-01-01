@@ -184,7 +184,14 @@ public:
 	explicit Notification(DeviceFileTransfers* owner) : owner_(owner) { ++owner_->notificationDepth_; }
 	~Notification()
 	{
-		if (owner_ && --owner_->notificationDepth_ == 0 && owner_->clearQueued_) {
+		if (!owner_ || --owner_->notificationDepth_ != 0)
+			return;
+		if (!owner_->forgetQueued_.isEmpty())
+			QTimer::singleShot(0, owner_, [owner = owner_, ids = std::exchange(owner_->forgetQueued_, {})] {
+				if (owner)
+					owner->forget(ids);
+			});
+		if (owner_->clearQueued_) {
 			owner_->clearQueued_ = false;
 			QTimer::singleShot(0, owner_, [owner = owner_] {
 				if (owner)
@@ -2028,6 +2035,10 @@ void DeviceFileTransfers::clearFinished()
 
 void DeviceFileTransfers::forget(const QStringList& ids)
 {
+	if (notificationDepth_ != 0) {
+		forgetQueued_ += ids;
+		return;
+	}
 	const QPointer<DeviceFileTransfers> alive(this);
 	for (const auto& id : ids) {
 		const int row = rowOfId(id);

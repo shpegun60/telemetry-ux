@@ -12,6 +12,7 @@
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryFiles.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
+#include <Telemetry/UX/DeviceBytes.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
@@ -21,6 +22,8 @@
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlContext>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtTest/QTest>
@@ -417,6 +420,39 @@ void everything()
 }
 
 #ifndef STARTER_ONLY_SHOWS
+// What the page's tables tell a person to write, as it stands there: "what is wanted" and the line. Only those for that file, where one is named.
+QList<std::pair<QString, QString>> pageSays(const QString& file)
+{
+	QFile page(QStringLiteral(TELEMETRY_PAGE));
+	CHECK(page.open(QIODevice::ReadOnly));
+	QList<std::pair<QString, QString>> out;
+	static const QRegularExpression row(QStringLiteral(R"(^\| ([^|]+) \| (?:in `([\w.]+)`[^`]*: )?`([^`]+)`.*\|\r?$)"));
+	for (const auto& line : QString::fromUtf8(page.readAll()).split(QLatin1Char('\n')))
+		if (const auto it = row.match(line); it.hasMatch() && it.captured(2) == file)
+			out.append({it.captured(1), it.captured(3)});
+	return out;
+}
+QString pageSays(const QString& file, const char* wanted)
+{
+	for (const auto& [what, line] : pageSays(file))
+		if (what == QLatin1String(wanted))
+			return line;
+	std::fprintf(stderr, "The page has no line for: %s\n", wanted);
+	CHECK(!"a line of the page");
+	return {};
+}
+// It stands in the window's own file, among its elements.
+std::unique_ptr<QObject> inMain(const Window& open, const QString& line)
+{
+	QQmlComponent written(open.engine.get());
+	written.setData("import QtQuick\nimport QtQuick.Controls\nimport Telemetry\nimport Thermostat\n" + line.toUtf8(), QUrl(QStringLiteral("file:///Page.qml")));
+	std::unique_ptr<QObject> made(written.create(qmlContext(open.shown)));
+	if (!made)
+		std::fprintf(stderr, "%s: %s\n", qPrintable(line), qPrintable(written.errorString()));
+	CHECK(made);
+	return made;
+}
+
 void window(const QString& path)
 {
 	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
@@ -500,12 +536,20 @@ void window(const QString& path)
 		files.setFolder(copies.path());
 		const auto file = QStringLiteral("/cfg/settings.csv");
 		const auto idle = [&] { return files.transfers()->activeCount() == 0 && files.writing().isEmpty(); };
+		// The page's own button, before there is a copy: it asks nothing, and the panel says why.
+		const auto button = inMain(*open, pageSays({}, "a button that writes one file"));
+		QMetaObject::invokeMethod(button.get(), "clicked");
+		CHECK(await([&] { return open->item("fileTabsNotice") != nullptr; }) && files.question().isEmpty());
+		std::fprintf(stderr, "the button: %s\n", qPrintable(open->item("fileTabsNotice")->property("said").toString()));
+		CHECK(open->item("fileTabsNotice")->property("said").toString().contains(QStringLiteral("open it first")));
 		CHECK(files.open(file) && await([&] { return open->item("fileViewerWrite") != nullptr && idle(); }));
 		const auto copy = files.deviceFolder() + file;
-		const auto changes = [&](const char* to) {
+		const auto puts = [&](const char* to) {
 			QFile out(copy);
 			CHECK(out.open(QIODevice::WriteOnly) && out.write(QByteArrayLiteral("name,value\nlimit,") + to + "\nnight,18.0\n") == 33);
-			out.close();
+		};
+		const auto changes = [&](const char* to) {
+			puts(to);
 			CHECK(files.write(file) && await([&] { return open->item("filesQuestionWrite") != nullptr; }));
 			QTest::qWait(200);
 		};
@@ -513,6 +557,31 @@ void window(const QString& path)
 			QFile in(copy);
 			CHECK(in.open(QIODevice::ReadOnly) && in.readAll() == "name,value\nlimit,30.0\nnight,18.0\n");
 		}
+		// The page's line that holds a write back: grey, with its reason, while it is too warm, and there again when it is not.
+		{
+			auto* arrow = open->item("fileViewerWrite");
+			puts("21.5");
+			ux::DeviceBytes::changed();
+			if (!await([&] { return arrow->isEnabled(); }))
+				std::fprintf(stderr, "grey: %s / %s\n", qPrintable(arrow->property("disabledReason").toString()), qPrintable(files.whyNotWrite(file)));
+			CHECK(arrow->isEnabled());
+			const auto holds = inMain(*open, pageSays(QStringLiteral("Main.qml"), "nobody writes a file while it is too warm"));
+			CHECK(limit.write(30) && await([&] { return temperature.value().toDouble() >= 28; }, 60000) && await([&] { return !arrow->isEnabled(); }));
+			std::fprintf(stderr, "held back at %.1f: %s\n", temperature.value().toDouble(), qPrintable(files.writeBlocked()));
+			CHECK(arrow->property("disabledReason").toString().startsWith(QStringLiteral("it is too warm")) && !files.write(file) && files.question().isEmpty());
+			CHECK(limit.write(5) && await([&] { return temperature.value().toDouble() < 28; }, 60000) && await([&] { return arrow->isEnabled(); }));
+		}
+		files.setWriteBlocked({});
+		// And each line for Device.qml holds there, without a name that it does not know: a warning fails this check.
+		const auto lines = pageSays(QStringLiteral("Device.qml"));
+		for (const auto& [what, line] : lines) {
+			const auto made = inMain(*open, QStringLiteral("TelemetrySession { ") + line + QStringLiteral(" }"));
+			auto* its = qobject_cast<ux::TelemetrySession*>(made.get());
+			CHECK(its && (!line.contains(QStringLiteral("writeBlocked")) || its->files()->writeBlocked() == QStringLiteral("the files are only looked at here")) && (!line.startsWith(QStringLiteral("allowChanges")) || !its->allowChanges()));
+		}
+		std::fprintf(stderr, "%d lines of the page for Device.qml\n", int(lines.size()));
+		CHECK(lines.size() >= 4);
+		CHECK(limit.write(30) && await([&] { return limit.value().toDouble() == 30; }));
 		changes("21.5");
 		const auto asks = open->item("filesQuestionWords")->property("text").toString();
 		std::fprintf(stderr, "asked: %s\n", qPrintable(asks));

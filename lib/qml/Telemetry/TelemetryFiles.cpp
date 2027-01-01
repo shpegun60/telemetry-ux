@@ -527,6 +527,8 @@ void TelemetryFiles::giveUp(const Wanted& wanted, const QString& why)
 		// A second one for a file that is on its way: the end of that is the end of both.
 		if (alive && !told && !(wanted.how == How::Write && onTheWay_.contains(path)))
 			Q_EMIT finished(path, words);
+	if (alive && !told && wanted.button)
+		Q_EMIT refused(words, {});
 }
 
 QString TelemetryFiles::notBegun(const Wanted& wanted, const QString& why)
@@ -1634,7 +1636,13 @@ bool TelemetryFiles::write(const QString& path, const QString& copy)
 	wanted.how = How::Write;
 	wanted.paths = QStringList{path};
 	wanted.copy = copy;
-	return want(std::move(wanted));
+	// A button of the program's own names no copy, and hears nothing but "false": then it is said as of a press.
+	wanted.button = copy.isEmpty();
+	const QPointer<TelemetryFiles> alive(this);
+	const bool begun = want(std::move(wanted));
+	if (alive && !begun && copy.isEmpty() && !refusal_.isEmpty())
+		Q_EMIT refused(refusal_, {});
+	return begun;
 }
 
 bool TelemetryFiles::writeAgain(const QString& id)

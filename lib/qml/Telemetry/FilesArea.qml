@@ -85,6 +85,14 @@ FocusScope {
         files: area.files
         onRefused: (words, link, again) => area.say(words, link, again)
     }
+    // Where there are tabs, they say it.
+    Connections {
+        target: area.files
+        function onRefused(why, copy) {
+            if (!area.opens)
+                area.say(why, "", null)
+        }
+    }
     Connections {
         target: area.files ? area.files.transfers : null
         function onFinished(row, state, result) {

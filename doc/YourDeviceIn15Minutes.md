@@ -309,10 +309,11 @@ with *Try again*.
 
 The thermostat has its settings as a file. `Device.qml` says `allowChanges: true`, so all of this is in your window already, without a new line.
 
-1. Open `/cfg/settings.csv` by a double click. Change the limit in it, with *Edit* or with any other program, and save it. **It has to stay as long as it is**,
-   `23.0` for `21.5`: a device cannot change the length of a file.
-2. Press *Write to the device…*. It asks, every time: "limit: 21.5 on the device, 23.0 in your copy". Nothing was sent until then. Press
-   *Write to the device*, and the slider moves.
+1. Open `/cfg/settings.csv` by a double click. Write `23.0` in the place of `21.5`, with any other program (*Show in folder* in the `⋯` menu leads to your
+   copy) or here: the pencil above the table, *Edit the bytes…* under the mouse, shows the bytes. Click the `2` of `21.5` in the column *Text*, at the right,
+   type `23.0` over it and save with the disk or Ctrl+S. **The file has to stay as long as it is**: a device cannot change the length of one.
+2. Press the arrow that leads up, *Write settings.csv to the device…* under the mouse; the `⋯` menu has it too. It asks, every time: "limit: 21.5 on the
+   device, 23.0 in your copy". Nothing was sent until then. Press *Write to the device*, and the slider moves.
 3. What the device had is kept on this computer. *Earlier versions…* in the `⋯` menu shows it, and *Make it your copy* puts it back into your copy; to
    the device it goes as before, by the button.
 
@@ -322,8 +323,8 @@ again: [what is asked, and what there is when a write ends badly](QmlElements.md
 
 | I want | Write |
 | --- | --- |
-| a button that writes one file | `Button { text: "Write the settings"; onClicked: Device.files.write("/cfg/settings.csv") }`. It asks too |
-| nobody writes a file while the pump runs | in `Device.qml`: `files.writeBlocked: pump.running ? "the pump is running" : ""`. The button is grey and says it |
+| a button that writes one file | `Button { text: "Write the settings"; onClicked: Device.files.write("/cfg/settings.csv") }`. It asks too. What goes is your copy, so the file has to have been opened once; until then a press says that |
+| nobody writes a file while it is too warm | in `Main.qml`, beside the elements: `Binding { target: Device.files; property: "writeBlocked"; value: temperature.value < 28 ? "" : "it is too warm, or not known how warm" }`. The arrow is grey then and says it. Not in `Device.qml`: the name `temperature` is none there, and nothing would be held back |
 | values are changed here, and files never | in `Device.qml`: `files.writeBlocked: "the files are only looked at here"` |
 | nothing is changed here at all | in `Device.qml`: `allowChanges: false`. Then no word of writing is in the window |
 

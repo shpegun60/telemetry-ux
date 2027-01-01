@@ -15,7 +15,8 @@ What it holds: the device alone takes what it should and refuses what it should 
 from its bar, by the keyboard; the reading, the script, the slider with the device's range; the class in C++ reads, changes and
 writes, and says what the device refused; the Command; the plot draws both values; a window of 480 px has everything inside; the device
 stopped is said and found again without a hand; the settings file is opened, changed by another program and written back,
-asked about, and the slider stands where it says, or the device refuses it and has what it had; a second program is told that the device is taken; and with another firmware the
+asked about, and the slider stands where it says, or the device refuses it and has what it had; the lines that the page has for that stand in the window as
+they are: its button, the one that holds a write back while it is too warm, when the arrow has to be grey, and each one for `Device.qml`; a second program is told that the device is taken; and with another firmware the
 window says which names it does not have. Then a device that counts what it is asked to change, and may say no: every control is
 pressed, and the line under the buttons says what became of the thing done last, whoever did it. A QML warning fails it.
 

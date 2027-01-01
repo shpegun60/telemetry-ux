@@ -1033,17 +1033,21 @@ void transferSafety(qt::ConnectionSession& session, DeviceFilesModel& files, con
 		QCoreApplication::processEvents();
 		CHECK(completed == 1 && transfers.stateAt(0) == static_cast<int>(State::Failed));
 	}
-	// clearFinished from either model notification waits through finished;
+	// clearFinished and forget from either model notification wait through finished;
 	// the completion still sees its row once and the clear eventually occurs.
-	for (const bool throughData : {false, true}) {
+	for (const int how : {0, 1, 2, 3}) {
+		const bool throughData = how % 2 == 1, one = how > 1;
 		DeviceFileTransfers transfers(&session);
-		const auto local = folder + (throughData ? QStringLiteral("/clear-data.csv") : QStringLiteral("/clear-summary.csv"));
+		const auto local = folder + QStringLiteral("/clear-%1.csv").arg(how);
 		bool cleared = false;
 		int completed = 0;
 		const auto clear = [&] {
 			if (transfers.rowCount() > 0 && transfers.stateAt(0) == static_cast<int>(State::Saved)) {
 				cleared = true;
-				transfers.clearFinished();
+				if (one)
+					transfers.forget({transfers.idAt(0)});
+				else
+					transfers.clearFinished();
 			}
 		};
 		if (throughData)
