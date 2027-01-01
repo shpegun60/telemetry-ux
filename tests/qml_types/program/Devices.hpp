@@ -29,6 +29,13 @@ struct Tuning {
 struct Retuned {
 	float p, i, f;
 };
+struct Ramp {
+	float up, hold, down;
+};
+// One more before the second: {up, hold, down} in braces goes into up, start and hold.
+struct Longer {
+	float up, start, hold, down;
+};
 // The same members the other way round.
 struct Turned {
 	std::uint8_t mode;
@@ -42,6 +49,8 @@ inline Settings settings{20, 1};
 inline Turned turned{1, 20};
 inline Tuning tuning{2, 0.5F, 0};
 inline Retuned retuned{2, 0.5F, 0};
+inline Ramp ramp{1, 2, 3};
+inline Longer longer{1, 0, 2, 3};
 inline std::array<float, 16> wave{};
 // How often a value was read, changed or a Command executed, whichever way it was asked.
 inline unsigned reads = 0, writes = 0, calls = 0;
@@ -82,6 +91,14 @@ struct telemetry::reflection::TypeReflection<house::Retuned> {
 	static constexpr auto name = telemetry::reflection::typeName("Tuning");
 };
 template<>
+struct telemetry::reflection::TypeReflection<house::Ramp> {
+	static constexpr auto name = telemetry::reflection::typeName("Ramp");
+};
+template<>
+struct telemetry::reflection::TypeReflection<house::Longer> {
+	static constexpr auto name = telemetry::reflection::typeName("Ramp");
+};
+template<>
 struct telemetry::reflection::TypeReflection<house::Turned> {
 	static constexpr auto name = telemetry::reflection::typeName("Settings");
 };
@@ -96,7 +113,8 @@ struct telemetry::reflection::TypeReflection<house::Turned> {
 #define HOUSE_ZONES(degrees) \
 	telemetry::group("zones", HOUSE_ZONE("kitchen", degrees), HOUSE_ZONE("hall", degrees), HOUSE_ZONE("bedroom", degrees), HOUSE_ZONE("workshop", degrees))
 #define HOUSE_ROOM_REST \
-	telemetry::field("Level", house::level), telemetry::field("Settings", house::settings), telemetry::field("Wave", std::cref(house::wave)), telemetry::field("Tuning", house::tuning)
+	telemetry::field("Level", house::level), telemetry::field("Settings", house::settings), telemetry::field("Wave", std::cref(house::wave)), telemetry::field("Tuning", house::tuning), \
+	    telemetry::field("Ramp", house::ramp)
 #define HOUSE_ROOM_MIXED \
 	HOUSE_TEMPERATURE("AirTemperature"), HOUSE_LIMIT.unit("K").range(278, 303), HOUSE_HUMIDITY.step(0.5).defaultValue(50.0F), telemetry::field("Level", house::wholeLevel), \
 	    telemetry::field("Settings", std::cref(house::turned)), telemetry::field("Wave", std::cref(house::wave))
@@ -113,10 +131,10 @@ inline constexpr telemetry::Model kelvin{
 // A change of every kind: the unit and the range of one, the step and the default of another, one with
 // another name, one with another type, one that is only read now, a struct turned round.
 inline constexpr telemetry::Model mixed{
-    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::tuning)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
-// The same, and a struct that has one member for another.
+    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::tuning), telemetry::field("Ramp", house::ramp)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
+// The same, and a struct that has one member for another, and one with one more in its middle.
 inline constexpr telemetry::Model members{
-    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::retuned)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
+    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::retuned), telemetry::field("Ramp", house::longer)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
 // Sixteen values in another unit.
 inline constexpr telemetry::Model many{
     telemetry::group("room", HOUSE_TEMPERATURE("Temperature"), HOUSE_LIMIT.unit("\u00b0C").range(5, 30), HOUSE_HUMIDITY.step(1).defaultValue(40.0F), HOUSE_ROOM_REST),

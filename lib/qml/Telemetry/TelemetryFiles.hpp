@@ -209,6 +209,8 @@ public:
 	Q_INVOKABLE QVariantMap difference(const QString& file);
 	// Whether a file of this computer is one of those copies, of this device or any other.
 	Q_INVOKABLE bool amongCopies(const QString& file) const;
+	// What a file of the device is called in a sentence: "plan.csv", or "/cfg/plan.csv" where the device has another of that name. Every sentence here has it so.
+	Q_INVOKABLE QString called(const QString& path) const;
 
 Q_SIGNALS:
 	void usedChanged();
@@ -288,8 +290,6 @@ private:
 		bool putBack = false;
 
 		QString path() const { return paths.value(0); }
-		// "events.csv", "7 device files": of whom something is said.
-		QString words() const;
 	};
 	// One that is being read to be shown, by its row in Transfers.
 	struct Reading {
@@ -325,6 +325,8 @@ private:
 	// A copy on its way to the device, by its row, and afterwards until it is settled: its row may have been cleared by then.
 	struct Writing {
 		QString path, folder, file;
+		// The device had another file of this name when it was ordered: it is called by its path from then on, also while another device is there.
+		bool twin = false;
 		// To whom, and when it was ordered; and what the device had then, kept as this file.
 		DeviceSaid device;
 		QString place, before;
@@ -420,7 +422,7 @@ private:
 	static QString nameAndId(const DeviceSaid& device);
 	DeviceSaid here() const;
 	// A device is called otherwise on this computer since.
-	void called();
+	void calledOtherwise();
 	QString place() const;
 	void read(const Wanted& wanted, const QString& folder, const Stand& stand, bool beside);
 	void save(const Wanted& wanted);
@@ -432,7 +434,7 @@ private:
 	Stand standOf(const QString& file, const QString& path);
 	// It is not to be: said, and finished, but for the one its caller is told of by false.
 	void giveUp(const Wanted& wanted, const QString& why);
-	static QString notBegun(const Wanted& wanted, const QString& why);
+	QString notBegun(const Wanted& wanted, const QString& why) const;
 	QString absence() const;
 	// All that waits.
 	void drop(const QString& why);
@@ -465,6 +467,8 @@ private:
 	QString settle(const QString& id, const QString& file, bool saved);
 	bool asksHere() const;
 
+	QString called(const Writing& it) const { return it.twin ? it.path : called(it.path); }
+	QString calledAt(int row) const;
 	void ended(int row, DeviceFileTransfers::State state, const QString& result);
 	void saySaved(const QString& id, const QString& path, const QString& file, bool saved);
 	// An error, or a warning where the file is whole and nobody knows more.

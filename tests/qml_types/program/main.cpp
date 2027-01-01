@@ -989,6 +989,42 @@ TelemetryWindow {
 		const bool elsewhere = QByteArray(member).startsWith("room/Gains2");
 		CHECK(words == (elsewhere ? QStringList({QStringLiteral("Ki 2nd, Kd 3rd"), QStringLiteral("Ki 3rd, Kd 2nd")}) : QStringList({QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")})));
 	}
+	// A member that is new or gone, with the one that it stands before. Where the others move with it that weighs more, and it says what to do in C++.
+	{
+		const auto member = [](What what, const char* path, const char* before, bool answer = false) {
+			return qt::DescriptionChange{.what = what, .path = QString::fromLatin1(path), .was = what == What::Gone ? QStringLiteral("f32") : QString{}, .is = what == What::Added ? QStringLiteral("f32") : QString{},
+			                             .answer = answer, .standsBefore = QString::fromLatin1(before)};
+		};
+		const auto told = [](const QList<qt::DescriptionChange>& changes) {
+			qt::DescriptionChanges all;
+			all.rows = changes;
+			QStringList out;
+			for (const auto& each : ux::descriptionRows(all)) {
+				const auto row = each.toMap();
+				auto advice = row.value(QStringLiteral("advice")).toString();
+				CHECK(advice.endsWith(QStringLiteral("the build shows where")) && row.value(QStringLiteral("standsBefore")).typeId() == QMetaType::QString);
+				out << QStringList{row.value(QStringLiteral("weight")).toString(), row.value(QStringLiteral("path")).toString(), advice.chopped(23)}.join(QLatin1Char('|'));
+			}
+			return out;
+		};
+		const QString whole = QStringLiteral("Nothing to do; if C++ writes it whole"), gone = QStringLiteral("Remove or replace it"),
+		              number = QStringLiteral("Where C++ writes the struct in braces, add a number for it before that of \"d\""), out = QStringLiteral(". Where C++ writes the struct in braces, take its number out");
+		// Before d one more, and two; at the end, where nothing moves.
+		CHECK(told({member(What::Added, "r/S.x", "d")}) == QStringList{QStringLiteral("misleads|r/S.x|") + number});
+		CHECK(told({member(What::Added, "r/S.x", "d"), member(What::Added, "r/S.y", "d")}).last() == QStringLiteral("misleads|r/S.y|") + number);
+		CHECK(told({member(What::Added, "r/S.x", "")}) == QStringList{QStringLiteral("minor|r/S.x|") + whole});
+		// One that only has another name: as many as before, and nobody moved.
+		CHECK(told({member(What::Gone, "r/S[].b", "d"), member(What::Added, "r/S[].x", "d")}) == QStringList({QStringLiteral("breaks|r/S[].b|") + gone, QStringLiteral("minor|r/S[].x|") + whole}));
+		CHECK(told({member(What::Gone, "r/S.b", "d")}) == QStringList{QStringLiteral("breaks|r/S.b|") + gone + out});
+		// One more before d and one less before g: each says what is to be done for itself.
+		CHECK(told({member(What::Gone, "r/S.f", "g"), member(What::Added, "r/S.x", "d")}) == QStringList({QStringLiteral("breaks|r/S.f|") + gone + out,
+		                                                                                       QStringLiteral("misleads|r/S.x|") + number}));
+		// Another struct, and what a Service answers, beside what it is called with, are others.
+		CHECK(told({member(What::Gone, "r/S.b", "d"), member(What::Added, "r/S.x", "d", true), member(What::Added, "r/T.x", "d")}).mid(1) ==
+		      QStringList({QStringLiteral("misleads|r/S.x|") + number, QStringLiteral("misleads|r/T.x|") + number}));
+		// Its members stand in another order too: that row says it.
+		CHECK(told({{What::Order, QStringLiteral("r/S"), QStringLiteral("a, d"), QStringLiteral("d, a")}, member(What::Added, "r/S[].x", "d")}).last() == QStringLiteral("minor|r/S[].x|") + whole);
+	}
 	root->setProperty("changes", rows);
 	for (const int width : {1000, 520, 300}) {
 		window->resize(width, 500);
@@ -1021,6 +1057,30 @@ TelemetryWindow {
 			CHECK(window->grabWindow().save(path));
 		QTest::mouseMove(window, QPoint(width - 2, 490));
 		CHECK(await([&] { return tip().isEmpty(); }));
+	}
+	// Where the members of a struct have moved, in the window: the one that it stands before, and the warning whole, in two lines at the most where there are columns.
+	qt::DescriptionChanges moved;
+	moved.rows = {{.what = What::Gone, .path = QStringLiteral("room/Settings.hold"), .was = QStringLiteral("f32"), .is = {}, .standsBefore = QStringLiteral("target")},
+	              {.what = What::Added, .path = QStringLiteral("room/Ramp.start"), .was = {}, .is = QStringLiteral("f32"), .standsBefore = QStringLiteral("hold")},
+	              {.what = What::Added, .path = QStringLiteral("room/Ramp.last"), .was = {}, .is = QStringLiteral("f32")}};
+	root->setProperty("changes", ux::descriptionRows(moved));
+	for (const int width : {1000, 520, 300}) {
+		window->resize(width, 500);
+		CHECK(await([&] { return window->width() == width; }));
+		checks::calm(window);
+		QStringList texts;
+		checks::collect(window->contentItem(), texts);
+		const bool columns = visual(window->contentItem(), "changesHead0");
+		print(texts);
+		CHECK(texts.contains(columns ? QStringLiteral("f32, before hold") : QStringLiteral("is f32, before hold")) && texts.contains(columns ? QStringLiteral("f32, before target") : QStringLiteral("was f32, before target")) &&
+		      texts.contains(columns ? QStringLiteral("f32") : QStringLiteral("is f32")));
+		const std::function<bool(QQuickItem*)> whole = [&](QQuickItem* item) {
+			const auto children = item->childItems();
+			return !(item->isVisible() && item->property("truncated").toBool()) && std::all_of(children.cbegin(), children.cend(), whole);
+		};
+		CHECK(whole(window->contentItem()) && (width < 1000 || visual(window->contentItem(), "changesAdvice")->property("lineCount").toInt() <= 2));
+		if (const auto path = shots(QStringLiteral("changes-moved-%1").arg(width)); !path.isEmpty())
+			CHECK(window->grabWindow().save(path));
 	}
 }
 

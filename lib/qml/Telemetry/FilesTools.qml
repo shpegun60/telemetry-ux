@@ -2,7 +2,6 @@
 import QtQuick
 import Telemetry
 import Telemetry.UX
-import "FilesPanels.js" as Panels
 
 Row {
     id: tools
@@ -10,7 +9,7 @@ Row {
     readonly property var list: view ? view.files : null
     readonly property int readable: list ? list.selectedReadable : 0
     // Another one may be chosen and it is still one: asked again at every change of the choice.
-    readonly property string one: { void (list && list.selectedCount); return readable === 1 ? Panels.nameOf(list.selectedFiles()[0].path) : "" }
+    readonly property string one: { void (list && list.selectedCount); return readable === 1 ? list.called(list.selectedFiles()[0].path) : "" }
     IconToolButton {
         objectName: "filesDownload"
         iconName: "download"

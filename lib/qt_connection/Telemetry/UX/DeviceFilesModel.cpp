@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFilesModel.hpp"
+#include <Telemetry/UX/CalledAmong.hpp>
 #include "CapabilityContent.hpp"
 #include "ModbusMapContent.hpp"
 #include "DescriptorContent.hpp"
@@ -731,6 +732,11 @@ QString DeviceFilesModel::pathAt(const QModelIndex& index) const
 {
 	const auto* at = node(index);
 	return index.isValid() && at ? at->path : QString{};
+}
+
+QString DeviceFilesModel::called(const QString& path) const
+{
+	return calledAmong(path, session_ ? session_->discoveredPaths() : QStringList{});
 }
 
 QVariantList DeviceFilesModel::filesUnder(const QModelIndex& index) const

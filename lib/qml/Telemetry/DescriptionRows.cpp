@@ -6,6 +6,7 @@
  */
 #include "DescriptionRows.hpp"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QHash>
 #include <QtCore/QVariantMap>
 #include <algorithm>
 #include <tuple>
@@ -44,9 +45,46 @@ Kind kindOf(What what)
 	return {QStringLiteral("other"), 9};
 }
 
+// "room/Zones" of "room/Zones[].limit", the struct that a member is of, or that there are many of. Empty for what is no member.
+QString structOf(const QString& path)
+{
+	auto of = path.left(std::max<qsizetype>(path.lastIndexOf(QLatin1Char('.')), 0));
+	while (of.endsWith(QLatin1String("[]")))
+		of.chop(2);
+	return of;
+}
+
+// Which members stand in another place since some are new or gone. C++ that writes the struct in braces still compiles then, with its numbers in others.
+class Moves {
+public:
+	explicit Moves(const integration::qt::DescriptionChanges& changes)
+	{
+		for (const auto& each : changes.rows) {
+			if (each.what == What::Order)
+				of_[{each.path, each.answer}].turned = true;
+			else if (!each.standsBefore.isEmpty())
+				of_[{structOf(each.path), each.answer}].more[each.standsBefore] += each.what == What::Added ? 1 : -1;
+		}
+	}
+	// What it stands before has moved by it, or others with it. Not with one that only has another name; and members in another order have a row of their own, which says it.
+	bool by(const DescriptionChange& change) const
+	{
+		const auto there = of_.value({structOf(change.path), change.answer});
+		return !there.turned && there.more.value(change.standsBefore) != 0;
+	}
+
+private:
+	struct Members {
+		// Before which: how many more are there now.
+		QHash<QString, int> more;
+		bool turned = false;
+	};
+	QHash<std::pair<QString, bool>, Members> of_;
+};
+
 enum Weight { Breaks, Misleads, Minor };
 
-Weight weightOf(const DescriptionChange& change)
+Weight weightOf(const DescriptionChange& change, const Moves& moves)
 {
 	switch (change.what) {
 		case What::Gone:
@@ -57,6 +95,7 @@ Weight weightOf(const DescriptionChange& change)
 		// Of a struct's members: {2, 0.5F, 0} in C++ still compiles and puts its numbers into others. The device's own values, one
 		// after another, are found by their names.
 		case What::Order: return change.path.isEmpty() ? Minor : Misleads;
+		case What::Added: return moves.by(change) ? Misleads : Minor;
 		default: return Minor;
 	}
 }
@@ -71,14 +110,7 @@ QString ordinal(qsizetype number)
 // so with another that is new or gone, or with so many that only some are named, nobody can tell the places: the names as they are.
 void place(const DescriptionChange& change, const integration::qt::DescriptionChanges& all, QString& was, QString& is)
 {
-	// "room/Zones[].limit" is a member of the struct that "room/Zones" has many of.
-	const auto isMember = [&change](const QString& path) {
-		auto rest = path.startsWith(change.path) ? path.mid(change.path.size()) : QString{};
-		while (rest.startsWith(QLatin1String("[]")))
-			rest.remove(0, 2);
-		return rest.startsWith(QLatin1Char('.')) && !rest.mid(1).contains(QLatin1Char('.'));
-	};
-	if (std::any_of(all.rows.cbegin(), all.rows.cend(), [&](const auto& each) { return (each.what == What::Added || each.what == What::Gone) && isMember(each.path); }))
+	if (std::any_of(all.rows.cbegin(), all.rows.cend(), [&](const auto& each) { return (each.what == What::Added || each.what == What::Gone) && structOf(each.path) == change.path; }))
 		return;
 	const auto before = change.was.split(QStringLiteral(", ")), now = change.is.split(QStringLiteral(", "));
 	if (change.path.isEmpty() || before.size() != now.size() || before.contains(QStringLiteral("...")) || now.contains(QStringLiteral("...")) || before.last().endsWith(QLatin1Char(')')))
@@ -108,17 +140,21 @@ QString nameOf(Weight weight)
 // warning, or in C++ with types as an error where it is gone. Of the rest it names those that use a
 // struct whole whose members stand in another order, or that has a new one: written in braces it
 // still compiles.
-QString adviceOf(const DescriptionChange& change)
+QString adviceOf(const DescriptionChange& change, const Moves& moves)
 {
 	switch (change.what) {
-		case What::Gone: return said("Remove or replace it; the build shows where");
+		case What::Gone:
+			return moves.by(change) ? said("Remove or replace it. Where C++ writes the struct in braces, take its number out; the build shows where")
+			                        : said("Remove or replace it; the build shows where");
 		case What::Type:
 		case What::Access: return said("Change your code; the build shows where");
 		case What::Unit:
 		case What::Range: return said("Check your numbers; the build shows where");
 		// A member of a struct moves those after it: {1, 2, 3} in C++ still compiles.
 		case What::Added:
-			return change.path.contains(QLatin1Char('.')) ? said("Nothing to do; if C++ writes it whole, the build shows where") : said("Nothing to do");
+			return moves.by(change)                          ? said("Where C++ writes the struct in braces, add a number for it before that of \"%1\"; the build shows where").arg(change.standsBefore)
+			       : change.path.contains(QLatin1Char('.')) ? said("Nothing to do; if C++ writes it whole, the build shows where")
+			                                                : said("Nothing to do");
 		// Of the device's own values it is nothing.
 		case What::Order: return change.path.isEmpty() ? said("Nothing to do") : said("Check your numbers; the build shows where");
 		default: break;
@@ -133,8 +169,9 @@ QVariantList descriptionRows(const integration::qt::DescriptionChanges& changes)
 	order.reserve(std::size_t(changes.rows.size()));
 	for (const auto& each : changes.rows)
 		order.push_back(&each);
-	std::stable_sort(order.begin(), order.end(), [](const DescriptionChange* a, const DescriptionChange* b) {
-		return std::tuple(weightOf(*a), a->path, kindOf(a->what).place) < std::tuple(weightOf(*b), b->path, kindOf(b->what).place);
+	const Moves moves(changes);
+	std::stable_sort(order.begin(), order.end(), [&moves](const DescriptionChange* a, const DescriptionChange* b) {
+		return std::tuple(weightOf(*a, moves), a->path, kindOf(a->what).place) < std::tuple(weightOf(*b, moves), b->path, kindOf(b->what).place);
 	});
 	QVariantList rows;
 	rows.reserve(changes.rows.size());
@@ -146,10 +183,11 @@ QVariantList descriptionRows(const integration::qt::DescriptionChanges& changes)
 		                        {QStringLiteral("path"), each->path},
 		                        {QStringLiteral("was"), was},
 		                        {QStringLiteral("is"), is},
+		                        {QStringLiteral("standsBefore"), each->standsBefore},
 		                        {QStringLiteral("answer"), each->answer},
 		                        {QStringLiteral("text"), each->text()},
-		                        {QStringLiteral("weight"), nameOf(weightOf(*each))},
-		                        {QStringLiteral("advice"), adviceOf(*each)}});
+		                        {QStringLiteral("weight"), nameOf(weightOf(*each, moves))},
+		                        {QStringLiteral("advice"), adviceOf(*each, moves)}});
 	}
 	return rows;
 }

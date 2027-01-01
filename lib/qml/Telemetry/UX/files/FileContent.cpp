@@ -7,6 +7,7 @@
 #include "FileContent.hpp"
 #include "DeviceBytes.hpp"
 #include <Telemetry/UX/DiskWork.hpp>
+#include <Telemetry/UX/SamePlace.hpp>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -302,7 +303,7 @@ FileContent::FileContent(QObject* parent)
     : QObject(parent),
       target_([this](const QString&, const QVariantMap& state, const QStringList& keys) { return applyBytes(state, keys); },
               [this] {
-	              return writing_ ? tr("Wait for %1 to finish writing to the device.").arg(stepName()) : QString{};
+	              return writing_ ? tr("Wait for %1 to finish writing to the device.").arg(called()) : QString{};
               }),
       hex_(this), table_(this), lines_(this), rows_(&table_, this)
 {
@@ -318,9 +319,9 @@ void FileContent::setWriting(bool writing)
 	Q_EMIT editChanged();
 }
 
-QString FileContent::stepName() const
+QString FileContent::called() const
 {
-	return QFileInfo(devicePath_.isEmpty() ? localFile_ : devicePath_).fileName();
+	return devicePath_.isEmpty() ? QFileInfo(localFile_).fileName() : calledLookup_ && *calledLookup_ ? (*calledLookup_)(devicePath_) : QFileInfo(devicePath_).fileName();
 }
 
 int FileContent::recordBytes(const QString& text, QVariantMap before, QVariantMap after, const QString& mergeKey)
@@ -334,11 +335,11 @@ int FileContent::recordBytes(const QString& text, QVariantMap before, QVariantMa
 UndoOutcome FileContent::applyBytes(const QVariantMap& state, const QStringList& keys)
 {
 	if (!loaded_)
-		return {UndoOutcome::Kind::Skipped, tr("%1 is not open").arg(stepName())};
+		return {UndoOutcome::Kind::Skipped, tr("%1 is not open").arg(called())};
 	if (keys.contains(QStringLiteral("*"))) {
 		const auto whole = state.value(QStringLiteral("*")).toByteArray();
 		if (whole.size() != bytes_.size())
-			return {UndoOutcome::Kind::Skipped, tr("%1 has another size now").arg(stepName())};
+			return {UndoOutcome::Kind::Skipped, tr("%1 has another size now").arg(called())};
 		putWhole(whole);
 		return {};
 	}
@@ -357,8 +358,8 @@ UndoOutcome FileContent::applyBytes(const QVariantMap& state, const QStringList&
 	std::sort(runs.begin(), runs.end(), [](const Run& a, const Run& b) { return a.first < b.first; });
 	putRuns(runs);
 	if (runs.empty())
-		return {UndoOutcome::Kind::Skipped, tr("%1 has another size now").arg(stepName())};
-	return outside ? UndoOutcome{UndoOutcome::Kind::Partial, tr("%1 has another size now").arg(stepName())}
+		return {UndoOutcome::Kind::Skipped, tr("%1 has another size now").arg(called())};
+	return outside ? UndoOutcome{UndoOutcome::Kind::Partial, tr("%1 has another size now").arg(called())}
 	               : UndoOutcome{};
 }
 
@@ -392,8 +393,8 @@ bool FileContent::overwrite(qint64 offset, const QByteArray& bytes, bool typing)
 	const auto key = QString::number(offset);
 	if (!typing) {
 		put(offset, after);
-		recordBytes(after.size() == 1 ? tr("Overwrite 1 byte in %1").arg(stepName())
-		                               : tr("Overwrite %L1 bytes in %2").arg(after.size()).arg(stepName()),
+		recordBytes(after.size() == 1 ? tr("Overwrite 1 byte in %1").arg(called())
+		                               : tr("Overwrite %L1 bytes in %2").arg(after.size()).arg(called()),
 		            {{key, before}}, {{key, after}});
 		return true;
 	}
@@ -412,8 +413,8 @@ bool FileContent::overwrite(qint64 offset, const QByteArray& bytes, bool typing)
 	typing_.at = now;
 	put(offset, after);
 	const auto typed = typing_.end - typing_.start;
-	typing_.serial = recordBytes(typed == 1 ? tr("Overwrite 1 byte in %1").arg(stepName())
-	                                        : tr("Overwrite %L1 bytes in %2").arg(typed).arg(stepName()),
+	typing_.serial = recordBytes(typed == 1 ? tr("Overwrite 1 byte in %1").arg(called())
+	                                        : tr("Overwrite %L1 bytes in %2").arg(typed).arg(called()),
 	                             {{key, before}}, {{key, after}}, typing_.key);
 	return true;
 }
@@ -442,7 +443,7 @@ bool FileContent::overwriteRuns(const std::vector<Run>& runs, const QString& tex
 		is.insert(key, after[i].second);
 	}
 	putRuns(after);
-	recordBytes(tr("%1 in %2").arg(text, stepName()), std::move(was), std::move(is));
+	recordBytes(tr("%1 in %2").arg(text, called()), std::move(was), std::move(is));
 	return true;
 }
 
@@ -520,7 +521,7 @@ QString FileContent::restoreReference()
 		return tr("This copy already holds the device's bytes.");
 	const auto before = bytes_;
 	putWhole(reference_);
-	recordBytes(tr("Restore the device's version in %1").arg(stepName()), {{QStringLiteral("*"), before}},
+	recordBytes(tr("Restore the device's version in %1").arg(called()), {{QStringLiteral("*"), before}},
 	            {{QStringLiteral("*"), reference_}});
 	return {};
 }
@@ -628,7 +629,7 @@ QString FileContent::write(bool over)
 {
 	if (!loaded_ || localFile_.isEmpty())
 		return tr("There is no copy on disk to save to.");
-	const auto name = QFileInfo(localFile_).fileName();
+	const auto name = called();
 	// What it was is on the disk first, where that is still on its way there.
 	if (const auto why = disk::finish(localFile_); !why.isEmpty())
 		return tr("Could not save %1: what it was could not be kept on this computer first: %2").arg(name, why);
@@ -832,8 +833,7 @@ void FileContent::finishReading(bool read, const QString& reason)
 		reload();
 		return;
 	}
-	const auto name = QFileInfo(devicePath_.isEmpty() ? localFile_ : devicePath_).fileName();
-	problem_ = tr("%1 was not read: %2").arg(name, reason);
+	problem_ = tr("%1 was not read: %2").arg(called(), reason);
 	Q_EMIT changed();
 }
 
@@ -978,10 +978,10 @@ bool FileContent::reload()
 	}
 	QFile file(localFile_);
 	if (!file.open(QIODevice::ReadOnly))
-		problem_ = tr("Could not read %1: %2").arg(QFileInfo(localFile_).fileName(), file.errorString());
+		problem_ = tr("Could not read %1: %2").arg(called(), file.errorString());
 	else if (file.size() > maxBytes)
 		problem_ = tr("%1 is larger than the viewer reads (%2).")
-		             .arg(QFileInfo(localFile_).fileName(),
+		             .arg(called(),
 		                  QLocale().formattedDataSize(maxBytes, 0, QLocale::DataSizeIecFormat));
 	else {
 		bytes_ = file.readAll();
@@ -1027,7 +1027,7 @@ QStringList OpenFiles::modifiedNames() const
 	QStringList names, places;
 	for (const auto& file : files_)
 		if (file->modified()) {
-			names << QFileInfo(file->devicePath().isEmpty() ? file->localFile() : file->devicePath()).fileName();
+			names << file->called();
 			places << file->localFile();
 		}
 	// Of two of one name, of two devices perhaps, the nearest folder that is not the other's too.
@@ -1118,6 +1118,7 @@ int OpenFiles::append()
 	file->setReferenceLookup(&referenceLookup_);
 	file->setReadOnlyLookup(&readOnlyLookup_);
 	file->setShownOnlyLookup(&shownOnlyLookup_);
+	file->setCalledLookup(&calledLookup_);
 	connect(file.get(), &FileContent::saved, this,
 	        [this, content = file.get()] { Q_EMIT fileSaved(content->localFile()); });
 	const auto row = static_cast<int>(files_.size());
@@ -1226,16 +1227,11 @@ int OpenFiles::rowOf(const QString& localFile) const
 	for (std::size_t row = 0; row < files_.size(); ++row)
 		if (files_[row]->localFile() == localFile)
 			return static_cast<int>(row);
-	// In capitals, with \, or by a way round it is the same file.
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-	constexpr auto letters = Qt::CaseInsensitive;
-#else
-	constexpr auto letters = Qt::CaseSensitive;
-#endif
+	// With \ or by a way round it is the same file; in capitals it is where the disk says so.
 	const auto whole = [](const QString& file) { return file.isEmpty() ? QString{} : QDir::cleanPath(QFileInfo(file).absoluteFilePath()); };
 	const auto place = whole(localFile);
 	for (std::size_t row = 0; !place.isEmpty() && row < files_.size(); ++row)
-		if (whole(files_[row]->localFile()).compare(place, letters) == 0)
+		if (disk::samePlace(whole(files_[row]->localFile()), place))
 			return static_cast<int>(row);
 	return -1;
 }

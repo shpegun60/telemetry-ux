@@ -16,6 +16,7 @@
 #include <Telemetry/UX/TelemetryCodecs.hpp>
 #include <Telemetry/UX/FileStatusWords.hpp>
 #include <Telemetry/UX/Wording.hpp>
+#include "../support/Capitals.hpp"
 #include "../support/UndoKinds.hpp"
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
@@ -2013,6 +2014,29 @@ void localPaths(const QString& folder)
 	CHECK(lands(QStringLiteral("/..."), "_"));
 	CHECK(lands(QString{}, "file"));
 	CHECK(lands(QStringLiteral("/"), "file"));
+}
+
+// settings.csv and Settings.csv are one tab where they are one file, and two where they are two: the folder says which.
+void capitalsOfFiles(const QString& folder)
+{
+	const auto holds = [](const QString& in, bool two) {
+		const auto one = in + QStringLiteral("/settings.csv"), other = in + QStringLiteral("/Settings.csv");
+		const auto put = [](const QString& path, const QByteArray& bytes) { QFile file(path); CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size()); };
+		put(one, "a,1\n");
+		put(other, "b,2\n");
+		telemetry::ux::OpenFiles open;
+		const int first = open.open(one, QStringLiteral("/cfg/settings.csv")), second = open.open(other);
+		CHECK(first == 0 && second == (two ? 1 : 0) && open.rowOf(one) == first && open.rowOf(other) == second);
+		CHECK(open.contentFor(other)->bytes() == "b,2\n" && open.contentFor(one)->bytes() == (two ? "a,1\n" : "b,2\n"));
+		CHECK(open.contentFor(one)->devicePath() == QStringLiteral("/cfg/settings.csv") && open.contentFor(other)->devicePath().isEmpty() == two);
+	};
+	const auto plain = folder + QStringLiteral("/capitals"), told = folder + QStringLiteral("/capitals apart");
+	CHECK(QDir().mkpath(plain));
+	holds(plain, capitals::apart(plain));
+	const bool two = capitals::makeApart(told);
+	if (!two)
+		std::printf("  no folder here tells capitals apart\n");
+	holds(told, two);
 }
 
 // A device listing more files than the tree holds: the first maxFiles are
@@ -5225,6 +5249,7 @@ int main(int argc, char** argv)
 	eventLogAndProblems(folder.path());
 	identityFolders(folder.path());
 	localPaths(folder.path());
+	capitalsOfFiles(folder.path());
 	fileContent(folder.path());
 	codecs(folder.path());
 	textAndTable();

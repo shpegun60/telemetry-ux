@@ -19,6 +19,7 @@ Item {
         if (some.length === 0 || !files)
             return
         own.paths = some
+        own.called = files.called(some[0])
         own.from = files
         own.number = files.connectionNumber
         if (some.length === 1) {
@@ -35,6 +36,7 @@ Item {
     QtObject {
         id: own
         property var paths: []
+        property string called: ""
         // Whose they are, and over which of its connections: the desktop's window may be answered on another one,
         // or on none, or with another session's files under the panel. Each counts its connections for itself.
         property TelemetryFiles from: null
@@ -43,7 +45,7 @@ Item {
             const now = download.files
             if (now && now === from && now.connectionNumber === number)
                 return true
-            const what = paths.length === 1 ? Panels.nameOf(paths[0]) : qsTr("%L1 device files").arg(paths.length)
+            const what = paths.length === 1 ? called : qsTr("%L1 device files").arg(paths.length)
             download.refused(!now || now.connectionNumber === 0
                              ? qsTr("%1 not downloaded: the connection has ended. Connect and choose again.").arg(what)
                              : qsTr("%1 not downloaded: the connection is another one now. Choose again.").arg(what), "", null)
@@ -70,7 +72,7 @@ Item {
     FileDialog {
         id: one
         objectName: "filesSaveOne"
-        title: own.paths.length > 0 ? qsTr("Download %1").arg(Panels.nameOf(own.paths[0])) : ""
+        title: own.paths.length > 0 ? qsTr("Download %1").arg(own.called) : ""
         fileMode: FileDialog.SaveFile
         onAccepted: own.save(selectedFile, String(selectedFile).replace(/\/[^\/]*$/, ""), () => download.files.download(own.paths[0], selectedFile))
     }

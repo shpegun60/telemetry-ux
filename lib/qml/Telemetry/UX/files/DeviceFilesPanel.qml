@@ -525,7 +525,7 @@ ThemedPane {
                     ? qsTr("Download %n files… (%1 can't be read)", "", readable).arg(skipped)
                     : readable > 1 ? qsTr("Download %n files…", "", readable)
                     : readable === 1 ? qsTr("Download 1 file…")
-                    : panel.currentIsFile ? qsTr("Download %1…").arg(panel.currentName)
+                    : panel.currentIsFile ? qsTr("Download %1…").arg(panel.files.called(panel.files.pathAt(panel.currentIndex)))
                     : qsTr("Download…")
                 shortcutText: qsTr("Ctrl+S")
                 enabled: readable > 0 || (panel.files.selectedCount === 0 && panel.currentIsFile)

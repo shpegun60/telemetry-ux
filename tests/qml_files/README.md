@@ -37,6 +37,7 @@ holds, the copy, and what was kept of the device's.
 | `write-moved`, `write-held`, `write-same` | after the answer and before the first byte: the folder of the copies is another one, the program has a reason of its own, another tool writes into the copy. What the device had is kept or nothing goes; what goes is what was asked about |
 | `write-ends`, `write-ignored` | cut, closed or cancelled at 75 moments: where the device's file is part old, part new, that is said and stays; a device that says it has taken the file, and has not |
 | `write-figures`, `write-way-back`, `write-tidied`, `write-raced` | what a colleague has made of the figures of two of ours is his; what the device had can go back where the copy cannot go; Transfers are tidied, and nothing of it is forgotten; a copy is opened while the old file goes back |
+| `twins`, `panel-twins` | a device with `/cfg/plan.csv` and `/old/plan.csv`: whatever is said of one of them, in the log, the problems, the questions, the rows of Transfers, the titles and by a screen reader, says which; also while another device is there |
 | `write-settled`, `write-waiting` | a row of Transfers gives way to the next try of its file, and what is tidied away stands nowhere else; several ends at once, of two kinds: one question at a time, each file asked about once whichever row is pressed, the connection gone with one waiting, and an answer that holds after the tab was closed, the list tidied, changes locked for a while |
 | `write-refused` | a way on that is pressed in a list ends in a question, in something that begins, or in a sentence: no connection, another device, changes locked; both ways of a problem, and the row |
 | `write-elsewhere` | stopped part way, and the device's folder is another one: another name, another `files.folder`, another port of one without an ID. What it had goes back from where it was kept, and where it cannot it is said why |
@@ -68,7 +69,7 @@ of a recording: what comes after is recorded as it is wanted then.
 | `place` | where the copies go, and that nothing is made before the device has said who it is |
 | `versions` | the device's file beside a changed copy: three readings with one change keep two; what is edited there, and what changes while it is read |
 | `questions`, `behind` | one question at a time, what waits behind it, answers that come too late or for something else, a device that goes meanwhile, and nobody there to ask |
-| `downloads` | one file and several, what is there already, never onto a copy whatever it is called, a file that is open, the lines in the log |
+| `downloads` | one file and several, what is there already, never onto a copy whatever it is called, a file that is open, the lines in the log, two files of one name |
 | `failures` | a failure is a problem with *Try again* until it went well or its row is cleared; on another connection it says so |
 | `lock` | the session's `allowChanges` reaches the writes in Transfers |
 | `turns` | what is opened goes before the downloads that wait, and says what it waits for |

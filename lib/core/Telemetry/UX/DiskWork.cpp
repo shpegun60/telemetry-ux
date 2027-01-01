@@ -1,4 +1,5 @@
 #include "DiskWork.hpp"
+#include "SamePlace.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -53,9 +54,22 @@ Files& files()
 	static auto* const all = new Files;
 	return *all;
 }
+// Under the lock: the place as it was written when something was given for it, or as it is written here where nothing was.
 QString keyOf(const QString& file)
 {
-	return file.isEmpty() ? QString{} : QDir::cleanPath(QFileInfo(file).absoluteFilePath()).toCaseFolded();
+	if (file.isEmpty())
+		return {};
+	const auto place = QDir::cleanPath(QFileInfo(file).absoluteFilePath());
+	const auto& all = files();
+	if (all.open.contains(place) || all.refused.contains(place))
+		return place;
+	for (auto each = all.open.keyBegin(); each != all.open.keyEnd(); ++each)
+		if (samePlace(*each, place))
+			return *each;
+	for (auto each = all.refused.keyBegin(); each != all.refused.keyEnd(); ++each)
+		if (samePlace(*each, place))
+			return *each;
+	return place;
 }
 } // namespace
 
@@ -68,9 +82,10 @@ void later(std::function<QString()> work, QObject* to, std::function<void(const 
 			done(why);
 		return;
 	}
-	const auto key = keyOf(file);
-	if (!key.isEmpty()) {
+	QString key;
+	if (!file.isEmpty()) {
 		const QMutexLocker lock(&files().mutex);
+		key = keyOf(file);
 		++files().open[key];
 	}
 	auto promise = std::make_shared<QPromise<QString>>();
@@ -101,8 +116,8 @@ void later(std::function<QString()> work, QObject* to, std::function<void(const 
 
 QString finish(const QString& file)
 {
-	const auto key = keyOf(file);
 	const QMutexLocker lock(&files().mutex);
+	const auto key = keyOf(file);
 	while (files().open.contains(key))
 		files().less.wait(&files().mutex);
 	return files().refused.take(key);

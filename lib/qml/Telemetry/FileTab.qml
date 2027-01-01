@@ -9,6 +9,8 @@ import Telemetry.UX
 T.AbstractButton {
     id: tab
     property bool front: false
+    // What its sentences call it, for whoever hears them.
+    property string spoken: text
     property string suffix: ""
     // It says that something went wrong.
     property bool alarming: false
@@ -101,7 +103,7 @@ T.AbstractButton {
         }
         background: Rectangle { radius: Type.radius; color: cross.down ? Theme.statePressed : cross.hovered ? Theme.stateHover : "transparent" }
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close %1").arg(tab.text)
+        Accessible.name: qsTr("Close %1").arg(tab.spoken)
         onClicked: tab.closeAsked()
     }
     TapHandler { acceptedButtons: Qt.MiddleButton; enabled: tab.closable; onTapped: tab.closeAsked() }

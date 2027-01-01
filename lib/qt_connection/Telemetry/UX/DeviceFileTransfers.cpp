@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFileTransfers.hpp"
+#include <Telemetry/UX/CalledAmong.hpp>
 #include "FileStatusWords.hpp"
 #include <Telemetry/UX/DiskWork.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
@@ -63,7 +64,9 @@ struct DeviceFileTransfers::Job {
 	// has gone; the session drains it, and this ends with it.
 	class Orphan;
 
-	QString path, name, localFile, result;
+	QString path, localFile, result;
+	// The device had another file of its name when it was asked for.
+	bool twin = false;
 	// The device's folder localFile is in, for the device's bytes as read.
 	QString deviceFolder;
 	int fileIndex = -1;
@@ -369,6 +372,11 @@ int DeviceFileTransfers::activeCount() const noexcept
 	}));
 }
 
+QString DeviceFileTransfers::called(const Job& job) const
+{
+	return job.twin ? job.path : calledAmong(job.path, session_ ? session_->discoveredPaths() : QStringList{});
+}
+
 QString DeviceFileTransfers::summary() const
 {
 	const auto running = std::find_if(jobs_.begin(), jobs_.end(), [](const auto& job) {
@@ -383,18 +391,18 @@ QString DeviceFileTransfers::summary() const
 	// arg() call, so nothing in it is ever read as a placeholder.
 	if (job.upload) {
 		if (progress < 0)
-			return others > 0 ? tr("Writing %1 · %n more", nullptr, others).arg(job.name)
-			                  : tr("Writing %1").arg(job.name);
+			return others > 0 ? tr("Writing %1 · %n more", nullptr, others).arg(called(job))
+			                  : tr("Writing %1").arg(called(job));
 		const auto percent = QString::number(static_cast<int>(std::floor(progress * 100)));
-		return others > 0 ? tr("Writing %1 · %2 % · %n more", nullptr, others).arg(job.name, percent)
-		                  : tr("Writing %1 · %2 %").arg(job.name, percent);
+		return others > 0 ? tr("Writing %1 · %2 % · %n more", nullptr, others).arg(called(job), percent)
+		                  : tr("Writing %1 · %2 %").arg(called(job), percent);
 	}
 	if (progress < 0)
-		return others > 0 ? tr("Downloading %1 · %n more", nullptr, others).arg(job.name)
-		                  : tr("Downloading %1").arg(job.name);
+		return others > 0 ? tr("Downloading %1 · %n more", nullptr, others).arg(called(job))
+		                  : tr("Downloading %1").arg(called(job));
 	const auto percent = QString::number(static_cast<int>(std::floor(progress * 100)));
-	return others > 0 ? tr("Downloading %1 · %2 % · %n more", nullptr, others).arg(job.name, percent)
-	                  : tr("Downloading %1 · %2 %").arg(job.name, percent);
+	return others > 0 ? tr("Downloading %1 · %2 % · %n more", nullptr, others).arg(called(job), percent)
+	                  : tr("Downloading %1 · %2 %").arg(called(job), percent);
 }
 
 qreal DeviceFileTransfers::summaryProgress() const
@@ -760,7 +768,7 @@ int DeviceFileTransfers::uploadBytes(const QString& path, int fileIndex, const Q
 	job->id = ++lastJobId_;
 	job->generation = sessionGeneration_;
 	job->path = path;
-	job->name = path.section(QLatin1Char('/'), -1);
+	job->twin = calledAmong(path, session_->discoveredPaths()) == path;
 	job->fileIndex = fileIndex;
 	job->size = static_cast<quint64>(bytes.size());
 	job->localFile = localFile;
@@ -864,9 +872,9 @@ QString DeviceFileTransfers::runningText() const
 	if (running == jobs_.end())
 		return {};
 	const auto progress = summaryProgress();
-	return progress < 0 ? (*running)->name
+	return progress < 0 ? called(**running)
 	                    : tr("%1, %2 %", "a file and how far it is")
-	                          .arg((*running)->name, QString::number(static_cast<int>(std::floor(progress * 100))));
+	                          .arg(called(**running), QString::number(static_cast<int>(std::floor(progress * 100))));
 }
 
 QString DeviceFileTransfers::waitingFor(const QString& localFile) const
@@ -898,7 +906,7 @@ int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong si
 	job->id = ++lastJobId_;
 	job->generation = sessionGeneration_;
 	job->path = path;
-	job->name = path.section(QLatin1Char('/'), -1);
+	job->twin = calledAmong(path, session_->discoveredPaths()) == path;
 	job->fileIndex = fileIndex;
 	job->size = size;
 	job->localFile = localFile;
@@ -1309,10 +1317,10 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		if (state == files::WriteState::Cancelled && !lost)
 			return ending(State::Cancelled, Outcome::Partial,
 			              tr("Cancelled at %1. The device's %2 may now be part old, part new.")
-			                  .arg(ofInUnit(job.sent, job.size), job.name));
+			                  .arg(ofInUnit(job.sent, job.size), called(job)));
 		return ending(State::Failed, Outcome::Partial,
 		              tr("Writing stopped at %1: %2. The device's %3 may now be part old, part new.")
-		                  .arg(ofInUnit(job.sent, job.size), reason, job.name));
+		                  .arg(ofInUnit(job.sent, job.size), reason, called(job)));
 	}
 	// Saved, or why not; then read back either way, unless cancelled.
 	job.kept = state == files::WriteState::Complete;
@@ -2110,7 +2118,7 @@ QVariant DeviceFileTransfers::data(const QModelIndex& index, int role) const
 			return QString::number(job.id);
 		case Qt::DisplayRole:
 		case NameRole:
-			return job.name;
+			return called(job);
 		case PathRole:
 			return job.path;
 		case LocalPathRole:

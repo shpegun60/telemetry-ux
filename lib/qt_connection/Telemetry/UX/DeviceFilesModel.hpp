@@ -146,6 +146,8 @@ public:
 	Q_INVOKABLE QVariantMap fileAt(const QModelIndex& index) const;
 	// The device path of a file or folder ("/logs" for a folder), for Copy path.
 	Q_INVOKABLE QString pathAt(const QModelIndex& index) const;
+	// What a file is called in a sentence: "plan.csv", or "/cfg/plan.csv" where the device has another of that name. May still change.
+	Q_INVOKABLE QString called(const QString& path) const;
 	// Every readable file below index - the whole tree for an invalid index -
 	// as maps of selectedFiles(), whatever is selected: Download folder,
 	// Download all.

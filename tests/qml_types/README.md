@@ -33,10 +33,10 @@ description saved by the program itself, which changes that one file; built agai
 | `release` | no Save, no path of the project in the program, and what a person can do |
 | `two`, `unsaid` | each session its own description; none said, a wrong one |
 | `another` | `types` said anew between `open()` and the refusal, and between the refusal and Save: what is compared, shown and written stays the description the connection began with, over the program's own connection too |
-| `table` | long orders of a struct's members: two lines, and the whole where one points |
+| `table` | long orders of a struct's members: two lines, and the whole where one points; a member that is new or gone says before which it stands, and warns where those after it have moved |
 
 After `save` the build has to do what the window said of each change: name the places, with file and line, for those of which "the build shows
-where", and print nothing for the others. [`Values.qml`](program/Values.qml) uses every value that changes, [`Typed.cpp`](program/Typed.cpp) writes a struct
-whole that has one member for another.
+where", and print nothing for the others. [`Values.qml`](program/Values.qml) uses every value that changes, [`Typed.cpp`](program/Typed.cpp) writes two structs
+whole, one that has one member for another and one that has one more.
 
 `TELEMETRY_SHOTS=<folder>` keeps the pictures.

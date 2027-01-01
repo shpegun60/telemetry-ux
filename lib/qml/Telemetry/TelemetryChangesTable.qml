@@ -37,8 +37,11 @@ Rectangle {
         // Taken once: a list that comes from C++ is made anew each time it is looked at.
         readonly property var rows: {
             const all = table.changes
-            return Array.from(all, (change, at) => ({ change: change, parted: at > 0 && all[at - 1].weight !== change.weight }))
+            return Array.from(all, (change, at) => ({ change: change, was: placed(change, "gone", change.was), is: placed(change, "added", change.is),
+                                                      parted: at > 0 && all[at - 1].weight !== change.weight }))
         }
+        // A member that is new or gone, with the one that it stands before.
+        function placed(change, what, type) { return change.what === what && change.standsBefore ? qsTr("%1, before %2").arg(type).arg(change.standsBefore) : type }
         function called(what) {
             switch (what) {
             case "added": return qsTr("New")
@@ -54,10 +57,10 @@ Rectangle {
             return qsTr("Other")
         }
         // Both values on one line of their own; two orders of a struct's members have a line each.
-        function both(change) {
+        function both({ change, was, is }) {
             return change.what === "order" || change.was.length === 0 && change.is.length === 0 ? ""
-                : change.what === "gone" ? qsTr("was %1").arg(change.was) : change.what === "added" ? qsTr("is %1").arg(change.is)
-                : qsTr("was %1, is %2 now").arg(change.was || qsTr("none")).arg(change.is || qsTr("none"))
+                : change.what === "gone" ? qsTr("was %1").arg(was) : change.what === "added" ? qsTr("is %1").arg(is)
+                : qsTr("was %1, is %2 now").arg(was || qsTr("none")).arg(is || qsTr("none"))
         }
 
         // The columns, each as wide as its words want to be, over the rows a person sees first.
@@ -66,14 +69,15 @@ Rectangle {
             // Measured anew once the metrics have the font, which is a moment after the table has it.
             void metrics.font
             void captions.font
-            const seen = rows.slice(0, 200).map(row => row.change)
+            const first = rows.slice(0, 200), seen = first.map(row => row.change)
             const widest = (title, texts) => Math.ceil(Math.max(captions.advanceWidth(title), ...texts.map(text => metrics.advanceWidth(text)))) + 2
             return {
                 path: widest(qsTr("Field"), seen.map(change => change.path)),
                 what: widest(qsTr("Changed"), seen.map(change => called(change.what))),
-                was: widest(qsTr("Was"), seen.map(change => change.was)),
-                is: widest(qsTr("Is now"), seen.map(change => change.is)),
-                advice: table.advising ? widest(qsTr("What to do"), seen.map(change => change.advice)) : 0
+                was: widest(qsTr("Was"), first.map(row => row.was)),
+                is: widest(qsTr("Is now"), first.map(row => row.is)),
+                // A long one has two lines.
+                advice: table.advising ? Math.min(Math.round(Type.bodyPixels * 32), widest(qsTr("What to do"), seen.map(change => change.advice))) : 0
             }
         }
         readonly property real inner: Math.floor(table.width) - 2 * Type.padding - 2
@@ -206,7 +210,7 @@ Rectangle {
                 Value {
                     objectName: "changesWas"
                     visible: own.inColumns || row.orders && row.change.was.length > 0
-                    text: row.orders ? qsTr("was: %1").arg(row.change.was) : row.change.was || "\u2013"
+                    text: row.orders ? qsTr("was: %1").arg(row.change.was) : row.modelData.was || "\u2013"
                     color: Theme.textSecondary
                     Layout.fillWidth: !own.inColumns
                     Layout.preferredWidth: own.inColumns ? own.columns.was : -1
@@ -216,7 +220,7 @@ Rectangle {
                 Value {
                     objectName: "changesIs"
                     visible: own.inColumns || row.orders && row.change.is.length > 0
-                    text: row.orders ? qsTr("is now: %1").arg(row.change.is) : row.change.is || "\u2013"
+                    text: row.orders ? qsTr("is now: %1").arg(row.change.is) : row.modelData.is || "\u2013"
                     // The last of its line takes what is left of it: each then begins where its heading does.
                     Layout.fillWidth: !own.wide || !table.advising
                     Layout.preferredWidth: own.inColumns ? own.columns.is : -1
@@ -226,7 +230,7 @@ Rectangle {
                 Words {
                     objectName: "changesBoth"
                     visible: !own.inColumns && text.length > 0
-                    text: own.both(row.change)
+                    text: own.both(row.modelData)
                     Layout.fillWidth: true
                     Layout.columnSpan: 2
                 }
