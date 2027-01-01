@@ -20,7 +20,7 @@ namespace telemetry::ux::disk {
 void later(std::function<QString()> work, QObject* to = nullptr, std::function<void(const QString& why)> done = {}, const QString& file = {});
 // Waits for what is of that file, and for nothing where nothing is: a file is not changed before its way back is on the disk. Why that was refused, once; else "".
 [[nodiscard]] QString finish(const QString& file);
-// Waits until all of it is done. So does the end of the program, by itself: what was given is written, unless somebody kills it.
+// Waits until all of it is done. So does the end of the program, by itself: what was given is written, unless somebody kills it. Without an application object it is written here and now.
 void finish();
 
 } // namespace telemetry::ux::disk

@@ -4,6 +4,15 @@
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QProcess>
+#include <QtCore/QTimer>
+#include <QtGui/QGuiApplication>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace ux = telemetry::ux;
 using namespace files;
@@ -157,19 +166,41 @@ void diskRefuses()
 	CHECK(!ux::DeviceBytes::find(place) && !QFileInfo::exists(recordOf(p, note)));
 }
 
-// The program ends in the very moment in which it has given it away.
+// Where it still stands after so long it is ended, by who started it: Windows lets nobody else end a process that is ending itself already, not the Task Manager either.
+bool isOver(QProcess& program, int milliseconds)
+{
+	if (program.waitForFinished(milliseconds))
+		return true;
+	program.kill();
+	CHECK(program.waitForFinished(10000));
+	return false;
+}
+
+// The program ends in the very moment in which it has given it away, in each of the ways in which one can, and often: once it stood for ever then, one time in sixteen.
 void endsKept()
 {
 	QTemporaryDir dir;
 	const auto folder = dir.filePath(QStringLiteral("Store [S-0001]"));
 	CHECK(QDir().mkpath(folder));
-	// Often, for it once stood for ever, one time in eight: the first that it writes is the first of much in Qt.
-	for (const auto* how : {"returns", "exits"}) {
+#ifdef Q_OS_WIN
+	{
+		// That one which stands is ended here, and is not left on anybody's computer.
+		QProcess stands;
+		stands.start(QCoreApplication::applicationFilePath(), {QStringLiteral("ends"), QStringLiteral("stands"), folder});
+		CHECK(!isOver(stands, 2000) && stands.state() == QProcess::NotRunning);
+	}
+#endif
+	constexpr int times = 16;
+	int stood = 0;
+	for (const auto* how : {"returns", "without windows", "exit()", "exit() in a slot", "two applications", "after the application"}) {
 		int least = 20;
-		for (int time = 0; time < 20; ++time) {
+		for (int time = 0; time < times; ++time) {
 			QProcess program;
-			program.start(QCoreApplication::applicationFilePath(), {QStringLiteral("keeps"), folder, QLatin1String(how)});
-			CHECK(program.waitForFinished(60000) && program.exitStatus() == QProcess::NormalExit && program.exitCode() == 0);
+			program.start(QCoreApplication::applicationFilePath(), {QStringLiteral("ends"), QLatin1String(how), folder});
+			if (!isOver(program, 30000))
+				++stood;
+			else
+				CHECK(program.exitStatus() == QProcess::NormalExit && program.exitCode() == 0);
 			int there = 0;
 			for (int at = 0; at < 20; ++at) {
 				const auto known = ux::DeviceBytes::reference(folder + QStringLiteral("/%1.bin").arg(at));
@@ -179,18 +210,59 @@ void endsKept()
 			least = std::min(least, there);
 			CHECK(!QFileInfo::exists(folder + QStringLiteral("/.device-bytes")) || QDir(folder + QStringLiteral("/.device-bytes")).removeRecursively());
 		}
-		std::printf("  a program that %s, 20 times: %d of 20 are on the disk at the least\n", how, least);
-		CHECK(least == 20);
+		std::printf("  %-22s %d times: %d of 20 are on the disk at the least\n", how, times, least);
+		CHECK(least == 20 || stood > 0);
 	}
+	std::printf("  %d stood\n", stood);
+	CHECK(stood == 0);
 }
 } // namespace
 
-int files::keepsAndEnds(const QStringList& arguments)
+int files::endsSo(int argc, char** argv)
 {
-	const auto folder = arguments.value(2);
-	for (int at = 0; at < 20; ++at)
-		(void)ux::DeviceBytes::keepLater(folder, folder + QStringLiteral("/%1.bin").arg(at), QStringLiteral("/a.bin"), QByteArray(64 * 1024, char('a' + at)), QDateTime::currentDateTime());
-	if (arguments.value(3) == QStringLiteral("exits"))
+	const auto how = QByteArrayView(argv[2]);
+	const auto folder = QString::fromLocal8Bit(argv[3]);
+	const auto keeps = [&](int from, int to) {
+		for (int at = from; at < to; ++at)
+			(void)ux::DeviceBytes::keepLater(folder, folder + QStringLiteral("/%1.bin").arg(at), QStringLiteral("/a.bin"), QByteArray(64 * 1024, char('a' + at)), QDateTime::currentDateTime());
+	};
+#ifdef Q_OS_WIN
+	if (how == "stands") {
+		// As one that waits for a lock whose thread is gone already.
+		FlsSetValue(FlsAlloc([](void*) { Sleep(INFINITE); }), &argc);
+		return 0;
+	}
+#endif
+	if (how == "two applications") {
+		for (const int from : {0, 10}) {
+			QGuiApplication application(argc, argv);
+			keeps(from, from + 10);
+		}
+		return 0;
+	}
+	if (how == "after the application") {
+		{
+			QGuiApplication application(argc, argv);
+			keeps(0, 10);
+		}
+		keeps(10, 20);
+		return 0;
+	}
+	if (how == "without windows") {
+		QCoreApplication application(argc, argv);
+		keeps(0, 20);
+		return 0;
+	}
+	QGuiApplication application(argc, argv);
+	if (how == "exit() in a slot") {
+		QTimer::singleShot(0, &application, [&] {
+			keeps(0, 20);
+			std::exit(0);
+		});
+		return application.exec();
+	}
+	keeps(0, 20);
+	if (how == "exit()")
 		std::exit(0);
 	return 0;
 }

@@ -128,8 +128,8 @@ const std::vector<std::pair<const char*, void (*)()>>& leavingScenarios();
 const std::vector<std::pair<const char*, void (*)()>>& writeScenarios();
 // What a cut has left, read again by itself (looks.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& lookScenarios();
-// What is written to this disk, and when (disk.cpp); and a program that ends as it has given some of it to be written.
+// What is written to this disk, and when (disk.cpp); and a program that ends in the way argv[2] as it has given some of it to be written.
 const std::vector<std::pair<const char*, void (*)()>>& diskScenarios();
-int keepsAndEnds(const QStringList& arguments);
+int endsSo(int argc, char** argv);
 } // namespace files
 #endif

@@ -1505,7 +1505,7 @@ void lookSeen()
 	cut(files::Wrong::LosesLater);
 	shown.connects();
 	shown.address.slow(400);
-	const auto button = [&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it (about 1 s)")}); };
+	const auto button = [&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it (about 2 s)")}); };
 	CHECK(await(button, 8000));
 	calm(shown.window);
 	shown.picture(QStringLiteral("look-maybe"));

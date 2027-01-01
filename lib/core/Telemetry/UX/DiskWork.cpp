@@ -20,6 +20,10 @@ namespace {
 QThreadPool& pool()
 {
 	static auto* const pool = [] {
+		// What refuses says why, too.
+		QSaveFile refused(QDir::tempPath());
+		(void)refused.open(QIODevice::WriteOnly);
+		(void)refused.errorString();
 		QSaveFile first(QDir::temp().filePath(QStringLiteral("telemetry-%1").arg(QCoreApplication::applicationPid())));
 		(void)QDir().mkpath(QDir::tempPath());
 		if (first.open(QIODevice::WriteOnly)) {
@@ -57,6 +61,13 @@ QString keyOf(const QString& file)
 
 void later(std::function<QString()> work, QObject* to, std::function<void(const QString&)> done, const QString& file)
 {
+	// Before there is an application object, and after it has gone, nobody would wait for that thread.
+	if (!QCoreApplication::instance()) {
+		finish();
+		if (const auto why = work(); to && done)
+			done(why);
+		return;
+	}
 	const auto key = keyOf(file);
 	if (!key.isEmpty()) {
 		const QMutexLocker lock(&files().mutex);
@@ -66,7 +77,7 @@ void later(std::function<QString()> work, QObject* to, std::function<void(const 
 	if (to && done)
 		promise->future().then(to, std::move(done));
 	promise->start();
-	if (QCoreApplication::instance() && !awaited.exchange(true))
+	if (!awaited.exchange(true))
 		qAddPostRoutine([] {
 			awaited = false;
 			finish();

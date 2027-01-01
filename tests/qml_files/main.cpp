@@ -744,6 +744,8 @@ void goodbye()
 
 int main(int argc, char** argv)
 {
+	if (argc == 4 && QByteArrayView(argv[1]) == "ends")
+		return files::endsSo(argc, argv);
 	qInstallMessageHandler(checks::messages);
 	QGuiApplication application(argc, argv);
 	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
@@ -757,8 +759,6 @@ int main(int argc, char** argv)
 		ux::useTelemetryStyle();
 	if (application.arguments().value(1) == QStringLiteral("child"))
 		return files::reads(application.arguments());
-	if (application.arguments().value(1) == QStringLiteral("keeps"))
-		return files::keepsAndEnds(application.arguments());
 	std::vector<std::pair<const char*, void (*)()>> all{{"asleep", asleep}, {"nothing-kept", nothingKept}, {"place", place}, {"versions", versions}, {"questions", questions},
 	                                                    {"behind", behind}, {"downloads", downloads}, {"failures", failures}, {"lock", lock}, {"turns", turns},
 	                                                    {"firmware", firmware}, {"programs", programs}, {"written", written}, {"page", page}, {"goodbye", goodbye}};
