@@ -53,14 +53,18 @@ A new value is a member and a line in the table. A window finds it when it conne
 when it is written: what comes is collected, and counts once the last piece of it is there.
 
 ```cpp
+		if ((at != 0 && at != next_) || piece.size() > coming_.size() - at)
+			return {resource::Status::InvalidCursor, at};
 		std::memcpy(coming_.data() + at, piece.data(), piece.size());
+		next_ = last ? 0 : at + piece.size();
 		if (last && (at + piece.size() != coming_.size() || !take()))
 			return {resource::Status::InvalidData, at};
 		return {resource::Status::Ok, at + piece.size(), static_cast<std::uint32_t>(piece.size()), last};
 ```
 
-So a write that is cut in the middle leaves the old settings whole, and never half of each. A file too large for a second buffer is written where it
-stands; then a window says after a cut that it may be part old, part new. One that is to outlive the power has `save()` as well, which a window calls after
+So a write that is cut in the middle leaves the old settings whole, and never half of each: a first piece begins anew, and every other has to begin
+where the one before it ended. And a number that stands in the file as the device says it is no change: the limit may be 21.537, the file says 21.54, and who
+reads the file and writes it back leaves 21.537. A file too large for a second buffer is written where it stands; then a window says after a cut that it may be part old, part new. One that is to outlive the power has `save()` as well, which a window calls after
 each write: [how a firmware offers a file](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md).
 
 [`descriptor.bin`](descriptor.bin) is what this device says of itself. The creator makes [a program from a device's own

@@ -136,17 +136,33 @@ void device()
 			at = took.next;
 		}
 	};
-	CHECK(text() == "name,value\nlimit,21.5\nnight,18.0\n" && file.size() == text().size());
-	CHECK(writes("name,value\nlimit,05.0\nnight,17.5\n", 64) && thermostat.limit == 5 && thermostat.night == 17.5F && text() == "name,value\nlimit,05.0\nnight,17.5\n");
-	CHECK(writes("name,value\nlimit,23.0\nnight,18.0\n", 7) && thermostat.limit == 23 && thermostat.night == 18);
+	CHECK(text() == "name,value\nlimit,21.50\nnight,18.00\n" && file.size() == text().size());
+	CHECK(writes("name,value\nlimit,05.00\nnight,17.50\n", 64) && thermostat.limit == 5 && thermostat.night == 17.5F && text() == "name,value\nlimit,05.00\nnight,17.50\n");
+	CHECK(writes("name,value\nlimit,23.00\nnight,18.00\n", 7) && thermostat.limit == 23 && thermostat.night == 18);
 	const auto before = text();
 	// Cut in the middle, and begun anew after that.
-	const std::string_view other = "name,value\nlimit,24.0\nnight,19.0\n";
+	const std::string_view other = "name,value\nlimit,24.00\nnight,19.00\n";
 	CHECK(file.write(0, std::as_bytes(std::span(other.substr(0, 25))), false).status == resource::Status::Ok && text() == before);
-	for (const char* wrong : {"name,value\nlimit,31.0\nnight,18.0\n", "name,value\nlimit,21.5\nnight,04.9\n", "name,value\nlimit, 9.5\nnight,18.0\n", "name,value\nlimit,2x.0\nnight,18.0\n",
-	                          "name,value\nlimit,21,5\nnight,18.0\n", "name,value\nlimut,21.5\nnight,18.0\n", "name,value\nlimit,21.5\n", "", "name,value\nlimit,21.5\nnight,18.0\n\n"})
+	for (const char* wrong : {"name,value\nlimit,31.00\nnight,18.00\n", "name,value\nlimit,21.50\nnight,04.90\n", "name,value\nlimit, 9.50\nnight,18.00\n", "name,value\nlimit,2x.00\nnight,18.00\n",
+	                          "name,value\nlimit,21,50\nnight,18.00\n", "name,value\nlimut,21.50\nnight,18.00\n", "name,value\nlimit,21.50\n", "", "name,value\nlimit,21.50\nnight,18.00\n\n"})
 		CHECK(!writes(wrong, 64) && text() == before);
 	CHECK(writes(other, 1) && thermostat.limit == 24 && thermostat.night == 19);
+	// A piece counts only where the one before it ended: of two writings nothing is put together, whoever begins anew.
+	const auto piece = [&](std::string_view words, std::size_t from, std::size_t to) {
+		return file.write(resource::Cursor(from), std::as_bytes(std::span(words.substr(from, to - from))), to == words.size()).status;
+	};
+	const std::string_view third = "name,value\nlimit,26.00\nnight,16.00\n";
+	using resource::Status;
+	CHECK(piece(other, 0, 20) == Status::Ok && piece(third, 0, 12) == Status::Ok && piece(other, 20, other.size()) == Status::InvalidCursor && piece(third, 12, 24) == Status::Ok &&
+	      piece(third, 30, third.size()) == Status::InvalidCursor && thermostat.limit == 24);
+	CHECK(piece(third, 24, third.size()) == Status::Ok && thermostat.limit == 26 && thermostat.night == 16);
+	// And after the last one the next begins at the beginning, whether it was taken or not.
+	CHECK(piece(third, 24, third.size()) == Status::InvalidCursor && !writes("name,value\nlimit,31.00\nnight,18.00\n", 64) && piece(third, 24, third.size()) == Status::InvalidCursor);
+	// What is only read and written back changes nothing, however many digits the value has; and beside it what was changed is.
+	thermostat.limit = 21.537F;
+	thermostat.night = 17.004F;
+	CHECK(text() == "name,value\nlimit,21.54\nnight,17.00\n" && writes(text(), 64) && thermostat.limit == 21.537F && thermostat.night == 17.004F);
+	CHECK(writes("name,value\nlimit,21.54\nnight,17.01\n", 64) && thermostat.limit == 21.537F && thermostat.night == 17.01F);
 	thermostat = {};
 }
 
@@ -546,7 +562,7 @@ void window(const QString& path)
 		const auto copy = files.deviceFolder() + file;
 		const auto puts = [&](const char* to) {
 			QFile out(copy);
-			CHECK(out.open(QIODevice::WriteOnly) && out.write(QByteArrayLiteral("name,value\nlimit,") + to + "\nnight,18.0\n") == 33);
+			CHECK(out.open(QIODevice::WriteOnly) && out.write(QByteArrayLiteral("name,value\nlimit,") + to + "\nnight,18.00\n") == 35);
 		};
 		const auto changes = [&](const char* to) {
 			puts(to);
@@ -555,12 +571,12 @@ void window(const QString& path)
 		};
 		{
 			QFile in(copy);
-			CHECK(in.open(QIODevice::ReadOnly) && in.readAll() == "name,value\nlimit,30.0\nnight,18.0\n");
+			CHECK(in.open(QIODevice::ReadOnly) && in.readAll() == "name,value\nlimit,30.00\nnight,18.00\n");
 		}
 		// The page's line that holds a write back: grey, with its reason, while it is too warm, and there again when it is not.
 		{
 			auto* arrow = open->item("fileViewerWrite");
-			puts("21.5");
+			puts("21.50");
 			ux::DeviceBytes::changed();
 			if (!await([&] { return arrow->isEnabled(); }))
 				std::fprintf(stderr, "grey: %s / %s\n", qPrintable(arrow->property("disabledReason").toString()), qPrintable(files.whyNotWrite(file)));
@@ -582,16 +598,16 @@ void window(const QString& path)
 		std::fprintf(stderr, "%d lines of the page for Device.qml\n", int(lines.size()));
 		CHECK(lines.size() >= 4);
 		CHECK(limit.write(30) && await([&] { return limit.value().toDouble() == 30; }));
-		changes("21.5");
+		changes("21.50");
 		const auto asks = open->item("filesQuestionWords")->property("text").toString();
 		std::fprintf(stderr, "asked: %s\n", qPrintable(asks));
-		CHECK(asks.contains(QStringLiteral("limit: 30.0 on the device, 21.5 in your copy")) && limit.value().toDouble() == 30);
+		CHECK(asks.contains(QStringLiteral("limit: 30.00 on the device, 21.50 in your copy")) && limit.value().toDouble() == 30);
 		if (!shots.isEmpty())
 			CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-write.png")));
 		open->press(open->item("filesQuestionWrite"));
 		CHECK(await([&] { return idle() && limit.value().toDouble() == 21.5 && slider->property("value").toDouble() == 21.5; }) && files.troubleOf(copy).isEmpty() && files.versionsOf(copy).size() == 1);
 		// What the thermostat does not take it refuses, and has what it had.
-		changes("31.0");
+		changes("31.00");
 		open->press(open->item("filesQuestionWrite"));
 		CHECK(await([&] { return idle() && !files.troubleOf(copy).isEmpty(); }));
 		std::fprintf(stderr, "refused: %s\n", qPrintable(files.troubleOf(copy).value(QStringLiteral("words")).toString()));

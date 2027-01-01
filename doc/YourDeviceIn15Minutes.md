@@ -309,15 +309,15 @@ with *Try again*.
 
 The thermostat has its settings as a file. `Device.qml` says `allowChanges: true`, so all of this is in your window already, without a new line.
 
-1. Open `/cfg/settings.csv` by a double click. Write `23.0` in the place of `21.5`, with any other program (*Show in folder* in the `⋯` menu leads to your
-   copy) or here: the pencil above the table, *Edit the bytes…* under the mouse, shows the bytes. Click the `2` of `21.5` in the column *Text*, at the right,
-   type `23.0` over it and save with the disk or Ctrl+S. **The file has to stay as long as it is**: a device cannot change the length of one.
-2. Press the arrow that leads up, *Write settings.csv to the device…* under the mouse; the `⋯` menu has it too. It asks, every time: "limit: 21.5 on the
-   device, 23.0 in your copy". Nothing was sent until then. Press *Write to the device*, and the slider moves.
+1. Open `/cfg/settings.csv` by a double click. Write `23.00` in the place of `21.50`, with any other program (*Show in folder* in the `⋯` menu leads to your
+   copy) or here: the pencil above the table, *Edit the bytes…* under the mouse, shows the bytes. Click the `2` of `21.50` in the column *Text*, at the right,
+   type `23.00` over it and save with the disk or Ctrl+S. **The file has to stay as long as it is**: a device cannot change the length of one.
+2. Press the arrow that leads up, *Write settings.csv to the device…* under the mouse; the `⋯` menu has it too. It asks, every time: "limit: 21.50 on the
+   device, 23.00 in your copy". Nothing was sent until then. Press *Write to the device*, and the slider moves.
 3. What the device had is kept on this computer. *Earlier versions…* in the `⋯` menu shows it, and *Make it your copy* puts it back into your copy; to
    the device it goes as before, by the button.
 
-Write `31.0`, and the thermostat refuses it: the window says so, and the device has what it had. Move the slider while a changed copy waits: now the device's
+Write `31.00`, and the thermostat refuses it: the window says so, and the device has what it had. Move the slider while a changed copy waits: now the device's
 file is another one than your copy was read from, as when a colleague was there, and you are asked what then. Nothing is written by itself, and nothing
 again: [what is asked, and what there is when a write ends badly](QmlElements.md#a-copy-back-to-the-device).
 
