@@ -128,12 +128,12 @@ ThemedPane {
         : content.decoded ? "decoded" : content.tabular ? "table" : content.textual ? "text" : "hex"
     readonly property int modeCount: (offers("decoded") ? 1 : 0) + (offers("table") ? 1 : 0)
         + (offers("text") ? 1 : 0) + (offers("hex") ? 1 : 0)
-    // The device's name, or the local file's for one from disk.
+    // What the sentences here call it: the device's name or the local file's, and the path where the device has two of that name, which is known once it is connected.
     readonly property string fileName: {
         if (!content)
             return ""
-        const path = content.devicePath.length > 0 ? content.devicePath : content.localFile
-        return path.substring(path.lastIndexOf("/") + 1)
+        void content.connectedFingerprint
+        return content.called
     }
 
     // A decoded view's row asks for its endpoint. For "details" and "tree" path

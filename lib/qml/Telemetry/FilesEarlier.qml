@@ -12,9 +12,9 @@ Dialog {
     property TelemetryFiles files: null
     signal chosen(string file)
     signal folderAsked(string file)
-    // Of this file: a copy, or one of them.
-    function look(file) {
-        own.name = Panels.nameOf(file)
+    // Of this file, a copy or one of them, and what it is called.
+    function look(file, name) {
+        own.name = name
         own.all = files.versionsOf(file)
         list.currentIndex = 0
         if (own.all.length > 0)

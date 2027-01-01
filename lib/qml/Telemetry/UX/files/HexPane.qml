@@ -261,14 +261,14 @@ FocusScope {
     }
     FileDialog {
         id: copyDialog
-        title: pane.content ? qsTr("Save a copy of %1").arg(pane.fileName) : qsTr("Save a copy")
+        title: pane.content ? qsTr("Save a copy of %1").arg(pane.content.called) : qsTr("Save a copy")
         fileMode: FileDialog.SaveFile
         onAccepted: {
             pane.saveProblem = pane.content.saveCopyAs(selectedFile)
             if (pane.saveProblem.length > 0)
                 pane.copyProblem(pane.saveProblem)
             else {
-                pane.Accessible.announce(qsTr("Saved a copy of %1").arg(pane.fileName))
+                pane.Accessible.announce(qsTr("Saved a copy of %1").arg(pane.content.called))
                 pane.copySaved(selectedFile)
             }
         }

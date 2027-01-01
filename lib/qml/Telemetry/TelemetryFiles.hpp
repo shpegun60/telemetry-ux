@@ -209,6 +209,8 @@ public:
 	Q_INVOKABLE QVariantMap difference(const QString& file);
 	// Whether a file of this computer is one of those copies, of this device or any other.
 	Q_INVOKABLE bool amongCopies(const QString& file) const;
+	// What a file of the device is called in a sentence: "plan.csv", or "/cfg/plan.csv" where the device has another of that name. Every sentence here has it so.
+	Q_INVOKABLE QString called(const QString& path) const;
 
 Q_SIGNALS:
 	void usedChanged();
@@ -288,8 +290,6 @@ private:
 		bool putBack = false;
 
 		QString path() const { return paths.value(0); }
-		// "events.csv", "7 device files": of whom something is said.
-		QString words() const;
 	};
 	// One that is being read to be shown, by its row in Transfers.
 	struct Reading {
@@ -325,6 +325,8 @@ private:
 	// A copy on its way to the device, by its row, and afterwards until it is settled: its row may have been cleared by then.
 	struct Writing {
 		QString path, folder, file;
+		// As it was called when it was ordered: another device may be there by the time that it is told of.
+		QString called;
 		// To whom, and when it was ordered; and what the device had then, kept as this file.
 		DeviceSaid device;
 		QString place, before;
@@ -462,6 +464,7 @@ private:
 	QString settle(const QString& id, const QString& file, bool saved);
 	bool asksHere() const;
 
+	QString calledAt(int row) const;
 	void ended(int row, DeviceFileTransfers::State state, const QString& result);
 	void saySaved(const QString& id, const QString& path, const QString& file, bool saved);
 	// An error, or a warning where the file is whole and nobody knows more.

@@ -251,6 +251,8 @@ class FileContent final : public QObject {
 	// are off; Restore the device's version, Save, Undo and a saved copy
 	// elsewhere are not.
 	Q_PROPERTY(QString readOnlyReason READ readOnlyReason NOTIFY changed)
+	// What it is called in a sentence: "plan.csv", or "/cfg/plan.csv" where the host's lookup says that the device has two of that name. May still change.
+	Q_PROPERTY(QString called READ called NOTIFY changed)
 public:
 	// Larger files are not read whole; their first bytes are not a substitute.
 	static constexpr qint64 maxBytes = 64 * 1024 * 1024;
@@ -330,6 +332,10 @@ public:
 	// The same by the file on this computer: one that is only looked at, whatever the device allows. May still change.
 	using ShownOnlyLookup = std::function<QString(const QString& localFile)>;
 	void setShownOnlyLookup(const ShownOnlyLookup* lookup) noexcept { shownOnlyLookup_ = lookup; }
+	// What a file of the device is called in a sentence; without it that is its name. May still change.
+	using CalledLookup = std::function<QString(const QString& devicePath)>;
+	void setCalledLookup(const CalledLookup* lookup) noexcept { calledLookup_ = lookup; }
+	QString called() const;
 	QString readOnlyReason() const;
 	// The device file's live reader, made on first use and kept with this
 	// content: null for a file from disk, or when the host reads no device.
@@ -358,8 +364,8 @@ public:
 	UndoHistory* history() noexcept { return &history_; }
 	bool writing() const noexcept { return writing_; }
 	void setWriting(bool writing);
-	// The file's name in a step's words: the device's file, else the copy's.
-	QString stepName() const;
+	// The file's name in a step's words: called().
+	QString stepName() const { return called(); }
 	// Overwrites bytes at offset, cut at the file's end: one step to undo,
 	// joined to the one before when typing goes on where it stopped (or writes
 	// a byte's second digit) within two seconds. False when nothing was
@@ -494,6 +500,7 @@ private:
 	const ReferenceLookup* referenceLookup_ = nullptr;
 	const ReadOnlyLookup* readOnlyLookup_ = nullptr;
 	const ShownOnlyLookup* shownOnlyLookup_ = nullptr;
+	const CalledLookup* calledLookup_ = nullptr;
 	QByteArray reference_;
 	QString referenceLabel_;
 	bool hasReference_ = false, referenceWritten_ = false, deviceChanged_ = false;
@@ -562,6 +569,8 @@ public:
 	void setReadOnlyLookup(FileContent::ReadOnlyLookup lookup) { readOnlyLookup_ = std::move(lookup); }
 	// Which files of this computer are only looked at, and why. May still change.
 	void setShownOnlyLookup(FileContent::ShownOnlyLookup lookup) { shownOnlyLookup_ = std::move(lookup); }
+	// What a device's file is called in a sentence (FileContent::called). May still change.
+	void setCalledLookup(FileContent::CalledLookup lookup) { calledLookup_ = std::move(lookup); }
 	// Opens a local copy of devicePath (empty for a file from disk), or reads
 	// it again when that copy is already open - not one with edits not saved;
 	// returns its row, -1 where somebody closed it as he heard of it. One file has one row, however its place is written.
@@ -613,6 +622,7 @@ private:
 	FileContent::ReferenceLookup referenceLookup_;
 	FileContent::ReadOnlyLookup readOnlyLookup_;
 	FileContent::ShownOnlyLookup shownOnlyLookup_;
+	FileContent::CalledLookup calledLookup_;
 	std::vector<std::unique_ptr<FileContent>> files_;
 };
 } // namespace telemetry::ux

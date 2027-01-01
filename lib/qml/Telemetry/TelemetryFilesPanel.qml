@@ -210,7 +210,7 @@ ThemedPane {
                 readonly property int chosen: model ? model.selectedCount : 0
                 // selectedCount itself: another one may be chosen and it is still one.
                 text: !model || model.selectedCount === 0 ? "" : chosen > 1 ? qsTr("%L1 selected, %2").arg(chosen).arg(model.formatSize(model.selectedBytes))
-                    : model.selectedReadable === 0 ? qsTr("cannot be read") : Panels.nameOf(model.selectedFiles()[0].path)
+                    : model.selectedReadable === 0 ? qsTr("cannot be read") : model.called(model.selectedFiles()[0].path)
             }
             FilesTools { visible: !own.shut; view: own.area ? own.area.view : null }
         }

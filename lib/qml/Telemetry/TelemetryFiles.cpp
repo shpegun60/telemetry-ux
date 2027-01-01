@@ -8,6 +8,7 @@
 #include "FileDifference.hpp"
 #include "TelemetryLog.hpp"
 #include "TelemetrySession.hpp"
+#include <Telemetry/UX/CalledAmong.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
@@ -199,9 +200,13 @@ QDateTime timeOfVersion(const QString& which)
 }
 } // namespace
 
-QString TelemetryFiles::Wanted::words() const
+QString TelemetryFiles::called(const QString& path) const
 {
-	return paths.size() == 1 ? nameOf(path()) : tr("%L1 device files").arg(paths.size());
+	auto all = connection_.discoveredPaths();
+	// Those that are open too: there may be no device.
+	for (int row = 0; opened_ && row < opened_->rowCount(); ++row)
+		all.append(opened_->data(opened_->index(row), OpenFiles::DevicePathRole).toString());
+	return calledAmong(path, all);
 }
 
 bool TelemetryFiles::Stand::asks() const
@@ -438,12 +443,13 @@ OpenFiles* TelemetryFiles::opened()
 		installTelemetryCodecs(*opened_);
 		opened_->setReferenceLookup(DeviceBytes::lookup());
 		// The connection's own files are nobody's to edit: the firmware makes the descriptor, a rename writes the identity.
+		opened_->setCalledLookup([this](const QString& path) { return called(path); });
 		opened_->setReadOnlyLookup([this](const QString& path) {
 			if (!connection_.protocolFile(path))
 				return QString{};
-			return path == QStringLiteral("/telemetry/descriptor.bin") ? tr("Read-only: the device's firmware makes %1.").arg(nameOf(path))
-			       : path == QStringLiteral("/telemetry/identity.bin") ? tr("Read-only: %1 holds the device's name.").arg(nameOf(path))
-			                                                           : tr("Read-only: %1 is one of the connection's own files.").arg(nameOf(path));
+			return path == QStringLiteral("/telemetry/descriptor.bin") ? tr("Read-only: the device's firmware makes %1.").arg(called(path))
+			       : path == QStringLiteral("/telemetry/identity.bin") ? tr("Read-only: %1 holds the device's name.").arg(called(path))
+			                                                           : tr("Read-only: %1 is one of the connection's own files.").arg(called(path));
 		});
 		opened_->setShownOnlyLookup([this](const QString& file) {
 			const auto kept = keptOf(folder(), file);
@@ -530,13 +536,10 @@ void TelemetryFiles::giveUp(const Wanted& wanted, const QString& why)
 
 QString TelemetryFiles::notBegun(const Wanted& wanted, const QString& why) const
 {
-	// Two files of one name are told apart, for a person and for the log, which counts the same words in one line.
-	const auto all = wanted.paths.size() == 1 ? connection_.discoveredPaths() : QStringList{};
-	const bool another = std::count_if(all.cbegin(), all.cend(), [name = nameOf(wanted.path())](const QString& each) { return nameOf(each) == name; }) > 1;
 	return (wanted.how == How::Into    ? tr("%1 not downloaded: %2.")
 	        : wanted.how == How::Write ? tr("%1 was not written: %2.")
 	                                   : tr("%1 was not opened: %2."))
-	    .arg(another ? wanted.path() : wanted.words(), why);
+	    .arg(wanted.paths.size() == 1 ? called(wanted.path()) : tr("%L1 device files").arg(wanted.paths.size()), why);
 }
 
 // Why no file can be had at all, "" while they can.
@@ -853,7 +856,7 @@ void TelemetryFiles::decide(Wanted wanted)
 	const auto* content = stand.edited ? opened()->contentFor(file) : nullptr;
 	facts.insert(QVariantMap{{QStringLiteral("what"), QStringLiteral("copy")},
 	                         {QStringLiteral("path"), path},
-	                         {QStringLiteral("name"), nameOf(path)},
+	                         {QStringLiteral("name"), called(path)},
 	                         {QStringLiteral("file"), file},
 	                         {QStringLiteral("edited"), stand.edited},
 	                         {QStringLiteral("changed"), content && content->hasReference() ? QVariant(content->referenceDiffers())
@@ -1203,7 +1206,7 @@ QVariantList TelemetryFiles::versionsOf(const QString& file) const
 bool TelemetryFiles::takeBack(const QString& file)
 {
 	const auto kept = keptOf(folder(), file);
-	const auto no = [&](const QString& why) { return refuse(tr("%1 was not made your copy: %2").arg(nameOf(file), why)); };
+	const auto no = [&](const QString& why) { return refuse(tr("%1 was not made your copy: %2").arg(kept ? called(kept->rest) : nameOf(file), why)); };
 	if (!kept || kept->which.isEmpty())
 		return no(tr("it is none of the earlier files that are kept"));
 	// As its tab shows it: that is what was read before it was pressed.
@@ -1229,9 +1232,9 @@ bool TelemetryFiles::takeBack(const QString& file)
 		return no(content->problem());
 	const auto was = content->bytes();
 	const bool mine = !content->hasReference() || content->referenceDiffers() != 0;
-	const auto why = content->takeBytes(bytes, kept->wasCopy() ? tr("Take back what your copy was, in %1").arg(nameOf(kept->rest))
-	                                           : kept->yours   ? tr("Take back what you wrote, in %1").arg(nameOf(kept->rest))
-	                                                           : tr("Take back what the device had, in %1").arg(nameOf(kept->rest)));
+	const auto why = content->takeBytes(bytes, kept->wasCopy() ? tr("Take back what your copy was, in %1").arg(called(kept->rest))
+	                                           : kept->yours   ? tr("Take back what you wrote, in %1").arg(called(kept->rest))
+	                                                           : tr("Take back what the device had, in %1").arg(called(kept->rest)));
 	if (!alive)
 		return false;
 	if (!why.isEmpty())
@@ -1275,8 +1278,8 @@ void TelemetryFiles::keepCopy(const QString& folder, const QString& path, const 
 		// It is as before this, where nothing has been done since.
 		const bool back = content && content->history()->undoSerial() == step && content->history()->undo();
 		if (alive)
-			(void)refuse(back ? tr("%1 was not made your copy: what your copy is now could not be kept on this computer first: %2").arg(nameOf(path), why)
-			                  : tr("What your copy of %1 was could not be kept on this computer: %2. Undo leads back to it until its tab is closed.").arg(nameOf(path), why));
+			(void)refuse(back ? tr("%1 was not made your copy: what your copy is now could not be kept on this computer first: %2").arg(called(path), why)
+			                  : tr("What your copy of %1 was could not be kept on this computer: %2. Undo leads back to it until its tab is closed.").arg(called(path), why));
 	});
 }
 
@@ -1424,6 +1427,14 @@ void TelemetryFiles::checkDescriptor(const QString& folder)
 		Q_EMIT otherFirmware(facts);
 }
 
+// Its row's name; where the program says it by itself and has saved it under another one, that.
+QString TelemetryFiles::calledAt(int row) const
+{
+	const auto role = [this, row](int which) { return transfers_->data(transfers_->index(row), which).toString(); };
+	const auto file = nameOf(transfers_->localFileAt(row));
+	return says_ || file == nameOf(role(DeviceFileTransfers::PathRole)) ? role(DeviceFileTransfers::NameRole) : file;
+}
+
 void TelemetryFiles::ended(int row, State state, const QString& result)
 {
 	const auto id = transfers_->idAt(row);
@@ -1438,7 +1449,7 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 	keeping_.remove(id);
 	const auto writing = writing_.constFind(id);
 	const bool ours = upload && writing != writing_.cend();
-	const auto key = keyOf(id), name = ours ? tr("%1, %2: %3").arg(whose(*writing), timeOf(writing->at), nameOf(path)) : says_ ? nameOf(path) : nameOf(file);
+	const auto key = keyOf(id), name = ours ? tr("%1, %2: %3").arg(whose(*writing), timeOf(writing->at), writing->called) : calledAt(row);
 	const int tries = role(DeviceFileTransfers::TriesRole).toInt();
 	const QPointer<TelemetryFiles> alive(this);
 	const auto older = settle(id, file, state == State::Saved);
@@ -1810,7 +1821,7 @@ void TelemetryFiles::decideWrite(Wanted wanted)
 	const auto said = here();
 	facts.insert(QVariantMap{{QStringLiteral("what"), QStringLiteral("write")},
 	                         {QStringLiteral("path"), path},
-	                         {QStringLiteral("name"), nameOf(path)},
+	                         {QStringLiteral("name"), called(path)},
 	                         {QStringLiteral("file"), apart ? meant : file},
 	                         {QStringLiteral("size"), apart ? QFileInfo(meant).size() : stand.edited ? stand.bytes.size() : stand.place.size},
 	                         {QStringLiteral("edited"), stand.edited && !apart},
@@ -1868,6 +1879,7 @@ void TelemetryFiles::begin(const Wanted& wanted, const QString& folder, const St
 	}
 	Writing writing;
 	writing.path = path;
+	writing.called = called(path);
 	writing.folder = folder;
 	writing.file = wanted.putBack ? beforeNow(last) : stand.file;
 	writing.device = here();
@@ -1928,7 +1940,7 @@ void TelemetryFiles::begin(const Wanted& wanted, const QString& folder, const St
 	belongs(transfers_->idAt(row));
 	// Never a step: the first Undo in the file says so.
 	if (shown)
-		shown->history()->noteIrreversible(tr("Writing %1 to the device is not undone; Undo changes only the copy on this computer.").arg(nameOf(path)));
+		shown->history()->noteIrreversible(tr("Writing %1 to the device is not undone; Undo changes only the copy on this computer.").arg(writing.called));
 	if (alive)
 		Q_EMIT writingChanged();
 }
@@ -2190,7 +2202,7 @@ TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
 	if (at == writing_.cend() || at->settled || at->outcome == Outcome::None)
 		return {};
 	const auto& it = *at;
-	const auto name = nameOf(it.path), who = whose(it), sentAt = timeOf(it.at);
+	const auto name = it.called, who = whose(it), sentAt = timeOf(it.at);
 	const bool back = it.putBack;
 	const auto sentence = [](const QString& words) { return words.endsWith(QLatin1Char('.')) ? words : words + QLatin1Char('.'); };
 	const std::pair again(QStringLiteral("write"), back ? tr("Put it back again\u2026") : tr("Write again\u2026")), away(QStringLiteral("putAway"), tr("Put away"));
@@ -2312,7 +2324,7 @@ bool TelemetryFiles::goOn(const QString& id, const QString& way)
 		return check(id, true);
 	if (way == QStringLiteral("open")) {
 		if (there() && known() && sameDevice(at->device, here(), at->connection == number_) == SameDevice::No)
-			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(nameOf(at->path), whose(*at)));
+			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(at->called, whose(*at)));
 		return openBeside(at->path);
 	}
 	if (way == QStringLiteral("cancel") && checking_ == id) {
@@ -2395,7 +2407,7 @@ bool TelemetryFiles::check(const QString& id, bool pressed)
 	const auto at = writing_.find(id);
 	if (at == writing_.end() || at->settled || at->sent.bytes.isEmpty() || !checking_.isEmpty())
 		return false;
-	const auto no = [&](const QString& why) { return pressed && refuse(tr("%1 was not checked: %2").arg(nameOf(at->path), why)); };
+	const auto no = [&](const QString& why) { return pressed && refuse(tr("%1 was not checked: %2").arg(at->called, why)); };
 	if (const auto why = absence(); !why.isEmpty())
 		return no(why);
 	if (!known() || !list_ || list_->loading())
@@ -2472,7 +2484,7 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 	if (!alive)
 		return;
 	const auto it = writing_.value(id);
-	const auto key = keyOf(id), name = nameOf(it.path);
+	const auto key = keyOf(id), name = it.called;
 	if (it.found == Found::Sent) {
 		const auto words = tr("%1 %2, checked at %3.").arg(it.putBack ? tr("%1 has again what it had before.").arg(name) : tr("%1 has what you sent at %2.").arg(name, timeOf(it.at)), whose(it), timeOf(it.foundAt));
 		const auto kept = keptWords(it);
@@ -2574,7 +2586,7 @@ void TelemetryFiles::tryAgain(const QString& key)
 	if (row < 0 || transfers_->stateAt(row) != int(State::Failed) ||
 	    (!transfers_->allowChanges() && transfers_->outcomeAt(row) != int(DeviceFileTransfers::Outcome::None)))
 		return;
-	const auto name = nameOf(transfers_->localFileAt(row));
+	const auto name = calledAt(row);
 	const QPointer<TelemetryFiles> alive(this);
 	// Read to be opened, and its copy is a changed one by now: that needs more than another try.
 	if (const auto reading = reading_.constFind(idOf(key)); reading != reading_.cend() && !reading->beside) {

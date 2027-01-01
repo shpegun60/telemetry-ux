@@ -121,7 +121,7 @@ ThemedPane {
         onTriggered: {
             const of = place
             place = ""
-            earlier.look(of)
+            earlier.look(of, own.pageAt(own.opened ? own.opened.rowOf(of) : -1)?.content?.called ?? Panels.nameOf(of))
         }
     }
     // The tab that somebody pressed something in goes a turn later.
@@ -493,8 +493,8 @@ ThemedPane {
         }
         readonly property string awaitedThen: {
             const all = files ? files.awaiting : []
-            return all.length === 0 ? "" : all.length === 1 ? qsTr("Then %1 is read.").arg(Panels.nameOf(all[0]))
-                 : qsTr("Then %1 is read, and %L2 more.").arg(Panels.nameOf(all[0])).arg(all.length - 1)
+            return all.length === 0 ? "" : all.length === 1 ? qsTr("Then %1 is read.").arg(files.called(all[0]))
+                 : qsTr("Then %1 is read, and %L2 more.").arg(files.called(all[0])).arg(all.length - 1)
         }
         readonly property string awaitedWords: awaitedThen.length > 0 ? qsTr("Waiting for the device to say who it is.") + " " + awaitedThen : ""
         function nativePlace() {
@@ -513,7 +513,7 @@ ThemedPane {
             const places = files.filter(place => opened && opened.rowOf(place) >= 0)
             const contentOf = place => pageAt(opened.rowOf(place))?.content ?? null
             const edited = places.filter(place => contentOf(place)?.modified)
-            unsaved.ask(Panels.namesOf(edited), () => {
+            unsaved.ask(Panels.namesOf(edited.map(place => contentOf(place).called), edited), () => {
                 for (const place of edited) {
                     const content = contentOf(place), problem = content && content.modified ? content.save() : ""
                     if (problem.length > 0)
@@ -654,7 +654,7 @@ ThemedPane {
         // Read again, and the device has forgotten what was written to it: the copy is the device's now, and that one lies apart.
         function onVersionKept(path, file) {
             if (own.opened && panel.files.factsOf(file).yours)
-                notice.say(qsTr("The device has another %1 than you wrote to it. Yours is kept.").arg(Panels.nameOf(path)), qsTr("Open yours"), () => own.openEarlier(file), { lasting: true })
+                notice.say(qsTr("The device has another %1 than you wrote to it. Yours is kept.").arg(panel.files.called(path)), qsTr("Open yours"), () => own.openEarlier(file), { lasting: true })
         }
     }
     Connections {

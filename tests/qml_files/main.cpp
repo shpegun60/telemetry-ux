@@ -320,6 +320,8 @@ void downloads()
 		CHECK(files::write(apart + QStringLiteral("/devices/one.csv"), "one") && files::write(apart + QStringLiteral("/Devices/one.csv"), "two"));
 		CHECK(files.amongCopies(apart + QStringLiteral("/devices/one.csv")) && !files.amongCopies(apart + QStringLiteral("/Devices/one.csv")));
 		files.setFolder(program.dir.filePath(QStringLiteral("devices")));
+	} else {
+		std::printf("  no folder here tells capitals apart: not checked\n");
 	}
 	// Of another folder too, by what is known of it.
 	files.setFolder(program.dir.filePath(QStringLiteral("elsewhere")));
@@ -798,6 +800,8 @@ int main(int argc, char** argv)
 	for (const auto& each : files::panelScenarios())
 		all.push_back(each);
 	for (const auto& each : files::leavingScenarios())
+		all.push_back(each);
+	for (const auto& each : files::twinScenarios())
 		all.push_back(each);
 	const int result = checks::run("Qml files", application.arguments().value(1), all);
 	QDir(ownFolder()).removeRecursively();

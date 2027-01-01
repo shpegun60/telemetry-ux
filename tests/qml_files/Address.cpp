@@ -321,26 +321,50 @@ QByteArray planOf()
 	return out.left(4999) + '\n';
 }
 
-struct Store final : Served {
-	Store(Who who, Trouble& trouble) : Served(who)
+struct Store : Served {
+	Store(Who who, Trouble& trouble) : Served(who), id(who == Who::Store ? "S-0001" : who == Who::TwoPlans ? "S-0003" : "S-0002")
 	{
+		second.bytes = second.kept = planOf();
+		second.trouble = &trouble;
 		plan.bytes = plan.kept = planOf();
 		note.bytes = note.kept = "Checked by A. on Monday\n";
 		fixed.bytes = "Made by the works\n";
 		table.bytes = table.kept = QByteArray(300000, 't');
 		plan.trouble = note.trouble = table.trouble = &trouble;
-		good = (who == Who::NamelessStore || identity.set(who == Who::Store ? "S-0001" : "S-0002", "Store", "S1", "1.0")) && listener.listen(0);
-		port = quint16(listener.port());
+		good = who == Who::NamelessStore || identity.set(id, "Store", "S1", "1.0");
 	}
-	void breaks(const QString& path) override { plan.broken = path == files::plan; }
-	void change(const QString& path, char to) override { (path == files::plan ? static_cast<Held&>(plan) : note).bytes[0] = to; }
+	Held& file(const QString& path) { return path == files::plan ? static_cast<Held&>(plan) : path == files::otherPlan ? static_cast<Held&>(second) : note; }
+	void breaks(const QString& path) override
+	{
+		plan.broken = path == files::plan;
+		second.broken = path == files::otherPlan;
+	}
+	void change(const QString& path, char to) override { file(path).bytes[0] = to; }
+	const char* const id;
 	bool good = false;
-	Kept plan;
+	Kept plan, second;
 	Held note, table;
 	Ram fixed;
 	resource::telemetry::v3::IdentityFile identity;
+};
+struct OneStore final : Store {
+	OneStore(Who who, Trouble& trouble) : Store(who, trouble)
+	{
+		good = good && listener.listen(0);
+		port = quint16(listener.port());
+	}
 	tcp::DeviceServer<shop, {.rxBytes = 1100, .txBytes = 2048, .files = 5, .pushFields = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
 	                                                                                                      resource::file("/cfg/note.txt", note), resource::file("/cfg/fixed.txt", fixed), resource::file("/cfg/table.bin", table)};
+	qt::DeviceListener listener{server};
+};
+struct TwoPlans final : Store {
+	explicit TwoPlans(Trouble& trouble) : Store(Who::TwoPlans, trouble)
+	{
+		good = good && listener.listen(0);
+		port = quint16(listener.port());
+	}
+	tcp::DeviceServer<shop, {.rxBytes = 1100, .txBytes = 2048, .files = 4, .pushFields = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
+	                                                                                                      resource::file("/old/plan.csv", second), resource::file("/cfg/note.txt", note)};
 	qt::DeviceListener listener{server};
 };
 } // namespace
@@ -374,7 +398,8 @@ struct files::Address::Impl {
 			device = who == Who::Newer || who == Who::NewerNameless ? std::unique_ptr<Served>(std::make_unique<ServedOf<newer>>(who))
 			         : who == Who::Kitchen ? std::make_unique<Kitchen>()
 			         : who == Who::Bare || who == Who::EmptyStore ? std::unique_ptr<Served>(std::make_unique<Bare>(who))
-			         : who >= Who::Store   ? std::unique_ptr<Served>(std::make_unique<Store>(who, trouble))
+			         : who == Who::TwoPlans ? std::make_unique<TwoPlans>(trouble)
+			         : who >= Who::Store   ? std::unique_ptr<Served>(std::make_unique<OneStore>(who, trouble))
 			                               : std::make_unique<ServedOf<model>>(who);
 		return *device;
 	}
@@ -479,7 +504,7 @@ void files::Address::change(Who who, const QString& path, char to)
 
 void files::Address::breaks(const QString& path)
 {
-	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->of(path == plan || impl_->target == impl_->of(Who::Store).port ? Who::Store : Who::Kitchen).breaks(path); }, Qt::BlockingQueuedConnection);
+	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->of(path == otherPlan || impl_->target == impl_->of(Who::TwoPlans).port ? Who::TwoPlans : path == plan || impl_->target == impl_->of(Who::Store).port ? Who::Store : Who::Kitchen).breaks(path); }, Qt::BlockingQueuedConnection);
 }
 
 void files::Address::cut()
@@ -502,7 +527,7 @@ QByteArray files::Address::held(Who who, const QString& path) const
 	QByteArray out;
 	QMetaObject::invokeMethod(&impl_->there, [&] {
 		auto& store = static_cast<Store&>(impl_->of(who));
-		out = path == plan ? store.plan.bytes : path == note ? store.note.bytes : store.fixed.bytes;
+		out = path == fixed ? store.fixed.bytes : store.file(path).bytes;
 	}, Qt::BlockingQueuedConnection);
 	return out;
 }
@@ -512,6 +537,7 @@ void files::Address::restart(Who who)
 	QMetaObject::invokeMethod(&impl_->there, [&] {
 		auto& store = static_cast<Store&>(impl_->of(who));
 		store.plan.bytes = store.plan.kept;
+		store.second.bytes = store.second.kept;
 		store.note.bytes = store.note.kept;
 		impl_->trouble.cut();
 	}, Qt::BlockingQueuedConnection);
@@ -521,13 +547,13 @@ void files::Address::puts(Who who, const QString& path, const QByteArray& bytes)
 {
 	QMetaObject::invokeMethod(&impl_->there, [&] {
 		auto& store = static_cast<Store&>(impl_->of(who));
-		(path == plan ? static_cast<Held&>(store.plan) : store.note).bytes = bytes;
+		store.file(path).bytes = bytes;
 	}, Qt::BlockingQueuedConnection);
 }
 
 void files::Address::named(Who who, const char* name)
 {
-	QMetaObject::invokeMethod(&impl_->there, [&] { CHECK(static_cast<Store&>(impl_->of(who)).identity.set(who == Who::Store ? "S-0001" : "S-0002", name, "S1", "1.0")); }, Qt::BlockingQueuedConnection);
+	QMetaObject::invokeMethod(&impl_->there, [&] { auto& store = static_cast<Store&>(impl_->of(who)); CHECK(store.identity.set(store.id, name, "S1", "1.0")); }, Qt::BlockingQueuedConnection);
 }
 
 void files::Address::slow(int milliseconds)
@@ -556,7 +582,7 @@ QByteArray files::bytesOf(Who who, const QString& path)
 	if (who == Who::Kitchen)
 		return kitchenFiles().value(path);
 	if (who >= Who::Store)
-		return path == plan ? planOf() : path == note ? QByteArray("Checked by A. on Monday\n") : QByteArray("Made by the works\n");
+		return path == plan || path == otherPlan ? planOf() : path == note ? QByteArray("Checked by A. on Monday\n") : QByteArray("Made by the works\n");
 	const auto& content = contentOf(who);
 	const auto of = [](const auto& bytes) { return QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())); };
 	return path == settings ? of(content.settings) : path == events ? of(content.events) : of(content.capture);
@@ -566,7 +592,7 @@ QString files::folderOf(Who who)
 {
 	return who == Who::Pump || who == Who::Newer ? QStringLiteral("Pump [L-0001]") : who == Who::Other ? QStringLiteral("Pump [L-0002]")
 	       : who == Who::Kitchen || who == Who::Bare ? QStringLiteral("Thermostat, kitchen [T-0001]")
-	       : who == Who::Store || who == Who::EmptyStore ? QStringLiteral("Store [S-0001]") : who == Who::OtherStore ? QStringLiteral("Store [S-0002]")
+	       : who == Who::Store || who == Who::EmptyStore ? QStringLiteral("Store [S-0001]") : who == Who::OtherStore ? QStringLiteral("Store [S-0002]") : who == Who::TwoPlans ? QStringLiteral("Store [S-0003]")
 	                                                 : QString();
 }
 

@@ -39,7 +39,7 @@ Popup {
     contentItem: GridLayout {
         // A popup is not an item: its content carries the dialog's role.
         Accessible.role: Accessible.Dialog
-        Accessible.name: qsTr("Properties of %1").arg(properties.file.name || "")
+        Accessible.name: qsTr("Properties of %1").arg(properties.files.called(properties.file.path || ""))
         columns: 2
         columnSpacing: Type.groupSpacing
         rowSpacing: Type.spacing

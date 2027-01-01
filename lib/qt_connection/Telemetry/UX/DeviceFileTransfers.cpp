@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFileTransfers.hpp"
+#include <Telemetry/UX/CalledAmong.hpp>
 #include "FileStatusWords.hpp"
 #include <Telemetry/UX/DiskWork.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
@@ -760,7 +761,7 @@ int DeviceFileTransfers::uploadBytes(const QString& path, int fileIndex, const Q
 	job->id = ++lastJobId_;
 	job->generation = sessionGeneration_;
 	job->path = path;
-	job->name = path.section(QLatin1Char('/'), -1);
+	job->name = calledAmong(path, session_->discoveredPaths());
 	job->fileIndex = fileIndex;
 	job->size = static_cast<quint64>(bytes.size());
 	job->localFile = localFile;
@@ -898,7 +899,7 @@ int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong si
 	job->id = ++lastJobId_;
 	job->generation = sessionGeneration_;
 	job->path = path;
-	job->name = path.section(QLatin1Char('/'), -1);
+	job->name = calledAmong(path, session_->discoveredPaths());
 	job->fileIndex = fileIndex;
 	job->size = size;
 	job->localFile = localFile;

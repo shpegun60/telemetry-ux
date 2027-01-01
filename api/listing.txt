@@ -608,6 +608,7 @@ member Telemetry Telemetry/TelemetryField 1.0 signal writingChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 enum Answer: Cancel, Replace, Skip, Write, PutBack
 member Telemetry Telemetry/TelemetryFiles 1.0 method amongCopies(file: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method answer(number: int, how: telemetry::ux::TelemetryFiles::Answer) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method called(path: QString) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method cancelAwaiting()
 member Telemetry Telemetry/TelemetryFiles 1.0 method deviceFolder() -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method difference(file: QString) -> QVariantMap

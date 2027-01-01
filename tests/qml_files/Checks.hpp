@@ -16,8 +16,9 @@ namespace files {
 // firmware; two that do not say who they are, and one of these with another firmware; a thermostat with a day's work of files, and
 // it as it leaves the works, with the connection's own files alone.
 // The first store with another firmware, which has no files but the connection's own.
-// And three whose files can be written: a store; another one of the same make, with the same files; and one that does not say who it is.
-enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare, EmptyStore, Store, OtherStore, NamelessStore };
+// And three whose files can be written: a store; another one of the same make, with the same files; and one that does not say who it is. And a store that has
+// two files of one name, otherPlan too.
+enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare, EmptyStore, Store, OtherStore, NamelessStore, TwoPlans };
 
 inline const QString settings = QStringLiteral("/cfg/settings.csv"); // 40 bytes
 inline const QString events = QStringLiteral("/logs/events.csv");    // 300 bytes
@@ -33,6 +34,7 @@ inline const QString notes = QStringLiteral("/notes.txt");
 
 // What a store has: a table of 5,000 bytes, which is written in five pieces and kept, a text that it has forgotten after a restart, and one that is only read.
 inline const QString plan = QStringLiteral("/cfg/plan.csv");
+inline const QString otherPlan = QStringLiteral("/old/plan.csv");
 inline const QString note = QStringLiteral("/cfg/note.txt");
 inline const QString fixed = QStringLiteral("/cfg/fixed.txt");
 inline const QString table = QStringLiteral("/cfg/table.bin"); // 300,000 bytes
@@ -124,6 +126,8 @@ int reads(const QStringList& arguments);
 const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
 // A copy changed in the tabs, and a window that closes over it (leaving.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& leavingScenarios();
+// A device with two files of one name (twins.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& twinScenarios();
 // A copy written back, and everything that can go wrong with that (writes.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& writeScenarios();
 // What a cut has left, read again by itself (looks.cpp).
