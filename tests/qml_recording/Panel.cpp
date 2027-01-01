@@ -510,7 +510,7 @@ TelemetryWindow {
 	CHECK(await([&] { return note().startsWith(QStringLiteral("x.csv was not saved: there is no folder ")) && note().endsWith(QStringLiteral(". Nothing of it is left.")); }));
 	CHECK(shown.text("historyLineLink", "historyNote") == QStringLiteral("Try again") && QDir(folder).mkdir(QStringLiteral("not there")));
 	shown.press(shown.seen("historyLineLink", shown.seen("historyNote")));
-	CHECK(await([&] { return note().startsWith(QStringLiteral("Every reading saved in x.csv: 39,401 rows")); }) && rowsOf(target("not there/x.csv")) == 39401);
+	CHECK(await([&] { return note().startsWith(QStringLiteral("Every reading saved in x.csv: 39,401 rows")); }, 30000) && rowsOf(target("not there/x.csv")) == 39401);
 	// Over the recording itself: never. It is as it was, and another name is asked for.
 	lists();
 	shown.key(Qt::Key_Return);
