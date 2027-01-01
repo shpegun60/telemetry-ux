@@ -38,7 +38,7 @@ What is new:
   their gaps. Another `interval` counts from the moment in which it is set. The universal client has a recorder of its own and is not concerned.
 - **A time in which nothing came is a break of a recording**, though the connection stood: the computer slept, or the program stood still. It was a straight line on the graph. Longer than five seconds and than three
   readings are apart it has its band and its entry in the list now, "nothing came", and the line ends where it begins. Only what is known makes a break: an answer that takes long, up to the 30 s that a request has, is the
-  pace of the device and its line, and no silence. Nor have values one that the device sends only when they change, for nobody knows when the next one is due (`WatchFrame::periodMs` is -1 there, *may still change*).
+  pace of the device and its line, and no silence; nor is it one when the program or the computer stands still for less than those 30 s while a request is on its way. Nor have values one that the device sends only when they change, for nobody knows when the next one is due (`WatchFrame::periodMs` is -1 there, *may still change*).
   Recordings that are there stay as they are, and older programs read the new ones, without the reason. A recorder of a program's own has the rule in `RecordingPace` (*may still change*).
 - **A name typed in haste finds the nearest one, where nothing is found:** `mtrspd` lists `motor/Speed` under the word *Similar*, in the "+ Add" rows of the Watchlist, the Batch and the Plot and in *+ Value* of what was recorded.
   The letters stand in the name in their order; those that begin a part of the path or a word in a name count more, and so do letters side by side. Similar rows never stand beside found ones, and neither Enter
