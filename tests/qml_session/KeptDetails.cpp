@@ -1071,6 +1071,16 @@ void outdatedByOthers()
 		check("read again", push(bench, "refreshButton") && editor(bench, "gain") == QStringLiteral("4.25") && editor(bench, "enabled") == QStringLiteral("false") && bench.text("gain", Note) == QStringLiteral("Not applied \u00b7 device holds 1.5") && bench.status() == QStringLiteral("Edited, not applied \u00b7 1 change"), bench);
 		check("applied", push(bench, "applyButton") && config.gain == 4.25F && !config.enabled, bench);
 	}
+	// A cell that is open with what is no value: said under it, as when the link ends, and the digits before it were never meant.
+	for (const bool field : {true, false}) {
+		Bench bench;
+		bench.pick(field ? "control/Setpoint" : "control/Start");
+		bench.openCell(field ? "" : "times");
+		bench.keys(field ? "70000" : "300");
+		batch(bench);
+		check(field ? "no value in an open cell" : "nor in a Command's", bench.shows(field ? QStringLiteral("Not changed: \u201c70000\u201d") : QStringLiteral("Not changed: \u201c300\u201d")) && !offers(bench) &&
+		                                                                     !bench.status().contains(QStringLiteral("not applied")) && (!field || !bench.provider->editing()), bench);
+	}
 	// And where a program picks something else, asking nobody, the Log has it.
 	{
 		Bench bench;

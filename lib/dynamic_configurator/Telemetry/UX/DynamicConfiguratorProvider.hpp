@@ -642,8 +642,9 @@ Q_SIGNALS:
 	// stays the Watchlist's (a recording records the Watchlist).
 	void plotReadCompleted(const telemetry::ux::WatchFrame& frame);
 	void readFinished(bool published);
-	// The binding is about to retire and the draft still takes text: a panel
-	// closes the cell being typed into (EndpointDetails::closing()).
+	// The binding is about to retire, or something else has changed the device and
+	// the view is about to go; the draft still takes text: a panel closes the cell
+	// being typed into (EndpointDetails::closing()).
 	void detailsClosing();
 	void applyFinished(bool confirmed);
 	void commandFinished(bool executed, bool accepted);

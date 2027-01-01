@@ -28,6 +28,7 @@ What is new:
 - **What you typed stays yours when something else changes the device.** A Batch, or a Command from another place, took the arguments typed for a Command or a Service without a word, and
   a Field's edit, not applied, stood in the table like a value that was read. *Details* says it now: "Typed and not sent: (2000, 7) · something else has changed the device since", with *Put it in*, and of an edit
   "Read, then Apply": it waits for that read and stands over what the device holds.
+  Where a cell is open with what is no value, 70000 of 1 to 50000, the text is said under it, as when the connection ends.
 - ***Leave it out*, beside *Put it in*.** What was typed before a break, on a device that does not say which one it is, went only by being put in or by another value. Left out it is in the Log, and the
   Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
 - ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is

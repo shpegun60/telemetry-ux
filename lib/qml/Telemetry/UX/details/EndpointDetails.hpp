@@ -254,7 +254,8 @@ public:
 Q_SIGNALS:
 	// A Read ended; `published` when its values are in the tables.
 	void readFinished(bool published);
-	// The connection is about to go and the draft still takes text: the panel
+	// The connection is about to go, or what is shown because something else has
+	// changed the device, and the draft still takes text: the panel
 	// closes the cell being typed into, so what is kept is what stands there.
 	void closing();
 };

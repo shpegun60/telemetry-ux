@@ -325,7 +325,9 @@ void DynamicConfiguratorBinding::mutationAccepted(const std::shared_ptr<DynamicV
 {
 	QPointer<DynamicConfiguratorBinding> alive(this);
 	const auto scope = d->scope;
-	for (const auto& state : d->views) {
+	// A copy: whoever hears it may take or drop a view.
+	const auto views = d->views;
+	for (const auto& state : views) {
 		if (state == origin || state->retired)
 			continue;
 		// A write from a row leaves a draft and typed arguments where they are.
@@ -337,6 +339,10 @@ void DynamicConfiguratorBinding::mutationAccepted(const std::shared_ptr<DynamicV
 		} else {
 			if (state->losing)
 				state->losing();
+			if (!alive)
+				return;
+			if (state->retired)
+				continue;
 			state->view.invalidateData();
 		}
 		state->staleData = state->dirty = true;
@@ -845,6 +851,13 @@ struct DynamicConfiguratorProvider::Impl {
 	// edits wait for its next read, and a call's arguments are offered.
 	void outdate()
 	{
+		// An open cell is closed first, as when the link ends: what is no value of the type goes back
+		// to what stood there, and the panel says so.
+		if (const auto guard = q; guard && category != 0 && !busy()) {
+			Q_EMIT guard->detailsClosing();
+			if (!guard || !state || state->retired)
+				return;
+		}
 		if (category == 1) {
 			if (!state->view.editing() || busy()) {
 				holdTexts();
