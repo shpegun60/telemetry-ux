@@ -118,6 +118,11 @@ Dialog {
                 dialog.refused(problem)
         }
     }
+    // Another kind may be somebody else's: who asks is chosen anew with each question, before it is told.
+    Connections {
+        target: dialog.files
+        function onQuestionChanged() { Panels.look() }
+    }
     // Only the one that asks listens, so `files` knows when nobody is there to ask.
     Connections {
         target: dialog.asks ? dialog.files : null

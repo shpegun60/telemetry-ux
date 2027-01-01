@@ -385,6 +385,68 @@ void asksAlone()
 		content->setEditing(true);
 		CHECK(content->overwrite(0, "@") && shown.window->close() && shown.quiet());
 	}
+	{
+		// One that asks about writes alone, in a window of its own that has the keys, beside the panels in another: each kind is asked by whoever takes it, also one after the other.
+		Shown shown(row + QStringLiteral(R"(
+    property alias second: second
+    TelemetryWindow { id: second; objectName: "second"; width: 600; height: 300; visible: true
+        TelemetryFilesQuestion { files: dev.files; kinds: ["write"] } })"), {.who = Who::Store, .more = changes});
+		(void)changed(shown);
+		auto* second = shown.root->findChild<QQuickWindow*>(QStringLiteral("second"));
+		const auto at = [](QQuickWindow* window, const char* name) { return visual(window->contentItem(), name); };
+		CHECK(second);
+		second->requestActivate();
+		CHECK(await([&] { return QGuiApplication::focusWindow() == second; }));
+		calm(second);
+		CHECK(shown.files->replaceCopy(files::plan));
+		const bool asked = await([&] { return at(shown.window, "filesQuestionReplace"); }, 3000);
+		if (!asked)
+			std::printf("  a question of the other kind has nobody: %s\n", qPrintable(shown.files->question().value(QStringLiteral("what")).toString()));
+		CHECK(asked && !at(second, "filesQuestionCancel"));
+		// It waits behind that one, and is asked where its own kind is.
+		CHECK(shown.files->write(files::plan));
+		settled();
+		shown.click("filesQuestionCancel");
+		CHECK(await([&] { return at(second, "filesQuestionWrite") && !at(shown.window, "filesQuestionCancel"); }));
+		// It stays there, wherever the person goes.
+		shown.window->requestActivate();
+		CHECK(await([&] { return QGuiApplication::focusWindow() == shown.window; }));
+		QTest::qWait(100);
+		CHECK(at(second, "filesQuestionWrite") && !at(shown.window, "filesQuestionWrite"));
+		CHECK(shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel) && await([&] { return !at(second, "filesQuestionWrite"); }) && shown.quiet());
+	}
+	{
+		// Alone with its own kind: another one has nobody, and that is said at once, as in a program that asks nothing. What comes after it is not held up.
+		Shown shown(QStringLiteral("    TelemetryFilesQuestion { files: dev.files; kinds: ['write'] }\n"
+		                           "    Connections { target: dev.files; function onRefused(why) { root.told = root.told.concat([why]) } }"),
+		            {.who = Who::Store, .more = changes});
+		(void)changed(shown);
+		const bool taken = shown.files->replaceCopy(files::plan);
+		std::printf("  %s\n", qPrintable(shown.files->problem()));
+		CHECK(!taken && shown.files->question().isEmpty() && shown.files->problem().endsWith(QStringLiteral("nothing in this program asks what becomes of it.")));
+		CHECK(await([&] { return shown.logged().join(QLatin1Char('\n')).contains(shown.files->problem()); }, 3000));
+		CHECK(shown.files->write(files::plan) && await([&] { return shown.item("filesQuestionWrite"); }));
+		settled();
+		// One that is ordered while another is asked about hears no "false": it is said when its turn comes.
+		CHECK(shown.files->replaceCopy(files::plan));
+		shown.click("filesQuestionCancel");
+		CHECK(await([&] { return shown.root->property("told").toStringList().size() == 1; }, 3000) && shown.files->question().isEmpty() && shown.quiet());
+	}
+	{
+		// The window that asked about writes closes, and the other, which asks about copies, is there still: the write has nobody, and the copy has its turn.
+		Shown shown(QStringLiteral(R"(    property alias second: second
+    TelemetryFilesQuestion { files: dev.files; kinds: ["copy"] }
+    TelemetryWindow { id: second; objectName: "second"; width: 600; height: 300; visible: true
+        TelemetryFilesQuestion { files: dev.files; kinds: ["write"] } })"), {.who = Who::Store, .more = changes});
+		(void)changed(shown);
+		auto* second = shown.root->findChild<QQuickWindow*>(QStringLiteral("second"));
+		CHECK(second && shown.files->write(files::plan) && await([&] { return visual(second->contentItem(), "filesQuestionWrite"); }));
+		CHECK(shown.files->replaceCopy(files::plan));
+		second->close();
+		CHECK(await([&] { return shown.item("filesQuestionReplace"); }, 3000) && shown.files->problem().contains(QStringLiteral("nobody is there any more")));
+		shown.click("filesQuestionCancel");
+		CHECK(shown.quiet());
+	}
 	// With a panel that asks too there is one question, where the keys are.
 	Shown shown(row + QStringLiteral("\n    TelemetryFilesQuestion { files: dev.files }"), {.who = Who::Store, .more = changes});
 	(void)changed(shown);

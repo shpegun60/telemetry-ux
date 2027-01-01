@@ -234,7 +234,7 @@ Q_SIGNALS:
 	// A file that a call here took has come to its end; problem is "" when it went well.
 	void finished(const QString& path, const QString& problem);
 	// A way on that was pressed among the problems, or in a list of transfers, or a write(path) of a button that names no copy, came to nothing: why, a sentence; and the place
-	// of the copy that it was about, where that is known. The panels say it.
+	// of the copy that it was about, where that is known. So is what was taken while another was asked about, when its turn comes and nobody here asks its kind. The panels say it.
 	void refused(const QString& why, const QString& copy);
 	// The device has another firmware than the one its copied descriptor is from; or it is another device, where it does not say which one it is. That copy is kept as a device version:
 	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
@@ -421,7 +421,7 @@ private:
 	QString place() const;
 	void read(const Wanted& wanted, const QString& folder, const Stand& stand, bool beside);
 	void save(const Wanted& wanted);
-	void ask(Wanted wanted, const Stand& stand, QVariantMap facts);
+	void ask(Wanted wanted, const Stand& stand, QVariantMap facts, const QString& nobody);
 	// Whoever asks is gone, and those behind the question would wait for ever.
 	void leftAlone();
 	// On the disk; and with the edits of its tab.

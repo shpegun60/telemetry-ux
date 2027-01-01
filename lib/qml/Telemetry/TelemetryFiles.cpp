@@ -494,14 +494,8 @@ bool TelemetryFiles::refuse(const QString& why)
 {
 	const QPointer<TelemetryFiles> alive(this);
 	// Pressed again and again it is one line that counts.
-	if (!why.isEmpty() && says_) {
-		LogEvent line;
-		line.severity = Severity::Error;
-		line.source = tr("Files");
-		line.text = why;
-		line.join = true;
-		log_.lines()->post(std::move(line));
-	}
+	if (!why.isEmpty() && says_)
+		log_.lines()->post({.severity = Severity::Error, .source = tr("Files"), .text = why, .join = true});
 	if (!alive)
 		return false;
 	refusal_ = why;
@@ -852,8 +846,9 @@ void TelemetryFiles::decide(Wanted wanted)
 		return read(wanted, folder, stand, false);
 	if (wanted.how == How::Open)
 		return beside();
+	const auto nobody = tr("its copy on this computer was changed, and nothing in this program asks what becomes of it");
 	if (!asksHere())
-		return giveUp(wanted, tr("its copy on this computer was changed, and nothing in this program asks what becomes of it"));
+		return giveUp(wanted, nobody);
 	auto facts = stand.state;
 	const auto* content = stand.edited ? opened()->contentFor(file) : nullptr;
 	facts.insert(QVariantMap{{QStringLiteral("what"), QStringLiteral("copy")},
@@ -865,7 +860,7 @@ void TelemetryFiles::decide(Wanted wanted)
 	                                                                                      : stand.state.value(QStringLiteral("differs"))}});
 	if (unsaid())
 		facts.insert(QStringLiteral("unsure"), unsureOf(file, path));
-	ask(std::move(wanted), stand, std::move(facts));
+	ask(std::move(wanted), stand, std::move(facts), nobody);
 }
 
 void TelemetryFiles::decideInto(Wanted wanted)
@@ -891,16 +886,16 @@ void TelemetryFiles::decideInto(Wanted wanted)
 	}
 	if (stand.files.isEmpty())
 		return save(wanted);
+	const auto nobody = stand.files.size() == 1 ? tr("one of them is in %1 already, and nothing in this program asks what becomes of it").arg(nativeOf(wanted.folder))
+	                                            : tr("%L1 of them are in %2 already, and nothing in this program asks what becomes of them").arg(stand.files.size()).arg(nativeOf(wanted.folder));
 	if (!asksHere())
-		return giveUp(wanted, stand.files.size() == 1 ? tr("one of them is in %1 already, and nothing in this program asks what becomes of it").arg(nativeOf(wanted.folder))
-		                                              : tr("%L1 of them are in %2 already, and nothing in this program asks what becomes of them")
-		                                                    .arg(stand.files.size()).arg(nativeOf(wanted.folder)));
+		return giveUp(wanted, nobody);
 	QVariantMap facts{{QStringLiteral("what"), QStringLiteral("files")},
 	                  {QStringLiteral("folder"), wanted.folder},
 	                  {QStringLiteral("total"), wanted.paths.size()},
 	                  {QStringLiteral("since"), wanted.asked},
 	                  {QStringLiteral("files"), stand.files}};
-	ask(std::move(wanted), stand, std::move(facts));
+	ask(std::move(wanted), stand, std::move(facts), nobody);
 }
 
 TelemetryFiles::Stand TelemetryFiles::diskStand(const QString& file, const QString& path)
@@ -929,7 +924,7 @@ bool TelemetryFiles::asksHere() const
 	return receivers(SIGNAL(asked(QVariantMap))) > 0;
 }
 
-void TelemetryFiles::ask(Wanted wanted, const Stand& stand, QVariantMap facts)
+void TelemetryFiles::ask(Wanted wanted, const Stand& stand, QVariantMap facts, const QString& nobody)
 {
 	// Somebody is at it: what is read by itself has its turn again after the answer.
 	const QPointer<TelemetryFiles> alive(this);
@@ -959,13 +954,39 @@ void TelemetryFiles::ask(Wanted wanted, const Stand& stand, QVariantMap facts)
 		if (alive)
 			next();
 	});
+	const int number = numbers_;
 	Q_EMIT questionChanged();
+	if (!alive || question_.value(QStringLiteral("number")).toInt() != number || asksHere())
+		return;
+	// Who would ask takes other kinds, and has let go of this one: it is as where nobody asks. What waits behind it has its turn.
+	const auto left = takeQuestion();
+	Q_EMIT questionChanged();
+	if (!alive)
+		return;
+	const bool heard = left.button || (left.number != 0 && left.number == calling_);
+	giveUp(left, nobody);
+	if (alive && !heard)
+		Q_EMIT refused(notBegun(left, nobody), {});
 }
 
 void TelemetryFiles::leftAlone()
 {
-	if (!question_.isEmpty() && !asksHere())
-		drop(tr("nobody is there any more to answer what is asked about it"));
+	if (question_.isEmpty() || asksHere())
+		return;
+	const auto why = tr("nobody is there any more to answer what is asked about it");
+	const QPointer<TelemetryFiles> alive(this);
+	auto left = takeQuestion();
+	Q_EMIT questionChanged();
+	if (!alive)
+		return;
+	// Another kind may still have somebody: what waits has its turn then.
+	if (!asksHere()) {
+		waiting_.prepend(std::move(left));
+		return drop(why);
+	}
+	giveUp(left, why);
+	if (alive)
+		next();
 }
 
 // Not here: it may come from the middle of whoever goes.
@@ -1778,8 +1799,9 @@ void TelemetryFiles::decideWrite(Wanted wanted)
 	const auto stand = standOf(file, path);
 	if (wanted.answered && (wanted.putBack || *wanted.answered == stand))
 		return begin(wanted, folder, stand);
+	const auto nobody = tr("each write to the device is asked about, and nothing in this program asks");
 	if (!asksHere())
-		return giveUp(wanted, tr("each write to the device is asked about, and nothing in this program asks"));
+		return giveUp(wanted, nobody);
 	// The one that was meant is another than the one of this folder: it does not go, and whyNotWrite() says why.
 	const auto meant = wanted.copy.isEmpty() ? file : placeNow(here(), wanted.copy);
 	const bool apart = !samePlace(meant, file);
@@ -1827,7 +1849,7 @@ void TelemetryFiles::decideWrite(Wanted wanted)
 		facts.insert(QStringLiteral("other"), !last.putBack && last.touched && !apart && (stand.edited || !stand.sum.isEmpty()) && (stand.edited ? QCryptographicHash::hash(stand.bytes, QCryptographicHash::Sha256) : stand.sum) != QCryptographicHash::hash(last.sent.bytes, QCryptographicHash::Sha256));
 	}
 	wanted.answered.reset();
-	ask(std::move(wanted), stand, std::move(facts));
+	ask(std::move(wanted), stand, std::move(facts), nobody);
 }
 
 // It was ordered, of these very bytes.

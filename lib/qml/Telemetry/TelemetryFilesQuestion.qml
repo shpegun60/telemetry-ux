@@ -5,7 +5,8 @@
 //
 // - It asks before a copy goes to the device, each time, before a changed copy is replaced, and before files that are there are written over. Where
 //   nobody asks, those calls are `false` and nothing is done.
-// - `kinds` are those it asks: a program that has a window of its own for some of them names the others, ["write"].
+// - `kinds` are those it asks: a program that has a window of its own for some of them names the others, ["write"]. One that nobody here
+//   takes, no panel and no `asked` of the program's own, is as where nobody asks.
 // - With a panel that asks too there is still one question: it comes in the window that had the keys last.
 // - refused(words): what was pressed could not be begun, and why, as `files.problem` has it. closed(): it has gone.
 //
@@ -42,6 +43,8 @@ Item {
         readonly property bool minimal: question.Window.visibility === Window.Minimized
         readonly property bool active: !!question.Window.activeFocusItem
         readonly property bool mayAsk: true
+        readonly property var kinds: question.kinds
+        onKindsChanged: Panels.look()
         property int touched: 0
         onFilesChanged: Panels.look()
         onThereChanged: Panels.look()
