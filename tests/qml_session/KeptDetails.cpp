@@ -1071,6 +1071,28 @@ void outdatedByOthers()
 		check("read again", push(bench, "refreshButton") && editor(bench, "gain") == QStringLiteral("4.25") && editor(bench, "enabled") == QStringLiteral("false") && bench.text("gain", Note) == QStringLiteral("Not applied \u00b7 device holds 1.5") && bench.status() == QStringLiteral("Edited, not applied \u00b7 1 change"), bench);
 		check("applied", push(bench, "applyButton") && config.gain == 4.25F && !config.enabled, bench);
 	}
+	// And where a program picks something else, asking nobody, the Log has it.
+	{
+		Bench bench;
+		bench.pick("device/Config");
+		bench.type("gain", "4.5");
+		batch(bench);
+		bench.pick("control/Start");
+		check("an edit that is left", logged(bench).filter(QStringLiteral("typed and not sent")).filter(QStringLiteral("device/Config.gain = 4.5")).size() == 1 && !offers(bench), bench);
+	}
+	// The same Command again, by a program: not sent as it starts over what was typed, until that is left out.
+	{
+		Bench bench;
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		batch(bench);
+		bench.pick("control/Start");
+		const auto before = starts;
+		check("the same one again", !bench.provider->executeCommand() && starts == before, bench);
+		CHECK(bench.provider->dropTyped() && bench.provider->executeCommand());
+		bench.settle();
+		check("as it starts", starts == before + 1 && startedAt == 0, bench);
+	}
 	{
 		Bench bench;
 		bench.pick("device/Config");

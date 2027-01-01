@@ -12,8 +12,13 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 ## Not released yet
 
-Compatible: an application changes nothing, but one that reads a Field again with `refresh()` after something else has changed the device, while
-an edit of that Field was not applied: what was typed stands over the values of that read now, and `cancelEdit()` leaves what the device holds.
+Compatible: an application changes nothing, but where something else changes the device while what was typed in its provider has not been sent. That is not dropped any more:
+
+- A Field is read again with `refresh()`: what was typed stands over the values of that read, and `editing()` is true. `cancelEdit()` leaves what the device holds.
+- The same Command or Service is picked again: `executeCommand()` and `callService()` send nothing and are false as long as the arguments typed before wait and nothing else was typed.
+  For a call as it starts write `provider.dropTyped()` first, and `provider.useTyped()` for one with those arguments.
+
+What is new:
 
 - **The time under a plot is a clock's on the wall, also over the day the clocks change.** All of an axis had the distance from UTC of its right end: in a recording
   from 24 to 26 October 2026 "12:00" of the first day stood at 13:00, and its day began at 01:00, an hour beside the cursor, which was right. Each mark has the distance of
@@ -22,7 +27,7 @@ an edit of that Field was not applied: what was typed stands over the values of 
   changed: its time was a clock's all along, and the seconds since the start beside it tell the two 02:30 of that night apart.
 - **What you typed stays yours when something else changes the device.** A Batch, or a Command from another place, took the arguments typed for a Command or a Service without a word, and
   a Field's edit, not applied, stood in the table like a value that was read. *Details* says it now: "Typed and not sent: (2000, 7) · something else has changed the device since", with *Put it in*, and of an edit
-  "Read, then Apply": it waits for that read and stands over what the device holds. In code the provider is `editing()` after that read too: `cancelEdit()` leaves the values that the device holds.
+  "Read, then Apply": it waits for that read and stands over what the device holds.
 - ***Leave it out*, beside *Put it in*.** What was typed before a break, on a device that does not say which one it is, went only by being put in or by another value. Left out it is in the Log, and the
   Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
 - ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is

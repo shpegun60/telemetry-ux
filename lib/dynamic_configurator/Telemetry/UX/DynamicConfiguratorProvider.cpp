@@ -7639,7 +7639,9 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 		return false;
 	}
 	p->updating = true;
-	p->waiting = {};
+	// An edit that something else has outdated is in the Log, as a call's arguments are.
+	if (const auto left = std::exchange(p->waiting, {}); left.outdated)
+		p->tellTyped({left.typed, {}, {}, p->who, true}, 1, p->selection, left.typed);
 	// The same one again keeps what waits beside it; with another it is in the Log.
 	if (p->category != category || p->selection != endpoint.value(QStringLiteral("path")).toString())
 		p->leaveTyped();
