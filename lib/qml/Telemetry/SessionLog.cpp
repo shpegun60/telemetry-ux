@@ -45,7 +45,7 @@ SessionLog::SessionLog(TelemetrySession& session, bool again, TelemetryLog* prog
 	auto* connection = session.connection();
 	there_ = connection->ready() || connection->filesOnly();
 	named_ = there_;
-	log_.lines()->setDevice(session.deviceName());
+	log_.lines()->setDevice(session.shownName());
 	// Before the problems hear of it: a connection that is back is said as that, not as the end of a problem.
 	connect(connection, &ConnectionSession::stateChanged, this, &SessionLog::look);
 	connection_ = log_.follow(connection);
@@ -111,7 +111,7 @@ void SessionLog::look()
 		// Of a device that comes and goes one line counts the breaks and says that it is back.
 		named_ = connection_->repeats();
 		if (named_)
-			return log_.lines()->setDevice(session_.deviceName());
+			return log_.lines()->setDevice(session_.shownName());
 		say(Severity::Info, TelemetryLog::tr("Connected"), QStringLiteral("connection:%1").arg(++connections_));
 		name();
 		return;
@@ -137,7 +137,7 @@ void SessionLog::look()
 // It says its name a moment after it is connected: the same line has it then.
 void SessionLog::name()
 {
-	const auto device = session_.deviceName();
+	const auto device = session_.shownName();
 	if (device.isEmpty())
 		return;
 	const QPointer<SessionLog> alive(this);

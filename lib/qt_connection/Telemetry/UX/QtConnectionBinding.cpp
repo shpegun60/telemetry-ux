@@ -1,5 +1,6 @@
 // One session-owned view registry with automatic retirement and rebinding. MIT.
 #include "QtConnectionBinding.hpp"
+#include "DeviceHere.hpp"
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/DynamicWatchlist.hpp>
 #include <Telemetry/UX/DynamicBatch.hpp>
@@ -106,8 +107,8 @@ BatchSource batchSource(integration::qt::ConnectionSession* value)
 // Which device it is, for what a provider keeps over a break.
 void tellDevice(const integration::qt::ConnectionSession& session, DynamicConfiguratorProvider& provider)
 {
-	provider.setDeviceIdentity(session.deviceId(), session.deviceName(),
-	                           session.identityState() == integration::qt::ConnectionSession::IdentityState::Reading);
+	const auto here = deviceHere(session);
+	provider.setDeviceIdentity(here.id, here.name, here.reading);
 }
 } // namespace
 

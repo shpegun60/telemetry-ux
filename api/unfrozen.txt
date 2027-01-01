@@ -10,6 +10,8 @@
 # Which device it is (1.10.0), and what was typed before a break on one that does not say: until somebody with
 # two devices of one kind has worked with it.
 header Telemetry/UX/SameDevice.hpp
+header Telemetry/UX/DeviceHere.hpp
+member Telemetry Telemetry/TelemetrySession 1.0 property shownName*
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 

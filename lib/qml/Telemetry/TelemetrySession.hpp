@@ -96,6 +96,9 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY stateChanged)
 	// The name the device says it has; empty when it says none.
 	Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
+	// What it is called, for people: for a window's title or a line. Every panel and the log
+	// call it so. "" where it has no name. May still change.
+	Q_PROPERTY(QString shownName READ shownName NOTIFY deviceChanged)
 	// The paths that elements of this session name - fields, arrays, Commands,
 	// Services, a plot's curves, a recorder's values - and the device connected
 	// now does not have, or has as something else (the element's own problem
@@ -214,6 +217,7 @@ public:
 	QString lookingFor() const;
 	Status status() const;
 	QString deviceName() const;
+	QString shownName() const;
 	QStringList missing() const;
 	QString types() const;
 	void setTypes(const QString& name);

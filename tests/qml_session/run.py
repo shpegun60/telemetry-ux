@@ -8,10 +8,23 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'support'))
 from installed import ROOT, Installed
+from one_name import outside
 
 EXAMPLE = ROOT / 'examples/qml_session'
+# Where the name that the device says is the right one.
+SAYS = {
+    'lib/qt_connection/Telemetry/UX/DeviceHere.cpp': [('.name = session.deviceName()', 'the one place')],
+    'lib/qt_connection/Telemetry/UX/DeviceFileTransfers.cpp': [('session.deviceName().simplified()', "the device's folder is called as the device calls itself")],
+    'lib/qml/Telemetry/TelemetrySession.cpp': [('return session_.deviceName();', 'TelemetrySession.deviceName'),
+                                               ('described(session_.deviceName()', 'TelemetrySession.device: what the device says of itself')],
+    'lib/dynamic_configurator/Telemetry/UX/DynamicConfiguratorProvider.cpp': [('"# device: %1"', "the provider's, which is told shownName")],
+    'lib/qml/Telemetry/TelemetryConnectionBar.qml': [('name: bar.session.deviceName', "the device's own, kept with the address")],
+}
 
 with Installed(__doc__) as check:
+    past = outside(ROOT, ['lib'], SAYS)
+    if past:
+        raise RuntimeError("A device's name is taken past deviceHere() and shownName:\n" + '\n'.join(past))
     for name, source in (('example', EXAMPLE), ('check', HERE)):
         build = check.build(name, source)
         if 'Qt6Sql' in (build / 'build.ninja').read_text(encoding='utf8'):

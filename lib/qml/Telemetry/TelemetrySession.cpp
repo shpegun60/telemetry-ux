@@ -11,6 +11,7 @@
 #include "TelemetryFiles.hpp"
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/DeviceHere.hpp>
 #include <Telemetry/UX/NumberArrays.hpp>
 #include <Telemetry/UX/SessionProblems.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
@@ -82,7 +83,7 @@ TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
 	connect(&again_, &LookAgain::due, this, &TelemetrySession::tryAgain);
 	connect(&own_->quiet, &QuietClose::closingChanged, this, [this] { refuse({}); });
 	// The panels' words name the device once it has said its name.
-	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
+	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(shownName()); });
 }
 
 TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBinding& binding, DynamicConfiguratorProvider& provider,
@@ -575,6 +576,11 @@ QString TelemetrySession::deviceName() const
 	return session_.deviceName();
 }
 
+QString TelemetrySession::shownName() const
+{
+	return deviceHere(session_).shown();
+}
+
 DynamicConfiguratorProvider* TelemetrySession::provider() const
 {
 	return provider_;
@@ -807,7 +813,7 @@ void TelemetrySession::note()
 		return;
 	wentFrom_ = askedAt_;
 	// "serial:COM6" is COM6 to a person, "tcp:10.0.0.5:5577" is 10.0.0.5:5577.
-	const auto name = deviceName(), target = session_.target();
+	const auto name = shownName(), target = session_.target();
 	const auto where = target.mid(target.indexOf(QLatin1Char(':')) + 1);
 	went_ = name.isEmpty() ? where : tr("%1 on %2").arg(name, where);
 }
@@ -878,11 +884,11 @@ void TelemetrySession::close()
 DynamicConfiguratorProvider* TelemetrySession::newProvider()
 {
 	auto* provider = binding_.createProvider();
-	provider->setDeviceName(deviceName());
+	provider->setDeviceName(shownName());
 	log()->follow(provider);
 	sessionLog_->follow(provider);
 	connect(this, &TelemetrySession::deviceChanged, provider,
-	        [this, provider] { provider->setDeviceName(deviceName()); });
+	        [this, provider] { provider->setDeviceName(shownName()); });
 	return provider;
 }
 

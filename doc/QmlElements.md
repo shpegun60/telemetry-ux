@@ -155,6 +155,8 @@ worse than none: they are one device to the program then, and what was typed for
 
 In the library's own code there is one function for the question, `sameDevice()` in [`SameDevice.hpp`](../lib/core/Telemetry/UX/SameDevice.hpp). Whoever keeps something of a
 device that can act on one asks it, and compares neither fingerprints nor addresses for that.
+And one for what a device is called, `deviceHere()` in [`DeviceHere.hpp`](../lib/qt_connection/Telemetry/UX/DeviceHere.hpp) with `shown()` and `words()` of what it gives. Nobody takes the
+name from a connection beside it; [`tests/support/one_name.py`](../tests/support/one_name.py) finds who does.
 
 ### Only one firmware
 

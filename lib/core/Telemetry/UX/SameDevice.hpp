@@ -27,7 +27,13 @@ struct DeviceSaid {
 	QString description{}; // its description's fingerprint
 	// It has not said yet: ask again once it has.
 	bool reading = false;
-	QString words() const { return name.isEmpty() ? id : name; } // "" for one that says neither
+	// What it is called, wherever a person reads it; "" for one without a name. Nobody asks
+	// the device's own name for that, and nobody fills this by hand: deviceHere() does, in
+	// <Telemetry/UX/DeviceHere.hpp>.
+	QString shown() const { return name; }
+	// ... and where something has to stand there: the ID of one without a name; "" for one
+	// that says neither.
+	QString words() const { return shown().isEmpty() ? id : shown(); }
 };
 
 enum class SameDevice {

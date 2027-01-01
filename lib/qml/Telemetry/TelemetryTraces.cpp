@@ -6,6 +6,7 @@
  */
 #include "TelemetryTraces.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/DeviceHere.hpp>
 #include <Telemetry/UX/TraceDescription.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QTimer>
@@ -87,10 +88,10 @@ void TelemetryTraces::named()
 	const auto* connection = session() ? session()->connection() : nullptr;
 	if (!connection || !connection->ready())
 		return;
-	const auto state = connection->identityState();
+	auto here = deviceHere(*connection);
 	// One that cannot be read has not said which one it is either.
-	traces_.setDevice({connection->deviceId(), connection->deviceName(), {}, state == Identity::Reading || state == Identity::Unreadable},
-	                  connection->storage()->inspector.session());
+	here.reading = here.reading || connection->identityState() == Identity::Unreadable;
+	traces_.setDevice(here, connection->storage()->inspector.session());
 }
 
 void TelemetryTraces::lost()

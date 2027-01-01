@@ -590,7 +590,7 @@ ThemedPane {
             width: own.said
             height: Math.max(Type.controlHeight, own.stateAlone ? implicitHeight : 0)
             readonly property string words: !bar.session ? ""
-                : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
+                : own.connected ? (bar.session.shownName.length > 0 ? qsTr("Connected to %1").arg(bar.session.shownName)
                                    : own.naming ? qsTr("Connected") : qsTr("Connected, no name"))
                 : bar.session.lookingFor.length > 0 ? qsTr("Looking for %1…").arg(bar.session.lookingFor)
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))

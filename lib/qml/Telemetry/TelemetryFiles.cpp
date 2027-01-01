@@ -9,6 +9,7 @@
 #include "TelemetryLog.hpp"
 #include "TelemetrySession.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
+#include <Telemetry/UX/DeviceHere.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/TelemetryCodecs.hpp>
@@ -1538,7 +1539,7 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 
 DeviceSaid TelemetryFiles::here() const
 {
-	return {connection_.deviceId(), connection_.deviceName(), {}, connection_.identityState() == ConnectionSession::IdentityState::Reading};
+	return deviceHere(connection_);
 }
 
 QString TelemetryFiles::place() const

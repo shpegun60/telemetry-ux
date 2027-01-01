@@ -336,6 +336,7 @@ header Telemetry/UX/DeviceBytes.hpp
 header Telemetry/UX/DeviceFileLive.hpp
 header Telemetry/UX/DeviceFileTransfers.hpp
 header Telemetry/UX/DeviceFilesModel.hpp
+header Telemetry/UX/DeviceHere.hpp
 header Telemetry/UX/DeviceTree.hpp
 header Telemetry/UX/DynamicBatch.hpp
 header Telemetry/UX/DynamicConfiguratorBinding.hpp
@@ -727,6 +728,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 property reconnectInterval: int
 member Telemetry Telemetry/TelemetrySession 1.0 property refused: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property savable: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property saved: bool readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property shownName: QString readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property status: telemetry::ux::states::Status readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property trying: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property types: QString

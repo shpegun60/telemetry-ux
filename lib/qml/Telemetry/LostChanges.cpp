@@ -7,6 +7,7 @@
 #include "LostChanges.hpp"
 #include "TelemetryLog.hpp"
 #include "TelemetrySession.hpp"
+#include <Telemetry/UX/DeviceHere.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
@@ -279,7 +280,8 @@ void LostChanges::look()
 	using Identity = ConnectionSession::IdentityState;
 	const auto identity = connection->identityState();
 	telling_ = identity == Identity::Reading;
-	const DeviceSaid now{connection->deviceId(), connection->deviceName(), {}, telling_ || identity == Identity::Unreadable};
+	auto now = deviceHere(*connection);
+	now.reading = telling_ || identity == Identity::Unreadable;
 	const bool another = storage != storage_.lock();
 	// A connection has one device: it says once which one it is, and may change its name.
 	if (another || here_.reading || here_.id == now.id)

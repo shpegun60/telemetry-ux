@@ -6,6 +6,7 @@ if(NOT TARGET Telemetry::qt_connection)
 endif()
 add_library(telemetry_ux_qt_connection STATIC
     Telemetry/UX/QtConnectionBinding.cpp Telemetry/UX/QtConnectionBinding.hpp
+    Telemetry/UX/DeviceHere.cpp Telemetry/UX/DeviceHere.hpp
     Telemetry/UX/DeviceFilesModel.cpp Telemetry/UX/DeviceFilesModel.hpp
     Telemetry/UX/DeviceFileTransfers.cpp Telemetry/UX/DeviceFileTransfers.hpp
     Telemetry/UX/DescriptorContent.cpp Telemetry/UX/DescriptorContent.hpp
@@ -42,7 +43,7 @@ install(TARGETS telemetry_ux_qt_connection EXPORT TelemetryUXConnectionTargets
 install(EXPORT TelemetryUXConnectionTargets NAMESPACE TelemetryUX::
     DESTINATION "${_telemetry_ux_package_dir}")
 install(FILES
-    Telemetry/UX/QtConnectionBinding.hpp Telemetry/UX/DeviceFilesModel.hpp Telemetry/UX/DeviceFileTransfers.hpp
+    Telemetry/UX/QtConnectionBinding.hpp Telemetry/UX/DeviceHere.hpp Telemetry/UX/DeviceFilesModel.hpp Telemetry/UX/DeviceFileTransfers.hpp
     Telemetry/UX/DescriptorContent.hpp Telemetry/UX/TelemetryCodecs.hpp Telemetry/UX/ValuesContent.hpp
     Telemetry/UX/DeviceFileLive.hpp Telemetry/UX/CapabilityContent.hpp Telemetry/UX/ModbusMapContent.hpp
     Telemetry/UX/FileStatusWords.hpp
