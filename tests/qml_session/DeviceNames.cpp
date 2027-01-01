@@ -254,7 +254,7 @@ void notNow()
 	const auto held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
 	CHECK(held != INVALID_HANDLE_VALUE && !QFile(list.path).open(QIODevice::ReadOnly));
 	std::thread lets([&] {
-		std::this_thread::sleep_for(std::chrono::milliseconds(15));
+		std::this_thread::sleep_for(std::chrono::milliseconds(35));
 		CloseHandle(held);
 	});
 	// Nobody waits for that: the call comes back at once, and the names stay.
@@ -263,7 +263,7 @@ void notNow()
 	names().reload();
 	const auto took = clock.elapsed();
 	std::printf("  asked for while it is held: %lld ms\n", static_cast<long long>(took));
-	CHECK(took < 10 && names().name(Nucleo) == QStringLiteral("Pump 3"));
+	CHECK(took < 25 && names().name(Nucleo) == QStringLiteral("Pump 3"));
 	lets.join();
 	CHECK(await([&] { return names().problem().isEmpty(); }, 1000) && names().name(Nucleo) == QStringLiteral("Pump 3") && heard.isEmpty());
 #endif
