@@ -196,6 +196,9 @@ void refused()
 	// A space of no width, a blank sign of Braille, a letter of Korean that draws nothing, marks for the layout and for how an emoji is drawn.
 	for (const auto* blank : {u"\u200B", u"\u2800", u"\u3164", u"\u2060\u00AD", u"\uFE0F", u"\u200E\u2800\u200B"})
 		CHECK(names().setName(Nucleo, QString::fromUtf16(blank)) == QStringLiteral("nothing of it can be seen"));
+	// What turns the text after it round: the ID beside it would stand the other way about.
+	for (const auto* turns : {u"Pump \u202E3", u"\u202APump", u"\u2067Pump 3\u2069"})
+		CHECK(names().setName(Nucleo, QString::fromUtf16(turns)) == QStringLiteral("it holds a mark that turns the text after it round"));
 	for (const auto* seen : {u"3", u"\u041D\u0430\u0441\u043E\u0441 3", u"\U0001F6B0", u"\u2708\uFE0F", u"a\u200Bb", u"\u30DD\u30F3\u30D7", u"%1"})
 		CHECK(ux::DeviceNames::problemOf(QString::fromUtf16(seen)).isEmpty());
 	CHECK(!QFileInfo::exists(list.path) && names().setName(Nucleo, QString(32, QChar(0x0416))).isEmpty());
@@ -254,9 +257,15 @@ void notNow()
 		std::this_thread::sleep_for(std::chrono::milliseconds(15));
 		CloseHandle(held);
 	});
+	// Nobody waits for that: the call comes back at once, and the names stay.
+	QElapsedTimer clock;
+	clock.start();
 	names().reload();
+	const auto took = clock.elapsed();
+	std::printf("  asked for while it is held: %lld ms\n", static_cast<long long>(took));
+	CHECK(took < 10 && names().name(Nucleo) == QStringLiteral("Pump 3"));
 	lets.join();
-	CHECK(names().problem().isEmpty() && names().name(Nucleo) == QStringLiteral("Pump 3") && heard.isEmpty());
+	CHECK(await([&] { return names().problem().isEmpty(); }, 1000) && names().name(Nucleo) == QStringLiteral("Pump 3") && heard.isEmpty());
 #endif
 	// For longer: a folder stands there.
 	CHECK(QFile::remove(list.path) && QDir().mkdir(list.path));
@@ -268,7 +277,7 @@ void notNow()
 	// And one that is taken away is away.
 	CHECK(QFile::remove(list.path));
 	names().reload();
-	CHECK(names().name(Nucleo).isEmpty() && names().problem().isEmpty());
+	CHECK(names().problem().isEmpty() && await([&] { return names().name(Nucleo).isEmpty(); }, 1500) && names().problem().isEmpty());
 }
 
 // Two programs write names of different devices at the same time, and one of them is ended in the middle: none is lost. A
@@ -413,6 +422,9 @@ void neverTheDevice()
 	CHECK(one.shown() == other.shown() && ux::sameDevice(one, other) == ux::SameDevice::No);
 	const ux::DeviceSaid renamed{.id = Nucleo, .name = QStringLiteral("Something else")};
 	CHECK(ux::sameDevice(one, renamed) == ux::SameDevice::Yes);
+	// A name of the device's own may have anything in it: what stands beside it reads the right way.
+	const ux::DeviceSaid turned{.id = Other, .name = QStringLiteral("Pump \u202E9"), .keeps = true};
+	CHECK(names().setName(Other, {}).isEmpty() && turned.shown() == QStringLiteral("Pump 9"));
 	// One that says an ID and no name is called by it, whole.
 	const ux::DeviceSaid quiet{.id = QStringLiteral("3B005C001251333239353333")};
 	CHECK(quiet.shown().isEmpty() && quiet.words() == quiet.id && quiet.sign().isEmpty());

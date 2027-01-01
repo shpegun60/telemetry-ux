@@ -9,7 +9,7 @@ ASKED = re.compile(r'(?i)\b(?:\w*(?:session|connection)\w*|device|dev)(?:\(\))?(
 # What a device says of itself, filled from a connection by hand.
 FILLED = re.compile(r'DeviceSaid\b[^;{]*\{[^}]*(?:deviceName|deviceId)\(\)\s*,')
 # A device's name in a sentence, and .arg() once more after it: that one goes into a "%1" that a person's name has in it.
-CHAINED = re.compile(r'\.arg\((?:[^()]|\([^()]*\))*\b(?:(?:deviceName|shownName|deviceTitle|titleDevice|lookingFor)\b|it\.device\b|(?:nameAndId|whose|shown|called)(?=\())(?:[^(),]|\([^()]*\))*\)\s*\.arg\(')
+CHAINED = re.compile(r'\.arg\((?:[^()]|\([^()]*\))*\b(?:(?:deviceName|shownName|deviceTitle|titleDevice|lookingFor|missingOn)\b|(?:it|owner)\.device\b|(?:nameAndId|whose|shown|called)(?=\())(?:[^(),]|\([^()]*\))*\)\s*\.arg\(')
 
 
 def chained(root, folders):

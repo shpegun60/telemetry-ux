@@ -22,8 +22,10 @@ constexpr int thisFormat = 1;
 // that it runs no more; of one that was ended as it began, and had not written down who it is, after this time.
 constexpr int turnWaitMs = 500, turnOverMs = 10000;
 constexpr int mostBytes = 64; // telemetry::protocol::identity::maxText
-// On Windows whoever replaces the file holds it for a moment. Read again at once, and then from time to time.
-constexpr int readTries = 5, readWaitMs = 10, readAgainMs = 1000, readAgainMost = 30;
+// On Windows whoever replaces the file holds it for a moment. Nobody waits for that in the window's thread: it is read
+// once more after a twentieth of a second, and then less and less often. A file that was there and is not is gone after
+// a fifth of one. Only who has pressed Rename waits, and no longer than five tries.
+constexpr int readTries = 5, readWaitMs = 10, readFirstMs = 50, readAgainMs = 1000, readAgainMost = 40, goneMs = 200;
 
 QString nameKey() { return QStringLiteral("name"); }
 QString namesKey() { return QStringLiteral("names"); }
@@ -55,8 +57,8 @@ Read readOnceNow(const QString& path)
 		return {{}, DeviceNames::tr("%1 is no list of names").arg(called)};
 	return {all, {}};
 }
-// known: it has been there.
-Read readFile(const QString& path, bool known)
+// Of a press. known: it has been there.
+Read readNow(const QString& path, bool known)
 {
 	for (int left = readTries;; --left) {
 		auto read = readOnceNow(path);
@@ -66,6 +68,12 @@ Read readFile(const QString& path, bool known)
 	}
 }
 // Whether it draws anything: spaces, marks for the layout, and a few letters that are blank, do not.
+// What turns the text after it round, or holds it in a direction until it is closed: a number beside the name, the ID for one,
+// would stand the other way about. A mark that is a letter's own direction (U+200E, U+200F, U+061C) does not.
+bool isTurning(QChar each)
+{
+	return (each >= QChar(0x202A) && each <= QChar(0x202E)) || (each >= QChar(0x2066) && each <= QChar(0x2069));
+}
 bool isSeen(char32_t each)
 {
 	switch (QChar::category(each)) {
@@ -104,7 +112,6 @@ QString ownFile()
 DeviceNames::DeviceNames() : file_(ownFile())
 {
 	again_.setSingleShot(true);
-	again_.setInterval(readAgainMs);
 	connect(&again_, &QTimer::timeout, this, [this] { read(); });
 }
 
@@ -147,14 +154,14 @@ void DeviceNames::setFile(const QString& path)
 	file_ = path;
 	there_ = false;
 	// Another list: nothing of the one before is known in it.
-	againLeft_ = readAgainMost;
+	misses_ = 0;
 	if (!read(false))
 		take({});
 }
 
 void DeviceNames::reload()
 {
-	againLeft_ = readAgainMost;
+	misses_ = 0;
 	read();
 }
 
@@ -163,16 +170,24 @@ bool DeviceNames::read(bool keeps)
 {
 	read_ = true;
 	again_.stop();
-	const auto now = readFile(file_, there_);
-	if (now.problem.isEmpty()) {
+	const auto now = readOnceNow(file_);
+	// It was there a moment ago.
+	const bool missing = now.passes && now.problem.isEmpty() && there_;
+	if (missing && !missing_.isValid())
+		missing_.start();
+	if (now.problem.isEmpty() && (!missing || missing_.elapsed() >= goneMs)) {
 		there_ = !now.passes && !file_.isEmpty();
 		say({});
+		missing_.invalidate();
 		take(namesIn(now.all));
 		return true;
 	}
-	if (now.passes && againLeft_-- > 0)
-		again_.start();
-	say(now.problem);
+	if (now.passes && misses_ < readAgainMost)
+		again_.start(std::min(readAgainMs, readFirstMs << std::min(misses_++, 5)));
+	if (!missing) {
+		missing_.invalidate();
+		say(now.problem);
+	}
 	return keeps;
 }
 
@@ -212,7 +227,7 @@ QString DeviceNames::setName(const QString& id, const QString& name)
 	if (!turn.tryLock(turnWaitMs))
 		return turn.error() == QLockFile::LockFailedError ? tr("another program is writing the names, try again")
 		                                                  : tr("%1 cannot be written: its folder takes no file").arg(called);
-	auto [all, problem, passes] = readFile(file_, there_);
+	auto [all, problem, passes] = readNow(file_, there_);
 	if (!problem.isEmpty()) {
 		say(problem);
 		return problem;
@@ -244,6 +259,7 @@ QString DeviceNames::setName(const QString& id, const QString& name)
 	}
 	read_ = there_ = true;
 	again_.stop();
+	missing_.invalidate();
 	say({});
 	take(namesIn(all));
 	return {};
@@ -263,6 +279,8 @@ QString DeviceNames::problemOf(const QString& name)
 	if (std::none_of(letters.cbegin(), letters.cend(), isSeen))
 		return tr("nothing of it can be seen");
 	return {};
+	if (std::any_of(name.cbegin(), name.cend(), isTurning))
+		return tr("it holds a mark that turns the text after it round");
 }
 
 QString DeviceNames::shortId(const QString& id)
@@ -290,7 +308,11 @@ bool DeviceNames::isShared(const QString& id, const QString& name) const
 QString DeviceSaid::shown() const
 {
 	const auto given = keeps ? QString{} : DeviceNames::instance().name(id);
-	return given.isEmpty() ? name : given;
+	if (!given.isEmpty() || std::none_of(name.cbegin(), name.cend(), isTurning))
+		return given.isEmpty() ? name : given;
+	// Its own may have anything in it; what stands beside it reads the right way all the same.
+	auto own = name;
+	return own.removeIf(isTurning);
 }
 
 QString DeviceSaid::sign() const

@@ -343,7 +343,8 @@ QVariantMap save(const modbus_rows::Map& map, const QString& device, const QStri
 QString fileName(const QString& device, const QDate& date, const QString& suffix)
 {
 	auto name = device.trimmed().toLower();
-	static const QRegularExpression refused(QStringLiteral("[^a-z0-9._-]+")), edges(QStringLiteral("^[-.]+|[-.]+$"));
+	// Letters and digits of every script stay. What a file system refuses, or an address would take for its own, goes, and so do spaces.
+	static const QRegularExpression refused(QStringLiteral("[^\\p{L}\\p{M}\\p{N}._-]+")), edges(QStringLiteral("^[-.]+|[-.]+$"));
 	name.replace(refused, QStringLiteral("-"));
 	name.remove(edges);
 	if (name.isEmpty())

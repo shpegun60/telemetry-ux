@@ -31,8 +31,8 @@ struct DeviceSaid {
 	// it another one here. Else the name is its firmware's, the same in every board of it.
 	bool keeps = false;
 	// What it is called, wherever a person reads it: by itself where it keeps a name, else as a
-	// person called it on this computer (DeviceNames), else as its firmware says; "" for one
-	// without a name. Nobody asks the device's own name for that, and nobody fills this by hand:
+	// person called it on this computer (DeviceNames), else as its firmware says, without a mark
+	// that would turn what stands beside it round; "" for one without a name. Nobody asks the device's own name for that, and nobody fills this by hand:
 	// deviceHere() does, in <Telemetry/UX/DeviceHere.hpp>.
 	QString shown() const;
 	// Its ID for the eye (DeviceNames::shortId()) where that name does not tell which one it is:

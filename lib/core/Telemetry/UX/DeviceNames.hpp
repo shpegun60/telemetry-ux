@@ -23,6 +23,7 @@
 #ifndef TELEMETRY_UX_DEVICE_NAMES_HPP
 #define TELEMETRY_UX_DEVICE_NAMES_HPP
 #pragma once
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QString>
@@ -44,7 +45,8 @@ public:
 	QString setName(const QString& id, const QString& name);
 	// The file once more: another program may have given a name since. At each connection of a device that
 	// keeps none (TelemetrySession does), and before a person is asked for one. Where it cannot be read in
-	// that moment, for another program holds it, the names stay that are known, and it is read again by itself.
+	// that moment, for another program holds it, the names stay that are known, and it is read again by itself,
+	// beside the window's work and not in it.
 	void reload();
 	// Why nothing is read of the file, and nothing would be written, as a clause; "" when all is well, and
 	// when there is no file yet.
@@ -56,7 +58,7 @@ public:
 
 	// Why a name cannot be given, as a clause; "" when it can. The device's own rule for one, so that it can
 	// go into the device one day: 64 bytes, no space at its ends, nothing that is no text; and something of
-	// it has to be seen, which the device does not ask.
+	// it has to be seen, and nothing of it may turn the text after it round, which the device does not ask.
 	static QString problemOf(const QString& name);
 	// An ID for the eye: its first ten signs and the last four, "1D003F0012…3333"; one of sixteen or less
 	// whole. It looks at nothing else, so that one written on a sticker stays true. It never stands for
@@ -82,7 +84,8 @@ private:
 	QString file_, problem_;
 	QHash<QString, QString> names_;
 	QTimer again_;
-	int againLeft_ = 0;
+	QElapsedTimer missing_; // since when the file is not where it was
+	int misses_ = 0;
 	bool read_ = false, there_ = false;
 };
 } // namespace telemetry::ux
