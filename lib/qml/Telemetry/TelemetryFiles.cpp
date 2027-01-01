@@ -23,6 +23,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QSaveFile>
 #include <Telemetry/UX/DiskWork.hpp>
+#include <Telemetry/UX/SamePlace.hpp>
 #include <Telemetry/UX/LineReaders.hpp>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
@@ -80,14 +81,10 @@ QByteArray sumOf(const QString& path)
 
 bool isBelow(QString folder, const QString& file)
 {
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-	constexpr auto letters = Qt::CaseInsensitive;
-#else
-	constexpr auto letters = Qt::CaseSensitive;
-#endif
-	if (!folder.endsWith(QLatin1Char('/')))
-		folder += QLatin1Char('/');
-	return file.startsWith(folder, letters);
+	// "C:/" and "/" have theirs already.
+	if (folder.endsWith(QLatin1Char('/')))
+		folder.chop(1);
+	return file.size() > folder.size() && file.at(folder.size()) == QLatin1Char('/') && ux::disk::samePlace(file.first(folder.size()), folder);
 }
 
 QString wholePath(const QString& path)

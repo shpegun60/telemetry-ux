@@ -55,6 +55,9 @@ over localhost TCP to the SDK's native server. No board.
     backslashes, a drive, a UNC prefix, reserved Windows names, forbidden and
     control characters, trailing dots and spaces, an empty path.
     Transfers refuse distinct discovered paths that alias the same local name.
+  - Two names that differ in capitals are one tab where the folder has them as
+    one file, and two where it has two (`tests/support/Capitals.hpp` makes such a
+    folder on Windows).
     Retry refuses a job from another connection, rather than using its old
     numeric file index against a new catalogue.
   - A device listing 4100 files is cut at 4096, in its order, and says so. With

@@ -2,6 +2,7 @@
 // questions and their answers, the device's file beside a changed copy, downloads, and what the log says of it. Each
 // scenario by its name in a process of its own. MIT.
 #include "Program.hpp"
+#include "../support/Capitals.hpp"
 #include <Telemetry/Program.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
@@ -313,6 +314,13 @@ void downloads()
 #ifdef Q_OS_WIN
 	CHECK(!files.download(files::settings, copy.toUpper()) && !files.download(files::settings, native(copy)));
 #endif
+	// Where capitals tell two folders apart, the other one is no folder of copies.
+	if (const auto apart = program.dir.filePath(QStringLiteral("apart")); capitals::makeApart(apart)) {
+		files.setFolder(apart + QStringLiteral("/devices"));
+		CHECK(files::write(apart + QStringLiteral("/devices/one.csv"), "one") && files::write(apart + QStringLiteral("/Devices/one.csv"), "two"));
+		CHECK(files.amongCopies(apart + QStringLiteral("/devices/one.csv")) && !files.amongCopies(apart + QStringLiteral("/Devices/one.csv")));
+		files.setFolder(program.dir.filePath(QStringLiteral("devices")));
+	}
 	// Of another folder too, by what is known of it.
 	files.setFolder(program.dir.filePath(QStringLiteral("elsewhere")));
 	CHECK(files.amongCopies(copy) && !files.download(files::settings, copy));

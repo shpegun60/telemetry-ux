@@ -7,6 +7,7 @@
 #include "FileContent.hpp"
 #include "DeviceBytes.hpp"
 #include <Telemetry/UX/DiskWork.hpp>
+#include <Telemetry/UX/SamePlace.hpp>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -1226,16 +1227,11 @@ int OpenFiles::rowOf(const QString& localFile) const
 	for (std::size_t row = 0; row < files_.size(); ++row)
 		if (files_[row]->localFile() == localFile)
 			return static_cast<int>(row);
-	// In capitals, with \, or by a way round it is the same file.
-#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-	constexpr auto letters = Qt::CaseInsensitive;
-#else
-	constexpr auto letters = Qt::CaseSensitive;
-#endif
+	// With \ or by a way round it is the same file; in capitals it is where the disk says so.
 	const auto whole = [](const QString& file) { return file.isEmpty() ? QString{} : QDir::cleanPath(QFileInfo(file).absoluteFilePath()); };
 	const auto place = whole(localFile);
 	for (std::size_t row = 0; !place.isEmpty() && row < files_.size(); ++row)
-		if (whole(files_[row]->localFile()).compare(place, letters) == 0)
+		if (disk::samePlace(whole(files_[row]->localFile()), place))
 			return static_cast<int>(row);
 	return -1;
 }
