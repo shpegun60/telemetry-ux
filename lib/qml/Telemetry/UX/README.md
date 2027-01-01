@@ -725,7 +725,7 @@ nothing the contract does not say.
 
 | Panel property | Facet | What it carries |
 | --- | --- | --- |
-| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `takeBackDefaults()`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)`, `overtaken()` (something else changes the device: a panel with an open cell answers with `stayOpen()`, and its rows stay) and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
+| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `rereads` (`busy` by nothing but a read under an open cell, which takes text all the same); `setScalarText(index, text)`, `takeBackText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `takeBackDefaults()`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)`, `overtaken()` (something else changes the device: a panel with an open cell answers with `stayOpen(row, text)`, and its rows stay) and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
 | `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `reading` (the Field's own read is on its way), `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
 | `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, `repeatWords()` (what the panel asks before it sends again what may have run; `""`: it sends at once), the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
 
@@ -744,7 +744,7 @@ with no actions, and `BatchPanel` hands it as `details: item`.
 default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`, `unit`, `limitsHint`,
 `beyond`, `beyondWords`, `defaultWords`, `defaultText`, `takes`, `canonicalText`, `editorKind`,
 `editorChoices`, `editorChoicesTruncated`, `stale`, `staleNote`, `updated`, `unsent`, `unsentCount`,
-`note`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
+`note`, `deviceText`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
 `contentRoot()`, `sectioned()`, `shape`, `deepest`, `pathOf(index)`, `indexOfPath(path)`,
 `isGrid(index)`, `limitsRefusal(index, text)`, `limitsStepped(index, text, direction)`, `stale`,
 `staleNote` and the signal `refreshing()`; each is optional and the panel asks before it calls.

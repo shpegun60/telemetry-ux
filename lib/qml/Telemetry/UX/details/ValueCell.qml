@@ -138,7 +138,8 @@ Item {
     readonly property bool typing: input.activeFocus || choice.activeFocus || choice.popup.activeFocus
     // Nothing opens: changes are off, or the owner is busy. The value stays.
     property bool locked: false
-    // Writes text into the row; returns whether the text is a value.
+    // Writes text into the row; returns whether the text is a value. function(text,
+    // back): back is true for the value from before, which the owner gets again.
     property var setText: null
     // Loads the next 128 members of a large struct or array.
     property var loadMore: null
@@ -229,19 +230,32 @@ Item {
     // An enum's code typed rather than chosen.
     property bool manualCode: false
     property string startText: ""
-    // What the device holds under what is typed here, when that has changed since the cell was opened.
-    property string beside: ""
-    // The owner read the value again. Nothing typed yet, the editor has the new one.
-    onEditorTextChanged: {
-        if (!open || draftMode || given.giving || (given.standing && editorText === given.last))
+    // What the device holds of the value, as it was read last and as the editor
+    // takes it, whatever the row has of an edit; "" where the owner does not say.
+    // May still change.
+    property string deviceText: ""
+    onDeviceTextChanged: {
+        if (!open || draftMode)
             return
-        const typed = invalid || input.text !== startText
-        startText = editorText
-        if (typed) {
-            beside = editorText
-        } else if (!choices || manualCode) {
-            input.text = editorText
-            input.selectAll()
+        given.overtaken = given.typed
+        if (deviceText.length > 0)
+            startText = deviceText
+    }
+    // The row has another text, and not from here. Nothing typed yet, the editor has
+    // it too; else the row gets what is typed again, once its owner is done with it.
+    onEditorTextChanged: {
+        if (!open || draftMode || given.giving || editorText === given.last)
+            return
+        if (deviceText.length === 0 || !given.typed)
+            startText = editorText
+        if (given.typed) {
+            Qt.callLater(given.again)
+        } else {
+            given.last = editorText
+            if (!choices || manualCode) {
+                input.text = editorText
+                input.selectAll()
+            }
         }
     }
     // Opened on a held text (draft mode): any value left in it is written,
@@ -277,7 +291,7 @@ Item {
         if (!canOpen)
             return false
         startText = editorText
-        beside = ""
+        given.typed = given.overtaken = false
         refusal = ""
         checkError = ""
         checkPreview = ""
@@ -316,6 +330,11 @@ Item {
             bare = bare.substring(0, bare.length - 1)
         return /[0-9A-Fa-f.]$/.test(bare) ? bare : ""
     }
+    // What somebody has typed and stands in the open cell, as a value; "" for none.
+    // May still change.
+    function typedText() {
+        return open && given.typed && !invalid ? takenOf(input.text) : ""
+    }
     // What the editor's text stands for: the number check() took from it.
     function takenOf(text) {
         return text === takenFrom ? takenText : text
@@ -326,15 +345,25 @@ Item {
     // since it may be scrolled away or deleted, or its owner sent, before that.
     QtObject {
         id: given
+        // Somebody has typed here since the cell was opened. What stands in it is that
+        // person's until it is closed, whatever the device's value does meanwhile:
+        // goes past it, or through it.
+        property bool typed: false
+        // What the device holds has changed since then. Escape leaves that.
+        property bool overtaken: false
         // One was taken, and the value from before is not back yet: whose it
         // is and how it shows, should that come later.
         property bool standing: false
         property bool giving: false
         property string whose: ""
+        // What the row had after the last text from here.
         property string last: ""
         // One was refused: the owner may hold a mark of it, and a draft it opened.
         property bool marked: false
-        function start() { standing = marked = false }
+        function start() {
+            standing = marked = false
+            last = cell.editorText
+        }
         function give(text) {
             // Until one is taken the value may change under the editor: by a Read.
             if (!standing)
@@ -353,16 +382,17 @@ Item {
         function takeBack() {
             giving = true
             if (standing || marked)
-                standing = !cell.setText(cell.startText) && standing
+                standing = !cell.setText(cell.startText, true) && standing
             giving = marked = false
         }
         // While its device is at work the owner takes nothing, no value back
         // either: the text typed meanwhile is offered when that is over, and a
-        // cell left by then takes back what it still shows.
+        // cell left by then takes back what it still shows. Offered again is also
+        // a text that the row has no more.
         function again() {
             if (cell.locked || cell.draftMode)
                 return
-            if (cell.open && cell.invalid)
+            if (cell.open && (cell.invalid || (typed && cell.editorText !== last)))
                 cell.check(input.text)
             else if (!cell.open && standing && cell.name === whose && cell.editorText === last)
                 takeBack()
@@ -372,6 +402,7 @@ Item {
     // The text typed against the row: a draft asks its owner, a live cell
     // writes it (a text that is no value is not taken).
     function check(text) {
+        given.typed = true
         takenFrom = text
         takenText = text
         // A number past the device's range is refused here, before any
@@ -399,6 +430,7 @@ Item {
         } else if (typeof setText === "function") {
             if (text === editorText) {
                 invalid = false
+                given.last = editorText
                 // Its owner, at work, may be about to take this very text back.
                 if (locked && given.standing)
                     setText(text)
@@ -441,7 +473,9 @@ Item {
         return draftMode && checkError.length > 0 ? checkError : rangeRefusal.length > 0 ? rangeRefusal
             : locked && !draftMode ? qsTr("The value takes no text now.") : takesText
     }
-    readonly property string besideWords: beside.length === 0 ? "" : qsTr("The device holds %1").arg(unit.length > 0 ? beside + " " + unit : beside)
+    // "The device holds 2500 Hz", under what is typed; "" else. May still change.
+    readonly property string besideWords: !open || !given.typed || !given.overtaken || deviceText.length === 0 ? ""
+        : qsTr("The device holds %1").arg(unit.length > 0 ? deviceText + " " + unit : deviceText)
     // Draft mode: the text goes to the owner once, when it is a value that
     // differs from the value the cell was opened on, or any value when it
     // was opened on a held text.
@@ -465,6 +499,9 @@ Item {
     function keep(byKey, leaving) {
         if (!open || closing)
             return true
+        // The same as the row's now, and not as some read before, is the same.
+        if (!invalid)
+            given.again()
         if (invalid && leaving !== true) {
             announce(whyInvalid())
             return false

@@ -400,7 +400,7 @@ public:
 		// per element as the element's own row would answer: name, value,
 		// editorText, canonicalText, editable, unsent, updated, beyond,
 		// beyondWords, unit, limitsHint, defaultText, editorKind,
-		// editorChoices, typeText, takes, note and path.
+		// editorChoices, typeText, takes, note, deviceText and path.
 		GridRole,
 		GridCellsRole,
 		// An array, or a range of one, whose rows are grid rows: open, it
@@ -408,7 +408,11 @@ public:
 		GridParentRole,
 		// The declared range as the Range column says it ("0 to 300", "\u2265 5");
 		// empty where none is declared and for a struct.
-		RangeTextRole
+		RangeTextRole,
+		// What the device holds of a Field's value, as it was read last and as an
+		// editor takes it, under a draft too; empty for any other value. May still
+		// change.
+		DeviceTextRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with
@@ -528,6 +532,15 @@ public:
 	// (DE-5): each counts as not sent (UnsentRole) and is no value from an
 	// earlier read (StaleRole). A reset drops them.
 	void setWaiting(const QSet<QString>& paths);
+	// The Field is read again under an open cell: the view under the rows holds
+	// nothing until that has come, and the rows stay and take text all the same
+	// (putText), which is their owner's to keep and to put back over what the read
+	// brings. A reset and refreshSnapshot() end it. May still change.
+	void setRereading();
+	// A text into a row meanwhile: the row shows it. False, and nothing changes, where
+	// it is no value of the row's type, and while nothing is read again. May still
+	// change.
+	bool putText(const QModelIndex& index, const QString& text);
 	// Every row is from an earlier run; note says which, for the tooltip.
 	void setStale(bool stale, const QString& note = {});
 	[[nodiscard]] bool stale() const noexcept;
@@ -597,6 +610,8 @@ private:
 	std::unique_ptr<Impl> impl_;
 	// Every grid row says its cells changed (DT-1): after its elements' rows did.
 	void announceGrids();
+	// A row has another text, and the branches over it.
+	void tellText(const QModelIndex& index);
 	void takeLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint, bool reply,
 	                bool notify);
 	void resetSource(const Inspector* inspector, const Workbench* workbench, bool response = false,

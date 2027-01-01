@@ -9,6 +9,7 @@
 #include "EndpointPreviews.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ScalarEditorMetadata.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <Telemetry/UX/ValueWords.hpp>
@@ -102,6 +103,8 @@ struct Row {
 	Row* parent = nullptr;
 	int row = 0;
 	QString name, detail, value, type, path, editorText, accessText, responseTypeText;
+	// What the device holds of it, as it was read last; "" where it is no Field's.
+	QString deviceText;
 	// A Command's arguments or a Service's signature: "(bool)", "(f32, f32) -> f32".
 	QString signature;
 	QString canonicalText;
@@ -600,6 +603,9 @@ std::unique_ptr<Row> valueRow(const Reader& inspector, const ins::NodeHandle& ha
 		row->value = scalarText(scalar.value);
 		row->editorText = scalarNumberText(scalar.value);
 		row->canonicalText = row->editorText;
+		if (!inspector.requestEditor())
+			if (const auto read = inspector.readScalar(handle))
+				row->deviceText = scalarNumberText(read.value);
 	}
 	// The type in words; an internal type id says nothing to a person.
 	row->detail = row->type;
@@ -1735,6 +1741,8 @@ struct ValueModel::Impl {
 	QHash<QString, QString> notes;
 	// Typed and not on the device, by path (setWaiting, DE-5).
 	QSet<QString> waiting;
+	// The Field is read again under an open cell (setRereading).
+	bool rereading = false;
 	// A structure-only state (resetShape): Qt-owned rows, always current,
 	// nothing to fetch; and which table it is shown in.
 	bool shape = false;
@@ -2141,6 +2149,8 @@ struct ValueModel::Impl {
 			return false;
 		if (shape)
 			return !waiting.isEmpty() && waiting.contains(pathKey(row.valuePath));
+		if (rereading)
+			return row.editorText != row.deviceText;
 		if (!baseline.isEmpty()) {
 			const auto found = baseline.constFind(pathKey(row.valuePath));
 			return found != baseline.cend() && *found != row.editorText;
@@ -2168,8 +2178,9 @@ struct ValueModel::Impl {
 
 	bool current() const
 	{
-		// A structure-only state owns its rows: nothing to go stale under them.
-		if (shape)
+		// A structure-only state owns its rows: nothing to go stale under them. So do
+		// those of a Field that is read again under an open cell.
+		if (shape || rereading)
 			return true;
 		if (!inspector.isCurrent())
 			return false;
@@ -2339,6 +2350,7 @@ void ValueModel::clear()
 	impl_->baseline.clear();
 	impl_->notes.clear();
 	impl_->waiting.clear();
+	impl_->rereading = false;
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->shape = false;
@@ -2507,6 +2519,7 @@ void ValueModel::resetSource(const Inspector* inspector, const Workbench* workbe
 	impl_->baseline.clear();
 	impl_->notes.clear();
 	impl_->waiting.clear();
+	impl_->rereading = false;
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->shape = false;
@@ -2560,6 +2573,7 @@ void ValueModel::resetShape(const telemetry::runtime::RuntimeSchema& schema, Typ
 	impl_->baseline.clear();
 	impl_->notes.clear();
 	impl_->waiting.clear();
+	impl_->rereading = false;
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->beginRows();
@@ -2615,6 +2629,7 @@ bool ValueModel::refreshSnapshot(const WorkbenchView& view)
 		item.row->value = std::move(item.fresh->value);
 		item.row->editorText = std::move(item.fresh->editorText);
 		item.row->canonicalText = std::move(item.fresh->canonicalText);
+		item.row->deviceText = std::move(item.fresh->deviceText);
 	}
 	// Every loaded branch's rows, announced for roles (all of them when empty).
 	const auto announce = [this](const QList<int>& roles) {
@@ -2640,6 +2655,7 @@ bool ValueModel::refreshSnapshot(const WorkbenchView& view)
 	const bool wasStale = d.stale;
 	d.baseline.clear();
 	d.notes.clear();
+	d.rereading = false;
 	d.stale = false;
 	d.staleNote.clear();
 	announce({});
@@ -2673,7 +2689,7 @@ QHash<QString, QString> ValueModel::shownTexts()
 QHash<QString, QString> ValueModel::allTexts() const
 {
 	QHash<QString, QString> out;
-	if (impl_->shape || impl_->tree.roots.size() != 1 || !impl_->current())
+	if (impl_->shape || impl_->rereading || impl_->tree.roots.size() != 1 || !impl_->current())
 		return out;
 	std::size_t budget = shapeRowLimit;
 	impl_->collectTexts(impl_->tree.roots.front()->handle, {}, out, budget);
@@ -2693,7 +2709,7 @@ QVariantMap ValueModel::Defaults::map(int replaced) const
 ValueModel::Defaults ValueModel::defaultsUnder(const QString& row) const
 {
 	Defaults out;
-	out.known = !impl_->shape && impl_->tree.roots.size() == 1 && impl_->current();
+	out.known = !impl_->shape && !impl_->rereading && impl_->tree.roots.size() == 1 && impl_->current();
 	for (const auto& value : impl_->defaultsDeclared()) {
 		if (!row.isEmpty() && value.path != row && !value.path.startsWith(row + QLatin1Char('.')) &&
 		    !value.path.startsWith(row + QLatin1Char('[')))
@@ -2847,6 +2863,7 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 				                         {QStringLiteral("typeText"), data(at, TypeTextRole)},
 				                         {QStringLiteral("takes"), data(at, TakesRole)},
 				                         {QStringLiteral("note"), data(at, NoteRole)},
+				                         {QStringLiteral("deviceText"), data(at, DeviceTextRole)},
 				                         {QStringLiteral("path"), data(at, PathRole)}});
 			}
 			return cells;
@@ -2874,6 +2891,8 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 			return row->editorText;
 		case CanonicalTextRole:
 			return row->canonicalText;
+		case DeviceTextRole:
+			return row->deviceText;
 		case EditorKindRole:
 			return row->editorKind == QStringLiteral("enum") &&
 			               (!impl_->metadataCurrent() || !impl_->metadata.type(row->typeId))
@@ -2930,7 +2949,8 @@ QHash<int, QByteArray> ValueModel::roleNames() const
 	        {GridRole, "grid"},
 	        {GridCellsRole, "gridCells"},
 	        {GridParentRole, "gridParent"},
-	        {RangeTextRole, "rangeText"}};
+	        {RangeTextRole, "rangeText"},
+	        {DeviceTextRole, "deviceText"}};
 }
 
 void ValueModel::announceGrids()
@@ -3017,6 +3037,34 @@ void ValueModel::setWaiting(const QSet<QString>& paths)
 	}
 	if (alive)
 		announceGrids();
+}
+
+void ValueModel::setRereading()
+{
+	impl_->rereading = !impl_->shape && !impl_->tree.roots.empty();
+}
+
+bool ValueModel::putText(const QModelIndex& index, const QString& text)
+{
+	auto* row = impl_->tree.at(this, index);
+	if (!impl_->rereading || changing() || !row || !row->scalar)
+		return false;
+	const auto number = detail::canonicalText(row->code, text);
+	if (!number)
+		return false;
+	if (*number == row->editorText)
+		return true;
+	row->editorText = row->canonicalText = row->value = *number;
+	// An enum's with its name, as it will be read.
+	if (row->enumeration) {
+		row->value += QStringLiteral(" (unknown)");
+		if (const auto* type = impl_->metadataCurrent() ? impl_->metadata.type(row->typeId) : nullptr)
+			for (const auto& choice : type->choices)
+				if (const auto one = choice.toMap(); one.value(QStringLiteral("text")).toString() == *number)
+					row->value = one.value(QStringLiteral("label")).toString();
+	}
+	tellText(index);
+	return true;
 }
 
 QHash<QString, QString> ValueModel::texts() const
@@ -3313,6 +3361,12 @@ void ValueModel::updateScalar(const QModelIndex& index)
 	row->value = scalarText(scalar.value);
 	row->editorText = scalarNumberText(scalar.value);
 	row->canonicalText = row->editorText;
+	tellText(index);
+}
+
+void ValueModel::tellText(const QModelIndex& index)
+{
+	const auto* row = impl_->tree.at(this, index);
 	// The range is the new value's too: "Below the device's range" is not said
 	// under a value that no longer is.
 	Q_EMIT dataChanged(index, index, {ValueRole, EditorTextRole, CanonicalTextRole, UnsentRole, BeyondRole, BeyondWordsRole});
@@ -3328,7 +3382,7 @@ void ValueModel::updateScalar(const QModelIndex& index)
 bool ValueModel::canFetchMore(const QModelIndex& parent) const
 {
 	const auto* row = impl_->tree.at(this, parent);
-	return row && impl_->current() && row->aggregate && row->children.size() < row->totalChildren;
+	return row && impl_->current() && !impl_->rereading && row->aggregate && row->children.size() < row->totalChildren;
 }
 
 void ValueModel::fetchMore(const QModelIndex& parent)

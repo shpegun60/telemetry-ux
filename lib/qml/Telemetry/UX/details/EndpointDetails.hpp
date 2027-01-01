@@ -54,6 +54,10 @@
 //                             the last read; updated (bool): it just changed.
 //   unsent (bool), unsentCount (int): the row holds an edit not sent yet.
 //   note             QString  "Not applied - device holds 3".
+//   deviceText       QString  (`values` only) what the device holds of it, as it was
+//                             read last and as the editor takes it, also under a
+//                             draft: said under an open cell once it has changed.
+//                             May still change.
 //   grid, gridCells, gridParent: a row drawn as a grid of cells (an array of
 //                             scalars); default none.
 // Roles of `definitions` (a Field's structure before it has been read, shown
@@ -154,6 +158,9 @@ class EndpointDetails : public PanelFacet {
 	// speaks of what was typed before a break, or before something else changed the device,
 	// and useTyped() puts it in; typedWaits (bool), dropTyped() leaves it out.
 	Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
+	// `busy`, and by nothing but a read under an open cell (stayOpen()): the values take text
+	// all the same, and the panel says nothing of it. Default false. May still change.
+	Q_PROPERTY(bool rereads READ rereads NOTIFY changed)
 	// Words under a write's table ("Starts from the last value read."); empty
 	// on other kinds.
 	Q_PROPERTY(QString valueNote READ valueNote NOTIFY changed)
@@ -180,6 +187,7 @@ public:
 	virtual bool canEdit() const { return false; }
 	virtual bool retained() const { return false; }
 	virtual QVariantMap status() const { return {}; }
+	virtual bool rereads() const { return false; }
 	virtual QString valueNote() const { return {}; }
 	virtual bool switchable() const { return false; }
 	virtual FieldActions* fieldActions() const { return nullptr; }
@@ -194,6 +202,9 @@ public:
 		Q_UNUSED(text)
 		return false;
 	}
+	// The value from before goes back into a row: nothing that was typed stands in it any more.
+	// Default: as any other text. May still change.
+	Q_INVOKABLE virtual bool takeBackText(const QModelIndex& index, const QString& text) { return setScalarText(index, text); }
 	// A cell was left: the next change of it is a new step. Default: nothing.
 	Q_INVOKABLE virtual void closeValue() {}
 	// "read" or "write" for a `switchable` Field; true when it is now so.
@@ -237,8 +248,14 @@ public:
 	Q_INVOKABLE virtual bool useTyped() { return false; }
 	// May still change.
 	Q_INVOKABLE virtual bool dropTyped() { return false; }
-	// The panel's answer to overtaken(), there and then: a cell is open in it. May still change.
-	Q_INVOKABLE virtual void stayOpen() {}
+	// The panel's answer to overtaken(), there and then: the cell of this row (its path) is open in
+	// it, and text stands there, typed by a person; "" where nothing is typed, or what is no value.
+	// That text is offered again once the values have been read. May still change.
+	Q_INVOKABLE virtual void stayOpen(const QString& row, const QString& text)
+	{
+		Q_UNUSED(row)
+		Q_UNUSED(text)
+	}
 	// The path of a `values` row in the one grammar, from the model's own
 	// pathOf(): the key ValueDeclarations::properties() takes. Default: the
 	// row's, unchanged.

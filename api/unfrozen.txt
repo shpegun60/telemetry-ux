@@ -14,9 +14,14 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 
 # A cell in which somebody types while something else changes the device: until a program's own panel or backend has it.
-member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method stayOpen()*
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method stayOpen(*
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackText(*
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property rereads*
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 signal overtaken()*
-qml Telemetry.UX ValueCell.qml *beside*
+qml Telemetry.UX EndpointPanel.qml readonly property bool working
+qml Telemetry.UX ValueCell.qml readonly property string besideWords
+qml Telemetry.UX ValueCell.qml function typedText()
+qml Telemetry.UX ValueCell.qml property string deviceText
 
 # What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
 # pulled a cable with them. Without a line of their own: `changes` and `why` in

@@ -15,8 +15,10 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 Compatible: an application changes nothing.
 
 - **A cell in which you type stays open when something else changes the device.** It closed in the middle of a number: of 1234 the 12 stood as an edit, and the 34 went nowhere. Now it takes every key, however often a program or another panel
-  writes, and "The device holds 2500 Hz" stands under it. The Field is read again meanwhile, so the other values are the device's, and what you typed is sent over those. A cell in which nothing is typed yet has the new value.
-  The arguments of a Command stay as they are, and the line says that something else has changed the device since. A backend of a program's own hears `overtaken()` of its panel and need not do anything (*may still change*).
+  writes, and "The device holds 2500 Hz" stands under it. What you typed stands also where the device's value comes to it and goes on, and *Enter* leaves the cell whatever others do. The Field is read again meanwhile, so the
+  other values are the device's, and what you typed is sent over those. A cell in which nothing is typed yet has the new value.
+  The arguments of a Command stay as they are, and the line says that something else has changed the device since. A backend of a program's own hears `overtaken()` of its panel and need not do anything; one that keeps the cell
+  open as well answers with `stayOpen(row, text)`, and has `rereads`, `takeBackText(index, text)` and the role `deviceText` for it (*may still change*).
 - **A break of a recording is as long as nothing came.** It was counted from the last request, also from one that came back without a value: of a device that stopped answering, whose connection is given up after half a minute, the list said
   "1.9 s, no connection" for a hole of 34, and after a night that cost the connection "0 s". Now it is counted, and its band drawn, from the last answer to the next one, in recordings that are there already too. An answer in which the device refuses each single value is one all the same. In code it is
   `HistoryRun::firstValueNs` and `lastValueNs` (*may still change*).

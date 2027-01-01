@@ -98,6 +98,13 @@ telemetry::WriteResult setConfig(const Config& value) noexcept
 	told(onWrite);
 	return telemetry::WriteResult::Applied;
 }
+std::array<std::uint16_t, 10> steps{};
+std::array<std::uint16_t, 10> getSteps() noexcept { return steps; }
+telemetry::WriteResult setSteps(const std::array<std::uint16_t, 10>& value) noexcept
+{
+	steps = value;
+	return telemetry::WriteResult::Applied;
+}
 telemetry::CommandResult start(const Start& how) noexcept
 {
 	++starts;
@@ -132,7 +139,7 @@ Answer scale(const Sum& request) noexcept
 constexpr telemetry::Model model{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 50000),
                      telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
-    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&load>("Load")),
+    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::field<&getSteps, &setSteps>("Steps"), telemetry::command<&load>("Load")),
     telemetry::group("other", telemetry::command<&other<1>>("One"), telemetry::command<&other<2>>("Two"), telemetry::command<&other<3>>("Three"),
                      telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"), telemetry::command<&stray>("Stray"))};
 // Another device with a Field of the same path and place.
