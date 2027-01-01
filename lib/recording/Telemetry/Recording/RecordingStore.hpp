@@ -188,9 +188,9 @@ public:
     Progress progress() const;
     // True only for Recording with ordinary room for another maximum-size frame.
     bool hasCapacity() const;
-    // What the computer has slept since the run began, as it was added to the last time that was
+    // What the computer has slept since the run began, looked at now, as it is added to a time that is
     // given (RecordingContext); 0 where the steady clock goes on meanwhile. May still change.
-    qint64 sleptNs() const { return slept_; }
+    qint64 sleptNs() const;
     // Back to Idle, forgetting a finished or failed run's progress and path:
     // after its file was removed. False, and nothing changes, while a run is
     // still starting, recording or draining.
@@ -209,8 +209,8 @@ private:
     std::shared_ptr<Shared> state_;
     QThread* thread_ = nullptr;
     Widths widths_; // owner thread: the sessions queued so far, for submit()
-    // The run of this store, what the computer had slept as it began, and since.
-    qint64 slept();
+    // The run of this store, what the computer had slept as it began, and since, as it was last added.
+    qint64 slept() { return slept_ = sleptNs(); }
     QString run_;
     qint64 sleptBefore_ = 0, slept_ = 0;
 };

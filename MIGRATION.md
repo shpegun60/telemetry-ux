@@ -27,9 +27,10 @@ an edit of that Field was not applied: what was typed stands over the values of 
   Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
 - ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is
   first, and a group's name still means the values in it. For a list of a program's own it is `PathFind.rows(paths, text)` of `Telemetry.UX` (*may still change*).
-- **A time in which nothing came is a break of a recording**, though the connection stood: the computer slept, or the device had something else to do. It was a straight line on the graph. Longer than five seconds and than three
-  readings take it has its band and its entry in the list now, "nothing came", and the line ends where it begins. Values that the device sends only when they change have none: there a silence may say that nothing
-  has (`WatchFrame::changedOnly`, *may still change*). Recordings that are there stay as they are, and older programs read the new ones, without the reason. A recorder of a program's own has the rule in `RecordingPace` (*may still change*).
+- **A time in which nothing came is a break of a recording**, though the connection stood: the computer slept, or the program stood still. It was a straight line on the graph. Longer than five seconds and than three
+  readings are apart it has its band and its entry in the list now, "nothing came", and the line ends where it begins. Only what is known makes a break: an answer that takes long, up to the 30 s that a request has, is the
+  pace of the device and its line, and no silence. Nor have values one that the device sends only when they change, for nobody knows when the next one is due (`WatchFrame::periodMs` is -1 there, *may still change*).
+  Recordings that are there stay as they are, and older programs read the new ones, without the reason. A recorder of a program's own has the rule in `RecordingPace` (*may still change*).
 - **A name typed in haste finds the nearest one, where nothing is found:** `mtrspd` lists `motor/Speed` under the word *Similar*, in the "+ Add" rows of the Watchlist, the Batch and the Plot and in *+ Value* of what was recorded.
   The letters stand in the name in their order; those that begin a part of the path or a word in a name count more, and so do letters side by side. Similar rows never stand beside found ones, and neither Enter
   nor Tab takes one that you have not gone to. The Device tree finds as before and offers the nearest one as a link. In code it is `PathFind.nearest(names, text)`, and `similar` of a `PathCompletion` (*may still change*).

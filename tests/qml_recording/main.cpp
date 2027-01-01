@@ -3434,27 +3434,65 @@ TelemetryWindow {
 	CHECK(await([&] { return drawn(past, volts).readings > 3 && past.watchTraces().pauses().size() == 1; }) && drawn(past, volts).firstNs > ended);
 	counter = exact;
 }
-// Nothing comes for longer than a few readings take, though the connection stands: the computer slept, or the device had
-// something else to do. Whoever polls knows that, and the time is a break with its reason, in the list and on the graph, and
-// no line goes over it. A shorter wait is none; and where the device sends only what has changed a silence may say that nothing has.
+// Nothing comes for longer than a few readings are apart, though the connection stands: the computer slept, or the program
+// stood still. Whoever polls knows that, and the time is a break with its reason, in the list and on the graph, and no line goes
+// over it. A shorter wait is none, nor is the time that the device takes to answer, nor one in which it sends only what has changed.
 void silent(const QString& folder)
 {
 	{
-		const auto run = [](std::initializer_list<double> seconds, qint64 intervalMs, bool byClock) {
+		struct Answer {
+			double asked, came; // s by the steady clock
+			double slept = 0;   // h until then, where that clock stood still
+			bool ours = true;
+			qint64 periodMs = 1000;
+		};
+		const auto run = [](const std::vector<Answer>& answers) {
 			rec::RecordingPace pace;
 			QString said;
-			for (const auto at : seconds)
-				said += pace.silentBefore(qint64(at * 1e9), intervalMs, byClock) ? QLatin1Char('!') : QLatin1Char('.');
+			for (const auto& each : answers) {
+				rec::RecordedFrame frame;
+				frame.startedNs = qint64(each.asked * 1e9);
+				frame.completedNs = qint64(each.came * 1e9);
+				const auto slept = qint64(each.slept * 3600e9);
+				if (!each.ours)
+					pace.alsoCame(frame, slept);
+				else
+					said += pace.silentBefore(frame, slept, each.periodMs) ? QLatin1Char('!') : QLatin1Char('.');
+			}
 			return said;
 		};
-		CHECK(run({1, 2, 3, 4, 604, 605, 606}, 1000, true) == QStringLiteral("....!.."));
-		CHECK(run({1, 2, 3, 4, 604, 605, 606}, 1000, false) == QStringLiteral("......."));
-		CHECK(run({1, 2, 3, 4, 8.5, 9.5}, 1000, true) == QStringLiteral("......")); // a busy computer
-		CHECK(run({60, 120, 180, 240, 400, 460, 1060}, 60000, true) == QStringLiteral("......!"));
-		// A line that is slower than it was asked to be has its own pace, and it is no silence at every reading of it.
-		CHECK(run({7, 14, 21, 28, 35, 42, 80, 87}, 1000, true) == QStringLiteral("......!."));
-		// The first ones do not say how often they come.
-		CHECK(run({1, 20, 40, 41}, 1000, true) == QStringLiteral("...."));
+		// Read every so often and answered at once.
+		const auto at = [&](std::initializer_list<double> seconds, qint64 periodMs = 1000) {
+			std::vector<Answer> answers;
+			for (const auto each : seconds)
+				answers.push_back({.asked = each - 0.1, .came = each, .periodMs = periodMs});
+			return run(answers);
+		};
+		CHECK(at({1, 2, 3, 4, 604, 605, 606}) == QStringLiteral("....!.."));
+		CHECK(at({1, 2, 3, 4, 604, 605, 606}, -1) == QStringLiteral(".......")); // sent when it changes
+		CHECK(at({1, 2, 3, 4, 8.5, 9.5}) == QStringLiteral("......"));            // a busy computer
+		CHECK(at({60, 120, 180, 240, 400, 460, 1060}, 60000) == QStringLiteral("......!"));
+		// One hides no other, however few readings lie between them, and the first readings are as good as any.
+		CHECK(at({1, 2, 3, 12, 13, 14, 15, 24, 25}) == QStringLiteral("...!...!."));
+		CHECK(at({1, 20, 40, 41}) == QStringLiteral(".!!."));
+		CHECK(at({60, 120, 28920, 28980, 36180}, 60000) == QStringLiteral("..!.!"));
+		// What the device takes for an answer is its own, each time or once in a round: a slow line is no silence.
+		CHECK(run({{0, 7}, {7, 14}, {14, 21}, {21, 28}}) == QStringLiteral("...."));
+		CHECK(run({{0, 0.1}, {0.1, 0.2}, {0.2, 6.2}, {6.2, 6.3}, {6.3, 6.4}, {6.4, 12.4}, {12.4, 12.5}}) == QStringLiteral("......."));
+		CHECK(run({{0, 0.1}, {1, 30.9}, {31, 31.1}}) == QStringLiteral("..."));
+		// Asked before a sleep and answered after it: with a clock that stood still, and with one that went on.
+		CHECK(run({{0, 0.1}, {1, 1.3, 8}, {2, 2.1, 8}}) == QStringLiteral(".!."));
+		CHECK(run({{0, 0.1}, {1, 28801}, {28802, 28802.1}}) == QStringLiteral(".!."));
+		// The values come once in a round of a minute, of a long list on a slow line: the others came all the time, or none did.
+		std::vector<Answer> round;
+		for (int i = 0; i < 60; ++i)
+			round.push_back({double(i), i + 0.9, 0, i % 30 == 0});
+		CHECK(run(round) == QStringLiteral(".."));
+		round.erase(round.begin() + 10, round.begin() + 20);
+		CHECK(run(round) == QStringLiteral(".!"));
+		// Asked for less often and then more often: what was due was due by the one before. And another run began: its sleep counts anew.
+		CHECK(run({{0, 0.1, 0, true, 60000}, {50, 50.1}, {51, 51.1}}) == QStringLiteral("..."));
+		CHECK(run({{0, 0.1, 8}, {1, 1.1, 8}, {2, 2.1}, {3, 3.1}, {13, 13.1}}) == QStringLiteral("....!"));
 	}
 	Device device;
 	const auto exact = std::exchange(counter, 7);
@@ -3494,17 +3532,42 @@ TelemetryWindow {
 		const auto before = readings();
 		return await([&] { return readings() > before + 5; }, 30000);
 	};
+	// Where the steady clock stands still in a sleep, on Linux, what was slept is asked for beside it.
+	qint64 slept = 5'000'000'000;
+	rec::detail::setSleptClock([&slept] { return slept; });
+	const struct Awake {
+		~Awake() { rec::detail::setSleptClock({}); }
+	} awake;
 	CHECK(session.open() && await([&] { return recorder.recording() && readings() > 5; }));
 	const auto id = recorder.runId();
+	const auto standStill = [&](int milliseconds) {
+		// An answer that is on its way would have taken that long: how fast a device answers nobody knows.
+		CHECK(await([&] { return !session.connection()->storage()->inspector.pending(); }));
+		QThread::msleep(milliseconds);
+	};
 	// Two seconds and a half are no silence.
-	QThread::msleep(2500);
+	standStill(2500);
 	CHECK(goesOn() && past.watchTraces().pauses().empty());
-	QThread::msleep(6500);
+	// One more after a few readings is another break, and so is a night of sleep: of its eight hours, before the first reading after it.
+	constexpr double night = 8 * 3600;
+	standStill(6500);
 	CHECK(goesOn() && await([&] { return past.watchTraces().pauses().size() == 1; }));
-	const auto& pause = past.watchTraces().pauses().front();
-	const double lasted = double(pause.toNs - pause.fromNs) / 1e9;
-	std::printf("the computer stood still: a band of %.1f s, \"%s\", wrong %d\n", lasted, qPrintable(pause.why), pause.wrong);
-	CHECK(lasted > 6.4 && lasted < 9 && pause.why == QStringLiteral("nothing came") && !pause.wrong);
+	standStill(6500);
+	CHECK(goesOn());
+	CHECK(await([&] { return !session.connection()->storage()->inspector.pending(); }));
+	slept += qint64(night * 1e9);
+	CHECK(goesOn());
+	(void)await([&] { return past.watchTraces().pauses().size() == 3; }, 3000);
+	QStringList said;
+	for (const auto& pause : past.watchTraces().pauses())
+		said << QStringLiteral("%1 s, \"%2\", wrong %3").arg(double(pause.toNs - pause.fromNs) / 1e9, 0, 'f', 1).arg(pause.why).arg(pause.wrong);
+	std::printf("the computer stood still twice and slept once: %s\n", qPrintable(said.join(QStringLiteral("; "))));
+	CHECK(past.watchTraces().pauses().size() == 3);
+	for (std::size_t i = 0; i < 3; ++i) {
+		const auto& pause = past.watchTraces().pauses()[i];
+		const double lasted = double(pause.toNs - pause.fromNs) / 1e9 - (i == 2 ? night : 0);
+		CHECK(lasted > (i == 2 ? 0 : 6.4) && lasted < 9 && pause.why == QStringLiteral("nothing came") && !pause.wrong);
+	}
 	const auto* kept = past.watchTraces().readings(volts);
 	bool across = false;
 	for (std::size_t i = 1; i < kept->size(); ++i)
@@ -3514,8 +3577,8 @@ TelemetryWindow {
 	CHECK(await([&] { return !recorder.recording() && !past.writing() && !past.busy() && !past.loading(); }));
 	const auto entry = past.runs().value(0).toMap();
 	std::printf("the list: \"%s\"\n", qPrintable(entry.value(QStringLiteral("detail")).toString()));
-	CHECK(past.runs().size() == 1 && recorder.runId() == id && entry.value(QStringLiteral("breaks")).toList().size() == 1 && entry.value(QStringLiteral("wrongs")).toInt() == 0 &&
-	      entry.value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("1 break of ")) && entry.value(QStringLiteral("detail")).toString().endsWith(QStringLiteral(": nothing came")));
+	CHECK(past.runs().size() == 1 && recorder.runId() == id && entry.value(QStringLiteral("breaks")).toList().size() == 3 && entry.value(QStringLiteral("wrongs")).toInt() == 0 &&
+	      entry.value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("3 breaks, 8 h")) && entry.value(QStringLiteral("detail")).toString().endsWith(QStringLiteral(" in all: nothing came")));
 	session.close();
 	CHECK(await([&] { return !session.connected(); }));
 	counter = exact;

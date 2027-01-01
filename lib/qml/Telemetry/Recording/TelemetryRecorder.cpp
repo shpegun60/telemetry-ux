@@ -95,7 +95,7 @@ public:
 			out.rows[count++] = out.rows[i];
 		}
 		if (!count)
-			return;
+			return pace_.alsoCame(out, owner_.store_.sleptNs());
 		std::fill(out.rows.begin() + count, out.rows.end(), RecordedRow{});
 		out.count = count;
 		if (out.startedNs > out.completedNs)
@@ -105,7 +105,7 @@ public:
 		// The oldest goes first: the gap before this session is longer by it.
 		if (held_.size() == mostHeld)
 			held_.removeFirst();
-		held_.append({out, pace_.silentBefore(out.completedNs + owner_.store_.sleptNs(), owner_.interval_, !frame.changedOnly)});
+		held_.append({out, pace_.silentBefore(out, owner_.store_.sleptNs(), frame.periodMs < 0 ? -1 : std::max(owner_.interval_, frame.periodMs))});
 		write();
 	}
 
