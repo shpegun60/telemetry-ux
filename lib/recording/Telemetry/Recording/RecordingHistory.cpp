@@ -342,17 +342,13 @@ bool writtenLately(QSqlDatabase& db, const HistoryRun& run)
     }
     return QDateTime::currentMSecsSinceEpoch() - last <= std::max(shortMs, 3 * step);
 }
-// The first answered request of a session from one end of it, 0 where none was. Beyond so many without an answer nobody
-// looks: then it is the end itself.
+// The first answered request of a session from one end of it, 0 where none was. SQLite goes by the index past those without
+// an answer: a million of them, more than a day of ten a second, take it a quarter of a second.
 qint64 valueFrom(QSqlDatabase& db, qint64 run, const HistoryRun& session, bool newest)
 {
-    constexpr int most = 10000;
-    auto rows = sql(db, QStringLiteral("SELECT end_ns,%1 FROM batches WHERE run=? AND session=? ORDER BY end_ns %2 LIMIT ?")
-        .arg(detail::answeredBatch(), newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session.session, most});
-    int looked = 0;
-    for (; rows.next(); ++looked)
-        if (rows.value(1).toBool()) return rows.value(0).toLongLong();
-    return looked < most ? 0 : newest ? session.lastSampleNs : session.firstSampleNs;
+    auto rows = sql(db, QStringLiteral("SELECT end_ns FROM batches WHERE run=? AND session=? AND %1 ORDER BY end_ns %2 LIMIT 1")
+        .arg(detail::answeredBatch(), newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session.session});
+    return rows.next() ? rows.value(0).toLongLong() : 0;
 }
 // Every run and session, newest first, as the Catalog's series are ordered. Their times come
 // from the ends of batch_end: every completed request left at least one sample. The runs'

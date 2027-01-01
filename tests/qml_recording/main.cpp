@@ -2714,7 +2714,7 @@ void otherValues(const QString& root)
 }
 // A device stops answering, or a sleep costs the connection: the request that was out comes back without a value, half a minute or
 // an hour after the last one, and then the connection is given up. The break and its band have all of that time, in a recording
-// that was made before this was known too; and a session in which no value came at all lies in the break.
+// that was made before this was known too; and a session in which no value came at all lies in the break, however long it was.
 void unanswered(const QString& root)
 {
 	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("unanswered.sqlite");
@@ -2741,6 +2741,15 @@ void unanswered(const QString& root)
 	run.sequence += 36000;
 	CHECK(run.fails() && again(3) && run.fails() && again(4) && run.fails() && run.reads(1));
 	holes.back().toNs = run.lastNs();
+	CHECK(run.reads(9));
+	// A device that answers with an error, ten times a second for twenty minutes: to its end, and a whole session of it.
+	holes.push_back({run.lastNs(), 0});
+	CHECK(run.fails(12000) && again(5) && run.reads(1));
+	holes.back().toNs = run.lastNs();
+	CHECK(run.reads(9) && again(6));
+	holes.push_back({run.sequence * 100'000'000 + 1000, 0});
+	CHECK(run.fails(12000) && again(7) && run.reads(1));
+	holes.back().toNs = run.lastNs();
 	CHECK(run.reads(9) && run.ends());
 
 	ManyTraces traces(folder);
@@ -2749,7 +2758,7 @@ void unanswered(const QString& root)
 	const auto breaks = entry.value(QStringLiteral("breaks")).toList();
 	const auto& bands = traces.watchTraces().pauses();
 	std::printf("the list: \"%s\"\n", qPrintable(entry.value(QStringLiteral("detail")).toString()));
-	bool right = breaks.size() == 2 && bands.size() == 2;
+	bool right = breaks.size() == 4 && bands.size() == 4;
 	for (std::size_t i = 0; i < holes.size(); ++i) {
 		const double wanted = double(holes[i].toNs - holes[i].fromNs) / 1e9;
 		const auto one = breaks.value(qsizetype(i)).toMap();
@@ -2758,10 +2767,11 @@ void unanswered(const QString& root)
 		std::printf("  nothing for %.1f s: %.1f s in the list, \"%s\", and a band of %.1f s\n", wanted, listed, qPrintable(one.value(QStringLiteral("why")).toString()), band);
 		right = right && std::abs(listed - wanted) < 0.01 && std::abs(band - wanted) < 0.01 && one.value(QStringLiteral("why")) == QStringLiteral("no connection") && !one.value(QStringLiteral("wrong")).toBool();
 	}
-	CHECK(right && entry.value(QStringLiteral("detail")).toString() == QStringLiteral("2 breaks, 1 h 01 min in all: no connection"));
-	CHECK(traces.drawn(Writer::number) == 60);
+	CHECK(right && entry.value(QStringLiteral("detail")).toString() == QStringLiteral("4 breaks, 1 h 41 min in all: no connection"));
+	// Of so many requests the reader gives the lowest and the highest of each stretch.
+	CHECK(traces.drawn(Writer::number) >= 60);
 	// Of every run on one axis the same.
-	CHECK(traces.selectAllRuns() && traces.settled() && traces.watchTraces().pauses().size() == 2 &&
+	CHECK(traces.selectAllRuns() && traces.settled() && traces.watchTraces().pauses().size() == 4 &&
 	      std::abs(double(traces.watchTraces().pauses()[0].toNs - traces.watchTraces().pauses()[0].fromNs) - double(holes[0].toNs - holes[0].fromNs)) < 1e7);
 }
 // A value is read once a minute, and others are chosen five seconds after its first reading: whether that is a break nobody
