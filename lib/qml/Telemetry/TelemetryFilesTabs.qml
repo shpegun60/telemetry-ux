@@ -68,6 +68,10 @@ ThemedPane {
     }
     // The tab after the one in front, or before it by -1, and round.
     function step(by) { own.step(by) }
+    // The file in front to the device, as the button on its line has it, for a window with a toolbar of its own: asked about first. And why not now, "" where it can go; "" too
+    // where the session allows no changes, for then nothing here speaks of it.
+    function write() { if (current) own.write(current.content) }
+    readonly property string whyNotWrite: current && files && files.writes ? own.whyNot(current.content) : ""
     // Closes the tabs of these files, once all that is not saved in them was asked about in one question.
     function close(files) { own.close(files) }
     // For a program that ends in a way of its own, by Qt.exit() for one, which asks nobody: true where nothing is lost by it now, no edits and no copy on its
@@ -190,7 +194,12 @@ ThemedPane {
         property int orderedOn: 0
         property int asked: 0
         // Of this very copy: another device may be there, with a copy of its own at the same path.
-        function whyNot(content) { void asked; return content && content.devicePath.length > 0 ? files.whyNotWrite(content.devicePath, false, content.localFile) : "" }
+        function whyNot(content) {
+            if (!content || content.devicePath.length === 0)
+                return ""
+            void [asked, content.modified, content.referenceDiffers, content.loaded]
+            return files.whyNotWrite(content.devicePath, false, content.localFile)
+        }
         function write(content) {
             notice.close()
             ordered = content.devicePath
@@ -465,7 +474,7 @@ ThemedPane {
             const back = event.key === Qt.Key_Z && !shift, again = event.key === Qt.Key_Z && shift || event.key === Qt.Key_Y && !shift
             if (panel.takesUndoKey && control && !alt && (back || again)) {
                 const history = panel.current.content.history
-                return (back ? history.canUndo : history.canRedo) ? () => panel.current.undo(back) : null
+                return (back ? history.canUndo || history.irreversibleNote.length > 0 : history.canRedo) ? () => panel.current.undo(back) : null
             }
             if (alt && shift && !control && event.key === Qt.Key_C)
                 return () => Clipboard.setText(panel.current.shownPath)
@@ -1003,6 +1012,7 @@ ThemedPane {
                         content: page.content
                         editToolsShown: page.editable
                         undoOffered: panel.takesUndoKey
+                        onUndoNoted: words => notice.say(words)
                         menuButtonShown: panel.toolsShown
                         downloadOffered: panel.toolsShown && !page.kept.is
                         changesOffered: !panel.toolsShown || page.editable
@@ -1020,7 +1030,7 @@ ThemedPane {
                         onProgramRequested: place => panel.programRequested(place)
                         onDownloadRequested: own.download()
                         writeOffered: page.editable && own.offers && !!page.content && page.content.devicePath.length > 0
-                        writeBlocked: { void (page.content && page.content.modified); return writeOffered && page.visible ? own.whyNot(page.content) : "" }
+                        writeBlocked: writeOffered && page.visible ? own.whyNot(page.content) : ""
                         onWriteRequested: own.write(page.content)
                         onReloadRequested: own.readAgain(page.index)
                         onMenuOpening: earlierOffered = panel.files.versionsOf(page.content.localFile).length > 0

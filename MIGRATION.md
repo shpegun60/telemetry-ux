@@ -24,6 +24,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
     It writes nothing by that. [Its bounds](doc/QmlElements.md#what-a-cut-has-left-on-the-device). For a window of your own: `files.troubleOf(copy)` and `goOn(id, way)`; a problem can have a second way, `ProblemsModel.offerAlso()` and `also()`.
   - In C++ and QML: `files.write("/cfg/settings.csv")`, `whyNotWrite(path)`, `writeAgain(id)`, `writeBlocked` for a reason of the program's own, `writes`; `question.what` is `"write"`, and its answers are `TelemetryFiles.Write` and
     `PutBack`. A program that asks with a window of its own and does not know that kind yet writes nothing: any other answer is *Cancel*.
+  - **`TelemetryFilesQuestion { files: Device.files }`** asks in a window without the panels, or with `questionsShown: false`; `kinds: ["write"]` leaves the others to the program's own dialogs. For a toolbar of the program's own: `tabs.write()` and `tabs.whyNotWrite`.
+  - After a write *Edit* ends, and the first *Undo* in the file says that the device keeps what was written (`FileViewer.undoNoted`).
 - **A copy can be changed in its tab**, where the session allows changes: *Edit* and *Save* on its line, *Discard*, *Restore the device's version* and *Undo* in the menu, Ctrl+Z, and the letters `rws` in the list. Ctrl+S saves the edits, and downloads only a
   file without any. `takesUndoKey: false` is for a window with an `UndoRouter`; `toolsShown: false` says it too.
 - **A window with the panels asks before it closes** over edits that are not saved, and when the program would end in the middle of a write: [what is asked](doc/QmlElements.md#a-copy-changed-in-its-tab). A program needs no line for it; one that asks by itself says

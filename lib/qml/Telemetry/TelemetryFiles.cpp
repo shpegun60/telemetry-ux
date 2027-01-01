@@ -414,7 +414,12 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		transfers_->setBeforeWrite([this](const QString& id, const QString& file, const QString& path, const QByteArray& device) { return keepBefore(id, file, path, device); });
 		transfers_->setWriteAgain([this](const QString& id) { return writing_.contains(id) ? std::optional(writeAgain(id)) : std::nullopt; });
 		connect(transfers_.get(), &DeviceFileTransfers::finished, this, &TelemetryFiles::ended);
-		connect(transfers_.get(), &DeviceFileTransfers::allowChangesChanged, this, &TelemetryFiles::offerAll);
+		connect(transfers_.get(), &DeviceFileTransfers::allowChangesChanged, this, [this] {
+			const QPointer<TelemetryFiles> alive(this);
+			offerAll();
+			if (alive)
+				Q_EMIT writingChanged();
+		});
 		connect(transfers_.get(), &DeviceFileTransfers::dataChanged, this, &TelemetryFiles::offerAll);
 		connect(transfers_.get(), &DeviceFileTransfers::rowsRemoved, this, &TelemetryFiles::cleared);
 		connect(transfers_.get(), &DeviceFileTransfers::summaryChanged, this, &TelemetryFiles::lookOnTheWay);
@@ -1652,6 +1657,9 @@ QString TelemetryFiles::whyNotWrite(const QString& path, bool putBack, const QSt
 		return tr("this program does not change the device");
 	if (!writeBlocked_.isEmpty())
 		return writeBlocked_;
+	// By a program that locks them for a while.
+	if (!transfers()->allowChanges())
+		return tr("changes to the device are locked");
 	if (const auto why = absence(); !why.isEmpty())
 		return why;
 	if (!known())
@@ -1840,6 +1848,14 @@ void TelemetryFiles::begin(const Wanted& wanted, const QString& folder, const St
 		writing.home = homeNow(last);
 		writing.beforeSum = last.beforeSum;
 	}
+	// What goes is what stands there now: nobody types on over it without meaning to, and nothing else reads the device's file meanwhile.
+	const QPointer<FileContent> shown(opened()->contentFor(stand.file));
+	if (shown && !wanted.putBack)
+		shown->setEditing(false);
+	if (alive && shown)
+		shown->stopLive();
+	if (!alive)
+		return;
 	begun_ = writing;
 	const int row = transfers()->uploadBytes(path, find(path).index, writing.file, writing.sent.bytes, wanted.putBack ? writing.home : folder, over, opened());
 	if (!alive)
@@ -1849,7 +1865,11 @@ void TelemetryFiles::begin(const Wanted& wanted, const QString& folder, const St
 		return giveUp(wanted, tr("it could not be begun"));
 	}
 	belongs(transfers_->idAt(row));
-	Q_EMIT writingChanged();
+	// Never a step: the first Undo in the file says so.
+	if (shown)
+		shown->history()->noteIrreversible(tr("Writing %1 to the device is not undone; Undo changes only the copy on this computer.").arg(nameOf(path)));
+	if (alive)
+		Q_EMIT writingChanged();
 }
 
 void TelemetryFiles::belongs(const QString& id)
@@ -2186,7 +2206,7 @@ TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
 			out.ways.append(look);
 		}
 	}
-	// Nothing is offered that this program does not do.
+	// Nothing is offered that this program does not do. Where changes are locked for a while a press says so.
 	if (!session_.allowChanges())
 		out.ways.removeIf([](const std::pair<QString, QString>& way) { return way.first == QStringLiteral("write") || way.first == QStringLiteral("putBack"); });
 	return out;

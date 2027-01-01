@@ -126,6 +126,10 @@ void looks()
 		CHECK(p.joins());
 		(void)p.cut(Wrong::LosesSave);
 		CHECK(p.joins() && p.comes(QStringLiteral("plan.csv has your copy, but may lose it when the device restarts."), "Write again..., Put away", false) && p.untouched() && p.result().startsWith(QStringLiteral("Written, and may be lost when the device restarts \u00b7 checked at ")) && p.told.filter(QStringLiteral("Checking")).isEmpty());
+		// Locked for a while: a press asks nothing and says why.
+		p.files.transfers()->setAllowChanges(false);
+		CHECK(p.ways() == QStringLiteral("Write again..., Put away") && !p.goes("write") && p.files.question().isEmpty() && p.files.problem() == QStringLiteral("plan.csv was not written: changes to the device are locked."));
+		p.files.transfers()->setAllowChanges(true);
 		CHECK(p.goes("write") && p.asksToWrite("unkept") && p.answer(Files::Write) && p.idle() && p.troubles().isEmpty());
 	}
 	{

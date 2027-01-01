@@ -1288,7 +1288,6 @@ void writes()
 		CHECK(files::write(copyIn(shown), bytes));
 		ux::DeviceBytes::changed();
 		shown.files->opened()->contentFor(copyIn(shown))->reload();
-		Q_EMIT shown.files->writingChanged();
 		calm(shown.window);
 		return bytes;
 	};
@@ -1429,7 +1428,6 @@ void lookSeen()
 		CHECK(await([&] { return shown.item("fileViewerWrite"); }) && files::write(copy, files::read(copy).replace("20.5", "20.4")));
 		ux::DeviceBytes::changed();
 		shown.files->opened()->contentFor(copy)->reload();
-		Q_EMIT shown.files->writingChanged();
 		calm(shown.window);
 		shown.address.goesWrong(how);
 		shown.click("fileViewerWrite");

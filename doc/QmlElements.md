@@ -698,7 +698,7 @@ Nobody but you takes them away.
 
 `Device.files.write("/cfg/settings.csv")`, or *Write to the device…* on the open file, for the device that this copy is of and no other: a window that has a copy in front says which one it means, `write(path, copy)`, and where another device is there nothing is asked and nothing goes. The session has to say `allowChanges: true`, the firmware has to let the file be written, and the copy has to be as long as the device's file. Then
 
-1. a person is asked, every time, with what is different: "limit: 21.5 on the device, 23 in your copy", or how many bytes. In a program without the two panels nobody is until it handles `asked` for `question.what === "write"` and answers `TelemetryFiles.Write`; until then the call is `false`;
+1. a person is asked, every time, with what is different: "limit: 21.5 on the device, 23 in your copy", or how many bytes. In a window without the two panels `TelemetryFilesQuestion { files: Device.files }` asks, or the program itself, where it handles `asked` for `question.what === "write"` and answers `TelemetryFiles.Write`; until then the call is `false`;
 2. edits of the copy that are not saved are saved;
 3. the device's file is read. If it is not what the copy was read from, or what a try before this one has left there, nothing is written, and it is asked about: a colleague may have changed it. One who does so while it is being read is not
    noticed: the device has no lock;
@@ -716,6 +716,11 @@ Nobody but you takes them away.
 
 Each of them stays among the problems until the file is written whole and has read back the same, also when Transfers is tidied, for as long as the program runs: started anew it knows nothing of it, and the old file is in `device versions`. It is there whoever has ended it: the line, the program or a person's *Cancel*. The way on goes on with what was ordered last: after *Put back what it had* that is *Put it back again*, and *Write your
 copy* only where it is chosen by that name. What goes there are the very bytes that were asked about.
+
+Once it is ordered *Edit* ends in its tab, and a view that reads the device's file again and again stops. The first *Undo* after it says that the device keeps what was written; the next one takes back the last step, in the copy alone.
+
+A window with a toolbar of its own, and `toolsShown: false` for the tabs, has `tabs.write()` for the file in front, and `tabs.whyNotWrite`, why not now. With dialogs of its own for what is asked, and `questionsShown: false`, it can leave those it has no dialog for to
+`TelemetryFilesQuestion { files: Device.files; kinds: ["write"] }`. It takes no room. `kinds` are the questions that it asks, `"copy"`, `"files"` and `"write"`, all three when nothing is said; `asking` is true while one is on the screen, `refused(words)` says what was pressed and could not be begun, and `closed()` that it has gone.
 
 Nothing goes again by itself, and the copy for one device cannot go to another: each has [a folder of its own](#which-device-it-is), and `write()` takes the one of the device that is there. Of a device without an ID the question says so.
 

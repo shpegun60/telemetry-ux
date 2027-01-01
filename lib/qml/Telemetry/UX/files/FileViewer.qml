@@ -191,10 +191,18 @@ ThemedPane {
     // In a turn of its own, for it may be the dialog's own answer that found something newer, and that one closes after it.
     Timer { id: asking; interval: 0; onTriggered: overDialog.open() }
     function askDiscard() { hexPane.askDiscard() }
+    // What was done to the device since the last step is not taken back by Undo: said at the first one, which takes nothing back. May still change.
+    signal undoNoted(string words)
     // The last step in the file's bytes back, or again by false, and said to a screen reader; false where there is none. For a host that has no UndoRouter.
     // May still change.
     function undo(back) {
         const history = content ? content.history : null
+        const noted = back && history ? history.irreversibleNote : ""
+        if (noted.length > 0) {
+            history.acknowledgeIrreversible()
+            undoNoted(noted)
+            return true
+        }
         if (!history || !(back ? history.canUndo : history.canRedo))
             return false
         const told = (serial, text, undone, note, outcome) => viewer.Accessible.announce(history.sentence(text, undone, note, outcome))

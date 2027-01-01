@@ -13,6 +13,8 @@ Dialog {
     property TelemetryFiles files: null
     // This panel is the one that asks.
     property bool asks: false
+    // Which of them; those of another kind are somebody else's to ask.
+    property var kinds: ["copy", "files", "write"]
     // What was pressed here could not be begun, in words.
     signal refused(string words)
 
@@ -74,7 +76,7 @@ Dialog {
         readonly property bool narrow: dialog.width < 26 * Type.bodyPixels
         function look() {
             const question = dialog.asks && dialog.files ? dialog.files.question : ({})
-            if (question.number === undefined) {
+            if (question.number === undefined || !dialog.kinds.includes(question.what)) {
                 dialog.close()
             } else if (question.number !== it.number || !dialog.opened) {
                 it = question

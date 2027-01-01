@@ -175,6 +175,7 @@ member Telemetry.Recording telemetry::ux::RecordedTraces method fileBytes()*
 # The device's files of a session, and their two panels (1.11.0): until the client stands on them, and somebody has them in
 # a program of their own. The internal files are the panels' own.
 qml* Telemetry TelemetryFilesPanel*
+qml* Telemetry TelemetryFilesQuestion*
 qml* Telemetry TelemetryFilesTabs*
 qmldir Telemetry internal File*
 # What those panels ask of the ones that are frozen.
@@ -208,6 +209,7 @@ qml Telemetry.UX FileViewer.qml readonly property bool edited*
 qml Telemetry.UX FileViewer.qml function undo(*
 qml Telemetry.UX FileViewer.qml property bool earlierOffered*
 qml Telemetry.UX FileViewer.qml signal earlierRequested(*
+qml Telemetry.UX FileViewer.qml signal undoNoted(*
 qml Telemetry.UX FileViewer.qml signal menuOpening(*
 qml Telemetry.UX HexPane.qml property bool editOffered*
 qml Telemetry.UX HexPane.qml property bool restoreOffered*

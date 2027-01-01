@@ -287,6 +287,115 @@ void ownUndo()
 	CHECK(!content->modified() && shown.root->property("told").toStringList() == QStringList{QStringLiteral("router")} && shown.quiet());
 }
 
+// After a write: nobody types on over what was sent, and the first Undo says that the device keeps it. The second one is an Undo.
+void written()
+{
+	Shown shown(row, {.who = Who::Store, .more = changes});
+	auto* content = opens(shown, files::plan);
+	const auto old = content->bytes();
+	types(shown, Qt::Key_4);
+	CHECK(content->editing() && await([&] { return shown.item("fileViewerWrite")->isEnabled(); }));
+	shown.click("fileViewerWrite");
+	CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("filesQuestionWrite");
+	CHECK(shown.idle() && await([&] { return shown.address.held(Who::Store, files::plan).startsWith('\x44'); }) && !content->editing());
+	shown.awake();
+	QMetaObject::invokeMethod(shown.viewer(), "focusContent");
+	shown.key(Qt::Key_Z, Qt::ControlModifier);
+	std::printf("  %s\n", qPrintable(shown.text("fileTabsNotice", "said")));
+	CHECK(shown.text("fileTabsNotice", "said") == QStringLiteral("Writing plan.csv to the device is not undone; Undo changes only the copy on this computer.") && content->bytes().startsWith('\x44') && !content->modified());
+	shown.picture(QStringLiteral("write-not-undone"));
+	shown.key(Qt::Key_Z, Qt::ControlModifier);
+	CHECK(content->bytes() == old && content->modified() && shown.address.held(Who::Store, files::plan).startsWith('\x44') && shown.quiet());
+}
+
+// The questions alone: a window with a button and no panel; and one whose panel does not ask, where a program has a window of its own for the other kinds.
+void asksAlone()
+{
+	const auto copy = [](const Shown& shown) { return copyIn(shown, files::plan); };
+	const auto changed = [&](Shown& shown) {
+		CHECK(shown.files->open(files::plan) && shown.idle() && await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }));
+		auto bytes = files::read(copy(shown));
+		bytes[2500] = '#';
+		CHECK(files::write(copy(shown), bytes));
+		ux::DeviceBytes::changed();
+		// As a window does that has the keys again.
+		shown.files->opened()->contentFor(copy(shown))->reload();
+		calm(shown.window);
+		return bytes;
+	};
+	const auto settled = [] { QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50); };
+	{
+		Shown shown(QStringLiteral("    Button { objectName: 'go'; text: 'Write'; onClicked: dev.files.write('%1') }\n"
+		                           "    TelemetryFilesQuestion { objectName: 'asks'; files: dev.files; onRefused: words => root.told = root.told.concat([words]) }").arg(files::plan),
+		            {.who = Who::Store, .more = changes});
+		const auto mine = changed(shown);
+		shown.click("go");
+		CHECK(await([&] { return shown.item("filesQuestionWrite"); }) && shown.root->findChild<QObject*>(QStringLiteral("asks"))->property("asking").toBool());
+		shown.picture(QStringLiteral("asks-alone"));
+		settled();
+		shown.address.goesWrong(files::Wrong::RefusesLater);
+		shown.click("filesQuestionWrite");
+		CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
+		// What it had is gone from this computer: whoever asks is told why it does not go back.
+		CHECK(QFile::remove(shown.files->question().value(QStringLiteral("before")).toString()));
+		settled();
+		shown.click("filesQuestionPutBack");
+		CHECK(await([&] { return shown.root->property("told").toStringList().value(0).contains(QStringLiteral("no longer on this computer")); }, 3000));
+		shown.click("go");
+		CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+		settled();
+		shown.click("filesQuestionWrite");
+		CHECK(shown.idle() && shown.address.held(Who::Store, files::plan) == mine && !shown.root->findChild<QObject*>(QStringLiteral("asks"))->property("asking").toBool());
+		// A changed copy is asked about as well.
+		CHECK(files::write(copy(shown), QByteArray(mine).replace('#', '%')));
+		ux::DeviceBytes::changed();
+		CHECK(shown.files->replaceCopy(files::plan) && await([&] { return shown.item("filesQuestionReplace"); }));
+		settled();
+		shown.click("filesQuestionCancel");
+		CHECK(await([&] { return !shown.item("filesQuestionCancel"); }) && shown.quiet());
+	}
+	{
+		// Its window closes without a word: that is asked by the panels, or by the program.
+		Shown shown(QStringLiteral("    Button { objectName: 'go'; z: 1; anchors.right: parent.right; text: 'Write'; enabled: tabs.whyNotWrite.length === 0; onClicked: tabs.write() }\n"
+		                           "    TelemetryFilesTabs { id: tabs; objectName: 'tabs'; files: dev.files; questionsShown: false; toolsShown: false; anchors.fill: parent }\n"
+		                           "    TelemetryFilesQuestion { files: dev.files; kinds: ['write'] }\n"
+		                           "    Connections { target: dev.files; function onAsked(question) { root.told = root.told.concat([question.what]) } }"),
+		            {.who = Who::Store, .more = changes});
+		(void)changed(shown);
+		CHECK(shown.files->replaceCopy(files::plan) && await([&] { return shown.root->property("told").toStringList() == QStringList{QStringLiteral("copy")}; }));
+		QTest::qWait(100);
+		CHECK(!shown.item("filesQuestionCancel") && shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel));
+		// The window's own button over the file in front, grey with a reason; and its changes can be locked for a while.
+		const auto why = [&] { return shown.root->findChild<QObject*>(QStringLiteral("tabs"))->property("whyNotWrite").toString(); };
+		CHECK(why().isEmpty() && shown.item("go")->isEnabled());
+		shown.files->transfers()->setAllowChanges(false);
+		CHECK(why() == QStringLiteral("changes to the device are locked") && !shown.item("go")->isEnabled());
+		shown.files->transfers()->setAllowChanges(true);
+		shown.click("go");
+		CHECK(await([&] { return shown.item("filesQuestionWrite"); }) && shown.items("filesQuestionWrite").size() == 1);
+		settled();
+		shown.files->transfers()->setAllowChanges(false);
+		CHECK(!shown.item("filesQuestionWrite")->isEnabled() && await([&] { return shown.text("filesQuestionOver") == QStringLiteral("Not to be written now: changes to the device are locked."); }));
+		shown.files->transfers()->setAllowChanges(true);
+		shown.click("filesQuestionCancel");
+		CHECK(await([&] { return !shown.item("filesQuestionCancel"); }));
+		auto* content = shown.fileShown();
+		content->setEditing(true);
+		CHECK(content->overwrite(0, "@") && shown.window->close() && shown.quiet());
+	}
+	// With a panel that asks too there is one question, where the keys are.
+	Shown shown(row + QStringLiteral("\n    TelemetryFilesQuestion { files: dev.files }"), {.who = Who::Store, .more = changes});
+	(void)changed(shown);
+	CHECK(shown.files->write(files::plan) && await([&] { return shown.item("filesQuestionWrite"); }));
+	QTest::qWait(100);
+	CHECK(shown.items("filesQuestionWrite").size() == 1);
+	settled();
+	shown.click("filesQuestionCancel");
+	CHECK(await([&] { return !shown.item("filesQuestionCancel") && shown.files->question().isEmpty(); }) && shown.quiet());
+}
+
 // ---- what is kept of before ----
 void earlier()
 {
@@ -829,6 +938,6 @@ void leavesWriting()
 
 const std::vector<std::pair<const char*, void (*)()>>& files::leavingScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-earlier", earlier}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}, {"panel-leaves-gone", leavesGone}, {"panel-two-devices", twoDevices}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-written", written}, {"panel-asks-alone", asksAlone}, {"panel-earlier", earlier}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}, {"panel-leaves-gone", leavesGone}, {"panel-two-devices", twoDevices}};
 	return all;
 }

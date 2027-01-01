@@ -1542,12 +1542,18 @@ qml Telemetry TelemetryConnectionBar.qml property string category
 qml Telemetry TelemetryFilesPanel.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesPanel.qml property bool folded
 qml Telemetry TelemetryFilesPanel.qml property string title
+qml Telemetry TelemetryFilesQuestion.qml property TelemetryFiles files
+qml Telemetry TelemetryFilesQuestion.qml property var kinds
+qml Telemetry TelemetryFilesQuestion.qml readonly property bool asking
+qml Telemetry TelemetryFilesQuestion.qml signal closed()
+qml Telemetry TelemetryFilesQuestion.qml signal refused(string words)
 qml Telemetry TelemetryFilesTabs.qml function close(files)
 qml Telemetry TelemetryFilesTabs.qml function mayClose(then)
 qml Telemetry TelemetryFilesTabs.qml function show(file)
 qml Telemetry TelemetryFilesTabs.qml function step(by)
 qml Telemetry TelemetryFilesTabs.qml function viewerOf(file)
 qml Telemetry TelemetryFilesTabs.qml function viewers()
+qml Telemetry TelemetryFilesTabs.qml function write()
 qml Telemetry TelemetryFilesTabs.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesTabs.qml property bool listShown
 qml Telemetry TelemetryFilesTabs.qml property bool questionsShown
@@ -1556,6 +1562,7 @@ qml Telemetry TelemetryFilesTabs.qml property bool takesUndoKey
 qml Telemetry TelemetryFilesTabs.qml property bool toolsShown
 qml Telemetry TelemetryFilesTabs.qml property string writeBlocked
 qml Telemetry TelemetryFilesTabs.qml readonly property FileViewer current
+qml Telemetry TelemetryFilesTabs.qml readonly property string whyNotWrite
 qml Telemetry TelemetryFilesTabs.qml signal endpointRequested(string path, string place)
 qml Telemetry TelemetryFilesTabs.qml signal programRequested(string localFile)
 qml Telemetry TelemetryFilesTabs.qml signal writeRequested()
@@ -2264,6 +2271,7 @@ qml Telemetry.UX FileViewer.qml signal openExternallyRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal programRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal reloadRequested()
 qml Telemetry.UX FileViewer.qml signal showInFolderRequested(string localFile)
+qml Telemetry.UX FileViewer.qml signal undoNoted(string words)
 qml Telemetry.UX FileViewer.qml signal writeRequested()
 qml Telemetry.UX FoldMemory.qml function clear()
 qml Telemetry.UX FoldMemory.qml function currentPath(scope, section)
@@ -3132,6 +3140,7 @@ qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
 qmldir Telemetry TelemetryChangesTable 1.0 TelemetryChangesTable.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
 qmldir Telemetry TelemetryFilesPanel 1.0 TelemetryFilesPanel.qml
+qmldir Telemetry TelemetryFilesQuestion 1.0 TelemetryFilesQuestion.qml
 qmldir Telemetry TelemetryFilesTabs 1.0 TelemetryFilesTabs.qml
 qmldir Telemetry TelemetryLogPanel 1.0 TelemetryLogPanel.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml

@@ -104,6 +104,8 @@ looked for.
 | `panel-downloads`, `panel-failed` | one file and several, what is asked first, never among the copies; a reason and how often it was tried |
 | `panel-write` | no word of writing where the program does not change the device; the button and why it is off, the question by values, and after a stop and a colleague's change; narrow |
 | `panel-edits`, `panel-own-undo`, `panel-own-write` | *Edit*, *Save*, *Discard*, *Restore* and Undo, on the line and in the menus, no two on one letter; Ctrl+S never downloads over edits; what is kept is only looked at; a window with an Undo of its own, and one that writes by itself ([`leaving.cpp`](leaving.cpp)) |
+| `panel-written` | after a write *Edit* has ended, and the first Undo says that the device keeps it |
+| `panel-asks-alone` | the question in a window without the panels, beside a program's own dialogs for the other kinds, and with a panel that asks too: one question; a toolbar of the window's own |
 | `panel-leaves`, `panel-leaves-one` | a window that closes over edits, each answer and the file after it, one that cannot be saved, `Qt.quit()`, `mayClose()`; two windows, two devices |
 | `panel-leaves-gone` | what a panel has shown is asked about too when it shows another session's files, or none, or its page is unloaded |
 | `panel-two-devices` | two devices of one kind, the same file of both open: neither the button, nor the menu, the list or the line over it takes the one for the other, and the question tells them apart |
