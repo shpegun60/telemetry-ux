@@ -269,9 +269,9 @@ A device that offers its logs or settings as files has them in `Device.files`. T
 The first is the list. The second is what is opened from it: double-click a file, and it is there, as a table, as text or as bytes. Both fill what
 room there is; no size has to be written. In a narrow window the list becomes the first of the tabs by itself, and the two lines stay as they are.
 
-*Download…* saves a file where you say: in the list those you chose, on an open file that one. **Nothing here changes the device** while `Device.qml` has no `allowChanges: true`. A copy of each
-file you open stays on this computer, in the program's own folder; *Show in folder* in the `⋯` menu leads there. Change it with another program if
-you like: the device's file then opens beside your copy, never over it.
+*Download…* saves a file where you say: in the list those you chose, on an open file that one. A copy of each file you open stays on this computer, in the
+program's own folder; *Show in folder* in the `⋯` menu leads there. Change it with another program if you like: the device's file then opens beside
+your copy, never over it. [To bring it back to the device](#change-a-file-and-back-to-the-device) is the next part.
 
 Each device has a folder of its own there, by its name and its ID. The copies of one without an ID are under the port or the address, and all the program
 can say is that a copy may be another board's: [which device it is, and how it gets an ID](QmlElements.md#which-device-it-is).
@@ -304,6 +304,32 @@ A text is given as its bytes: `resource::BytesFile events{std::as_bytes(std::spa
 
 What was saved, and where, is a line of the panel *Log* at the bottom of the window. A download that failed is there too, and among the problems,
 with *Try again*.
+
+### Change a file, and back to the device
+
+The thermostat has its settings as a file. `Device.qml` says `allowChanges: true`, so all of this is in your window already, without a new line.
+
+1. Open `/cfg/settings.csv` by a double click. Change the limit in it, with *Edit* or with any other program, and save it. **It has to stay as long as it is**,
+   `23.0` for `21.5`: a device cannot change the length of a file.
+2. Press *Write to the device…*. It asks, every time: "limit: 21.5 on the device, 23.0 in your copy". Nothing was sent until then. Press
+   *Write to the device*, and the slider moves.
+3. What the device had is kept on this computer. *Earlier versions…* in the `⋯` menu shows it, and *Make it your copy* puts it back into your copy; to
+   the device it goes as before, by the button.
+
+Write `31.0`, and the thermostat refuses it: the window says so, and the device has what it had. Move the slider while a changed copy waits: now the device's
+file is another one than your copy was read from, as when a colleague was there, and you are asked what then. Nothing is written by itself, and nothing
+again: [what is asked, and what there is when a write ends badly](QmlElements.md#a-copy-back-to-the-device).
+
+| I want | Write |
+| --- | --- |
+| a button that writes one file | `Button { text: "Write the settings"; onClicked: Device.files.write("/cfg/settings.csv") }`. It asks too |
+| nobody writes a file while the pump runs | in `Device.qml`: `files.writeBlocked: pump.running ? "the pump is running" : ""`. The button is grey and says it |
+| values are changed here, and files never | in `Device.qml`: `files.writeBlocked: "the files are only looked at here"` |
+| nothing is changed here at all | in `Device.qml`: `allowChanges: false`. Then no word of writing is in the window |
+
+**In your firmware** such a file is a class with `size()`, `read()` and `write()`. Collect what comes, and take it with the last piece of it: then a line that
+is cut in the middle leaves the old file whole. The thermostat does it so, in [`Device.hpp`](../examples/training_device/Device.hpp), `SettingsFile`. One that
+outlives the power has `save()` as well.
 
 ### Make it yours
 

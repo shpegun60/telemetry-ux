@@ -10,9 +10,11 @@
 #include <Telemetry/Program.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryFiles.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
 #include <QtCore/QProcess>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSettings>
@@ -27,6 +29,9 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <span>
+#include <string>
+#include <string_view>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -109,6 +114,37 @@ void device()
 	// A minute: seconds, and the room on its way to the limit.
 	CHECK(own.uptime > 59 && own.uptime < 61 && own.temperature > 20 && own.temperature <= own.limit + 0.1F);
 	CHECK(own.restart() == telemetry::CommandResult::Executed && own.uptime == 0);
+
+	// Its settings as a file: whole, and of what it takes, or not at all.
+	SettingsFile file;
+	const auto text = [&] {
+		std::array<std::byte, 64> out{};
+		const auto read = file.read(0, out);
+		return read.status == resource::Status::Ok && read.eof ? std::string(reinterpret_cast<const char*>(out.data()), read.written) : std::string();
+	};
+	const auto writes = [&](std::string_view words, std::size_t piece) {
+		resource::Cursor at = 0;
+		for (;;) {
+			const auto part = words.substr(std::size_t(at), piece);
+			const bool last = at + part.size() == words.size();
+			const auto took = file.write(at, std::as_bytes(std::span(part)), last);
+			if (took.status != resource::Status::Ok || last)
+				return took.status == resource::Status::Ok && took.complete && took.consumed == part.size();
+			at = took.next;
+		}
+	};
+	CHECK(text() == "name,value\nlimit,21.5\nnight,18.0\n" && file.size() == text().size());
+	CHECK(writes("name,value\nlimit,05.0\nnight,17.5\n", 64) && thermostat.limit == 5 && thermostat.night == 17.5F && text() == "name,value\nlimit,05.0\nnight,17.5\n");
+	CHECK(writes("name,value\nlimit,23.0\nnight,18.0\n", 7) && thermostat.limit == 23 && thermostat.night == 18);
+	const auto before = text();
+	// Cut in the middle, and begun anew after that.
+	const std::string_view other = "name,value\nlimit,24.0\nnight,19.0\n";
+	CHECK(file.write(0, std::as_bytes(std::span(other.substr(0, 25))), false).status == resource::Status::Ok && text() == before);
+	for (const char* wrong : {"name,value\nlimit,31.0\nnight,18.0\n", "name,value\nlimit,21.5\nnight,04.9\n", "name,value\nlimit, 9.5\nnight,18.0\n", "name,value\nlimit,2x.0\nnight,18.0\n",
+	                          "name,value\nlimit,21,5\nnight,18.0\n", "name,value\nlimut,21.5\nnight,18.0\n", "name,value\nlimit,21.5\n", "", "name,value\nlimit,21.5\nnight,18.0\n\n"})
+		CHECK(!writes(wrong, 64) && text() == before);
+	CHECK(writes(other, 1) && thermostat.limit == 24 && thermostat.night == 19);
+	thermostat = {};
 }
 
 #endif
@@ -228,7 +264,7 @@ int pressEverything(const Window& open)
 
 void everything()
 {
-	static tcp::DeviceServer<counted::model, {.pushFields = 4}> server;
+	static tcp::DeviceServer<counted::model, {.files = 1, .pushFields = 4}> server{resource::file("/cfg/settings.csv", settings)};
 	qt::DeviceListener listener{server};
 	CHECK(listener.listen(0));
 	Window open;
@@ -245,6 +281,18 @@ void everything()
 	CHECK(!open.session->allowChanges() && counted::writes == 0 && counted::calls == 0 && counted::limit == 21.5F);
 	CHECK(!open.saying(QStringLiteral("Warmer"))->isEnabled() && !open.saying(QStringLiteral("Restart"))->isEnabled());
 	CHECK(heating->property("said") == QStringLiteral("This program does not change the device."));
+	// Its files can be looked at, and no word of changing one is in the window.
+	{
+		const QTemporaryDir copies;
+		auto& files = *open.session->files();
+		files.setFolder(copies.path());
+		const auto file = QStringLiteral("/cfg/settings.csv");
+		CHECK(files.open(file) && await([&] { return open.item("fileViewerDownload") != nullptr; }));
+		QTest::qWait(200);
+		CHECK(!open.item("fileViewerWrite") && !open.item("fileViewerEditTools") && !files.writes() && !files.write(file) && files.question().isEmpty() && thermostat.limit == 21.5F);
+		open.session->close();
+		CHECK(await([&] { return !open.session->connected(); }));
+	}
 #else
 	// The same presses do reach a device where the program may change it.
 	CHECK(open.session->allowChanges() && counted::writes >= 3 && counted::calls >= 1 && heating->property("said") == QStringLiteral("done"));
@@ -445,6 +493,46 @@ void window(const QString& path)
 	QTest::qWait(300);
 	if (!shots.isEmpty())
 		CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-files.png")));
+	// One is opened, changed by another program and written back, with no line of this window's own: asked about, kept as it was, and the slider stands where the file says.
+	{
+		const QTemporaryDir copies;
+		auto& files = *session.files();
+		files.setFolder(copies.path());
+		const auto file = QStringLiteral("/cfg/settings.csv");
+		const auto idle = [&] { return files.transfers()->activeCount() == 0 && files.writing().isEmpty(); };
+		CHECK(files.open(file) && await([&] { return open->item("fileViewerWrite") != nullptr && idle(); }));
+		const auto copy = files.deviceFolder() + file;
+		const auto changes = [&](const char* to) {
+			QFile out(copy);
+			CHECK(out.open(QIODevice::WriteOnly) && out.write(QByteArrayLiteral("name,value\nlimit,") + to + "\nnight,18.0\n") == 33);
+			out.close();
+			CHECK(files.write(file) && await([&] { return open->item("filesQuestionWrite") != nullptr; }));
+			QTest::qWait(200);
+		};
+		{
+			QFile in(copy);
+			CHECK(in.open(QIODevice::ReadOnly) && in.readAll() == "name,value\nlimit,30.0\nnight,18.0\n");
+		}
+		changes("21.5");
+		const auto asks = open->item("filesQuestionWords")->property("text").toString();
+		std::fprintf(stderr, "asked: %s\n", qPrintable(asks));
+		CHECK(asks.contains(QStringLiteral("limit: 30.0 on the device, 21.5 in your copy")) && limit.value().toDouble() == 30);
+		if (!shots.isEmpty())
+			CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-write.png")));
+		open->press(open->item("filesQuestionWrite"));
+		CHECK(await([&] { return idle() && limit.value().toDouble() == 21.5 && slider->property("value").toDouble() == 21.5; }) && files.troubleOf(copy).isEmpty() && files.versionsOf(copy).size() == 1);
+		// What the thermostat does not take it refuses, and has what it had.
+		changes("31.0");
+		open->press(open->item("filesQuestionWrite"));
+		CHECK(await([&] { return idle() && !files.troubleOf(copy).isEmpty(); }));
+		std::fprintf(stderr, "refused: %s\n", qPrintable(files.troubleOf(copy).value(QStringLiteral("words")).toString()));
+		QTest::qWait(300);
+		CHECK(limit.value().toDouble() == 21.5);
+		if (!shots.isEmpty())
+			CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-refused.png")));
+		if (auto* leaves = open->item("filesQuestionCancel"))
+			open->press(leaves);
+	}
 	open->press(open->saying(QStringLiteral("Plot")));
 	CHECK(await([&] { return open->item("telemetryPlot") != nullptr; }));
 

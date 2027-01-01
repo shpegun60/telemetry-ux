@@ -47,6 +47,22 @@ inline constexpr telemetry::Model model{
 
 A new value is a member and a line in the table. A window finds it when it connects again; nothing is written twice.
 
+## A file that may be written
+
+`/cfg/settings.csv` is the limit, and what the room falls to at night, as a text. `SettingsFile` writes it out when it is read, and takes it
+when it is written: what comes is collected, and counts once the last piece of it is there.
+
+```cpp
+		std::memcpy(coming_.data() + at, piece.data(), piece.size());
+		if (last && (at + piece.size() != coming_.size() || !take()))
+			return {resource::Status::InvalidData, at};
+		return {resource::Status::Ok, at + piece.size(), static_cast<std::uint32_t>(piece.size()), last};
+```
+
+So a write that is cut in the middle leaves the old settings whole, and never half of each. A file too large for a second buffer is written where it
+stands; then a window says after a cut that it may be part old, part new. One that is to outlive the power has `save()` as well, which a window calls after
+each write: [how a firmware offers a file](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md).
+
 [`descriptor.bin`](descriptor.bin) is what this device says of itself. The creator makes [a program from a device's own
 values](../../doc/ProjectStarter.md#made-for-your-own-device) with it when no other device is named;
 [`tests/qt_device/made.py`](../../tests/qt_device/made.py) holds it to `Device.hpp`.

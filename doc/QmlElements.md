@@ -738,14 +738,15 @@ problems, on its row in Transfers and over the open file, and the log has one li
 | something else | "is neither your copy nor what it had before" | *Open the device's file*, *Write again…* |
 | no such file, or one that cannot be read | that | *Check again* |
 
-- Whatever a person opens, saves or writes goes first. *Cancel* ends it.
+**Its bounds.** Whatever a person opens, saves or writes goes first, and *Cancel* ends it. It is read by itself at most twice for one cut, for ten seconds at the most, and only where the file took no longer when it was read before the write. A device without an ID is never read so by itself: a person who knows
+that it is the one presses *Check it*, and the answer names the place. Somebody who writes the same file on the device meanwhile is not noticed, as before a write: the device has no lock. What is said is of the pieces as they were read.
+
+For whoever builds a window:
+
 - With a plot, a value on show, a recording, the Watchlist, an array, a live file, values beside the tree, or a request that the program makes itself, there is the button alone, *Check it (about 40 s)*, which reads as fast as a download and has the line meanwhile. Whoever begins to read meanwhile ends it for good, and waits for the one piece that is on its way: 0.3 s at the most. Where a piece takes longer, on a slow line with a device that gives 2 KiB at a time for one, it is not read by itself at all. A program that asks by itself more seldom than every two seconds is seen
   the first time it does.
-- At most twice for one cut, for ten seconds at the most, and only where the file took no longer when it was read before the write.
-- Somebody who writes the same file on the device while it is being read is not noticed, as before a write: the device has no lock. What is said is of the pieces as they were read.
 - What the device had before a write, and what it was read to have, are written to this computer's disk in a thread of their own: a window does not stand still for it, and a recording goes on. A write to the device waits until the first of them is there. The end of the program waits too. One that is killed
   in that very moment has the older word of that file, or none, and the next write asks for that reason; so it is where the disk refuses, and until the program ends it still knows. A download puts the file itself in its place as before, in the thread of the window.
-- A device without an ID is never read so by itself: a person who knows that it is the one presses *Check it*, and the answer names the place.
 
 For a window of your own: `files.troubleOf(copy)` has the words and the ways of one file, `{ id, words, error, checking, ways }`, `goOn(id, way)` does one of them, and `troubleChanged` says when to ask again. Of a problem that has a second way `ProblemsModel` has its words in the role `also`; `also(key)` is the press.
 

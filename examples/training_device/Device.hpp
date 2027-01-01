@@ -1,19 +1,24 @@
 // A device: its data, and what Telemetry shows of it. Nothing here knows of a
 // computer or a network; a firmware takes this file as it is. MIT.
 #pragma once
+#include <resource/Resource.hpp>
 #include <telemetry/Device.hpp>
+#include <array>
+#include <cstring>
 #include <functional>
+#include <span>
 
 struct Thermostat {
 	float temperature = 18;
 	float limit = 21.5F;
 	float uptime = 0;
+	float night = 18; // what the room falls to; no Field has it, the settings file does
 
 	// The device's own work, called every 0.1 s: the room warms up to the limit.
 	void step() noexcept
 	{
 		uptime += 0.1F;
-		const float towards = temperature < limit ? limit : 18.0F;
+		const float towards = temperature < limit ? limit : night;
 		temperature += (towards - temperature) * 0.02F;
 	}
 
@@ -32,6 +37,72 @@ struct Thermostat {
 };
 
 inline Thermostat thermostat;
+
+// The settings as a text, for whoever would rather change a file. What comes is collected, and counts once the last piece of it is
+// there and all of it makes sense: a write that is cut in the middle leaves the old settings whole.
+class SettingsFile {
+public:
+	resource::FileSize size() const noexcept { return coming_.size(); }
+
+	resource::ReadResult read(resource::Cursor at, resource::Output into) const noexcept
+	{
+		if (at == 0)
+			said_ = text(thermostat.limit, thermostat.night);
+		return resource::BytesFile(std::as_bytes(std::span(said_))).read(at, into);
+	}
+
+	resource::WriteResult write(resource::Cursor at, resource::Input piece, bool last) noexcept
+	{
+		if (at > coming_.size() || piece.size() > coming_.size() - at)
+			return {resource::Status::InvalidCursor, at};
+		std::memcpy(coming_.data() + at, piece.data(), piece.size());
+		if (last && (at + piece.size() != coming_.size() || !take()))
+			return {resource::Status::InvalidData, at};
+		return {resource::Status::Ok, at + piece.size(), static_cast<std::uint32_t>(piece.size()), last};
+	}
+
+private:
+	using Text = std::array<char, 33>;
+	static constexpr std::size_t limitAt = 17, nightAt = 28;
+
+	// "05.0" for 5: always as long, for a write cannot change the length of a file.
+	static Text text(float limit, float night) noexcept
+	{
+		Text out;
+		std::memcpy(out.data(), "name,value\nlimit,00.0\nnight,00.0\n", out.size());
+		const auto put = [&out](std::size_t at, float value) {
+			const int tenths = static_cast<int>(value * 10 + 0.5F);
+			out[at] = static_cast<char>('0' + tenths / 100);
+			out[at + 1] = static_cast<char>('0' + tenths / 10 % 10);
+			out[at + 3] = static_cast<char>('0' + tenths % 10);
+		};
+		put(limitAt, limit);
+		put(nightAt, night);
+		return out;
+	}
+
+	float number(std::size_t at) const noexcept
+	{
+		return static_cast<float>((coming_[at] - '0') * 100 + (coming_[at + 1] - '0') * 10 + (coming_[at + 3] - '0')) / 10;
+	}
+
+	// Two numbers that it takes, in the very words in which it says them.
+	bool take() noexcept
+	{
+		const float limit = number(limitAt), night = number(nightAt);
+		if (Thermostat::accept(limit) != telemetry::WriteResult::Applied || Thermostat::accept(night) != telemetry::WriteResult::Applied ||
+		    text(limit, night) != coming_)
+			return false;
+		thermostat.limit = limit;
+		thermostat.night = night;
+		return true;
+	}
+
+	mutable Text said_{};
+	Text coming_{};
+};
+
+inline SettingsFile settings;
 
 // What is served, under which names. std::cref: read-only. The unit and the range
 // are what the device says of a number; what it takes is accept()'s to decide.

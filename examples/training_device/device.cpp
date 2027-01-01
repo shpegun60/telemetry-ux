@@ -47,9 +47,10 @@ int serve(int port, const char* firmware)
 	static const std::string_view day = "time,event,value\n00:00:00,night,18.0\n07:00:00,day,21.5\n08:12:33,restart,\n09:41:07,limit,22.0\n"
 	                                    "11:20:18,window open,19.4\n11:26:51,window closed,18.9\n13:12:44,limit refused,28.0\n22:00:00,night,18.0\n";
 	static const resource::BytesFile events{std::as_bytes(std::span(day))};
-	static tcp::DeviceServer<served, {.files = 2, .pushFields = 8}> server{
+	static tcp::DeviceServer<served, {.files = 3, .pushFields = 8}> server{
 	    resource::file(telemetry::protocol::identity::path, identity),
-	    resource::file("/logs/events.csv", events)};
+	    resource::file("/logs/events.csv", events),
+	    resource::file("/cfg/settings.csv", settings)};
 	qt::DeviceListener listener{server};
 	if (!listener.listen(static_cast<quint16>(port))) {
 		std::fprintf(stderr, "Port %d: %s\n", port, qPrintable(listener.errorString()));
