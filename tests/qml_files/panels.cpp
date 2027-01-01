@@ -1499,11 +1499,11 @@ void lookSeen()
 	shown.press(row());
 	shown.click("problemAlso");
 	CHECK(await([&] { return !shown.item("fileTrouble") && !shown.item("problemRow"); }));
-	// Too slow a line for one that nobody waits for: a button that reads it, how far that is, and Cancel.
+	// Too slow a line for one that nobody waits for: a button that reads it, without a time, for it is another line than before the write; how far that is, and Cancel.
 	cut(files::Wrong::LosesLater);
 	shown.connects();
 	shown.address.slow(400);
-	const auto button = [&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it (about 2 s)")}); };
+	const auto button = [&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it")}); };
 	CHECK(await(button, 8000));
 	calm(shown.window);
 	shown.picture(QStringLiteral("look-maybe"));

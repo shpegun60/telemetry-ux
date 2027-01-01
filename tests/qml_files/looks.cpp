@@ -71,7 +71,7 @@ struct Looker : Writer {
 	bool looks()
 	{
 		const auto reads = [&] { return files.transfers()->lookProgress() > 0; };
-		CHECK(await([&] { return reads() || ways().contains(QStringLiteral("Check it (about ")); }, 8000));
+		CHECK(await([&] { return reads() || ways().contains(QStringLiteral("Check it")); }, 8000));
 		return reads();
 	}
 	// It comes to say this: the words with the time taken out, and which ways there are.
@@ -310,9 +310,9 @@ void looksNot()
 			return false;
 		CHECK(p.files.open(note) && p.files.transfers()->lookProgress() < 0 && p.files.transfers()->activeCount() == 1 && p.idle());
 		++p.tabs;
-		// A piece takes too long now for one that nobody waits for; a person does.
+		// A piece takes too long now for one that nobody waits for; a person does. How long he would is not known by one answer.
 		p.address.slow(300);
-		const auto* const two = "Write again..., Check it (about 2 s)";
+		const auto* const two = "Write again..., Check it";
 		CHECK(maybe(p, "", two) && p.goes("check") && await([&] { return p.words().startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && p.ways() == QStringLiteral("Cancel") && p.trouble().value(QStringLiteral("checking")).toBool() && p.trouble().value(QStringLiteral("error")).toBool());
 		std::printf("  %s\n", qPrintable(p.words()));
 		CHECK(lines(p.session.log()).filter(QStringLiteral("Checking")).isEmpty() && await([&] { return p.result().startsWith(QStringLiteral("Checking, ")) && p.troubles() == QStringList{p.words()}; }, 300));
@@ -543,7 +543,7 @@ void looksReaders()
 
 		int since(qsizetype from) const { return askedFor(p.address.requests().sliced(from), index); }
 		// Only the button, with the words as they were.
-		bool stays() const { return p.ways().contains(QStringLiteral("Check it (about ")) && p.words().startsWith(QStringLiteral("plan.csv may be part old, part new.")) && p.files.transfers()->lookProgress() < 0; }
+		bool stays() const { return p.ways().contains(QStringLiteral("Check it")) && p.words().startsWith(QStringLiteral("plan.csv may be part old, part new.")) && p.files.transfers()->lookProgress() < 0; }
 	};
 	QObject none;
 	const auto ways = readersOf(none);
@@ -655,7 +655,9 @@ void looksReaders()
 // never keeps is not taken for kept.
 void looksLate()
 {
+	// What the button says, 0 where it says no time.
 	const auto button = [](Looker& p) { return p.ways().section(QStringLiteral("(about "), 1).section(QLatin1Char(' '), 0, 0).toInt(); };
+	const auto offered = [](Looker& p) { return p.ways().contains(QStringLiteral("Check it")) && p.files.transfers()->lookProgress() < 0; };
 	{
 		Looker p;
 		CHECK(p.joins());
@@ -689,7 +691,8 @@ void looksLate()
 		CHECK(took.elapsed() > 9800 && took.elapsed() < 10300 && p.untouched() && button(p) >= 1);
 		p.address.slow(0);
 	}
-	// Each answer takes its time, however short it is: that is counted, and not as so many bytes. An answer of 40 ms where somebody begins in the middle, and one of 1.5 s after a quick write.
+	// Each answer takes its time, however short it is: that is counted, and not as so many bytes. An answer of 40 ms where somebody begins in the middle, and one of 1.5 s after a quick write: of
+	// one answer alone nobody can tell what was so long in it, and then no time is said, for a wrong one is worse.
 	for (const int each : {40, 1500}) {
 		Looker p;
 		CHECK(p.joins());
@@ -703,15 +706,57 @@ void looksLate()
 			plot.setInterval(200);
 			plot.setPaths({QStringLiteral("room/Temperature")});
 			plot.setSession(&p.session);
-			CHECK(await([&] { return button(p) > 0; }, 5000));
+			CHECK(await([&] { return offered(p); }, 5000));
 		}
-		CHECK(await([&] { return button(p) > 0 && p.files.transfers()->lookProgress() < 0; }, 8000));
+		CHECK(await([&] { return offered(p); }, 8000));
 		const int said = button(p);
 		QElapsedTimer took;
 		took.start();
 		CHECK(p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true, 30000));
 		std::printf("  %d ms an answer: about %d s, and it took %lld ms\n", each, said, took.elapsed());
-		CHECK(std::abs(said * 1000 - int(took.elapsed())) < 1500 + each);
+		CHECK(said == 0 ? p.questions == int(p.asked.size()) : std::abs(said * 1000 - int(took.elapsed())) < 1500 + each);
+		CHECK(each < 1000 || said == 0);
+	}
+	// A large file on a quick line, and somebody begins after its first pieces: two short answers tell nothing of a byte, and 300,000 of them are not reckoned from that. Then it is what
+	// the file took before the write.
+	{
+		int worst = 0, rounds = 0;
+		double slowest = 0;
+		for (int round = 0; round < 8; ++round) {
+			Looker p;
+			CHECK(p.joins());
+			(void)p.edits(table, '#');
+			CHECK(p.files.write(table) && p.asksToWrite());
+			p.address.goesWrong(Wrong::LosesLater);
+			CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }));
+			const auto trouble = [&] { return p.files.troubleOf(p.copy(table)); };
+			const auto says = [&] {
+				for (const auto& way : trouble().value(QStringLiteral("ways")).toList())
+					if (const auto text = way.toMap().value(QStringLiteral("text")).toString(); text.startsWith(QStringLiteral("Check it")))
+						return text.section(QLatin1Char(' '), 3, 3).toInt();
+				return -1;
+			};
+			const auto joined = p.address.requests().size();
+			CHECK(p.joins());
+			const int index = int(p.session.connection()->discoveredPaths().indexOf(table));
+			CHECK(await([&] { return askedFor(p.address.requests().sliced(joined), index) > round % 4; }, 8000));
+			ux::TelemetryTraces plot;
+			plot.setInterval(200);
+			plot.setPaths({QStringLiteral("room/Temperature")});
+			plot.setSession(&p.session);
+			// It may have been through before that was seen.
+			if (!await([&] { return says() >= 0 && p.files.transfers()->lookProgress() < 0; }, 3000))
+				continue;
+			++rounds;
+			const int said = says();
+			QElapsedTimer took;
+			took.start();
+			CHECK(p.files.goOn(trouble().value(QStringLiteral("id")).toString(), QStringLiteral("check")) && await([&] { return trouble().value(QStringLiteral("words")).toString().contains(QStringLiteral(" is ")); }, 30000));
+			worst = std::max(worst, said);
+			slowest = std::max(slowest, double(took.elapsed()) / 1000);
+		}
+		std::printf("  300,000 bytes on a quick line, %d times: about %d s at the most, and it took %.1f s at the most\n", rounds, worst, slowest);
+		CHECK(rounds > 2 && worst <= 2 + 2 * slowest);
 	}
 	{
 		// The device never keeps this one: it is there, and that is no more than that.

@@ -2127,7 +2127,7 @@ TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
 	const auto sentence = [](const QString& words) { return words.endsWith(QLatin1Char('.')) ? words : words + QLatin1Char('.'); };
 	const std::pair again(QStringLiteral("write"), back ? tr("Put it back again\u2026") : tr("Write again\u2026")), away(QStringLiteral("putAway"), tr("Put away"));
 	const int seconds = int((it.pace.took + 999) / 1000);
-	const std::pair look(QStringLiteral("check"), it.found != Found::Nothing || seconds < 1 ? tr("Check again") : seconds < 100 ? tr("Check it (about %1 s)").arg(seconds) : tr("Check it (about %1 min)").arg((seconds + 59) / 60));
+	const std::pair look(QStringLiteral("check"), it.found != Found::Nothing ? tr("Check again") : seconds < 1 ? tr("Check it") : seconds < 100 ? tr("Check it (about %1 s)").arg(seconds) : tr("Check it (about %1 min)").arg((seconds + 59) / 60));
 	Trouble out;
 	out.error = !it.warns;
 	// It is being read now, and takes long enough to be told of.
@@ -2364,14 +2364,14 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 		return;
 	const QPointer<TelemetryFiles> alive(this);
 	const auto copy = copyNow(*at);
-	// The button says it as this line is now; where that is not sure, what it took then if that was longer.
-	at->pace.took = look.sure ? look.takesMs : std::max(at->pace.took, look.takesMs);
 	if (look.stopped) {
 		// Whatever somebody wanted went before it; it has its turn after that.
 		checkSoon_.start();
 	} else if (look.lost) {
 		at->tries += pressed ? 0 : 1;
 	} else if (look.late) {
+		// The button says it as this line is now, or no time where nobody knows it.
+		at->pace.took = look.takesMs;
 		at->byHand = true;
 	} else if (!look.why.isEmpty()) {
 		++at->tries;

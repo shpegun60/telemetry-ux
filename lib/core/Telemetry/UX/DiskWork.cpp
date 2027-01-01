@@ -16,7 +16,8 @@
 namespace telemetry::ux::disk {
 namespace {
 // One thread, so it is in order. It is waited for as the application object goes: of a program that ends by exit() with its statics, and then exit() holds a lock. Whatever Qt makes the
-// first time it is used needs that lock, and the two would stand for ever. So what is used to write a file is used once here, in a file that is never there.
+// first time it is used needs that lock, and the two would stand for ever. So what is used to write a file is used once here, in a file that is never there, and nothing is put on the
+// disk for good by that: whoever gives something away first is the thread of a window, and would wait for it.
 QThreadPool& pool()
 {
 	static auto* const pool = [] {
@@ -29,7 +30,6 @@ QThreadPool& pool()
 		if (first.open(QIODevice::WriteOnly)) {
 			(void)first.write(QDateTime::currentDateTime().toString(Qt::ISODateWithMs).toUtf8());
 			first.cancelWriting();
-			(void)first.commit();
 		}
 		auto* made = new QThreadPool;
 		made->setMaxThreadCount(1);

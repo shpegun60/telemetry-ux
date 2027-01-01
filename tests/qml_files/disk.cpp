@@ -52,7 +52,7 @@ void keptLater()
 	CHECK(files::write(p.copy(plan), mine) && p.files.write(plan) && p.asksToWrite());
 	p.address.goesWrong(Wrong::LosesLater);
 	CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }));
-	const Busy busy(p.dir.filePath(QStringLiteral("busy")), 6);
+	const Busy busy(p.dir.filePath(QStringLiteral("busy")), 9);
 	const auto words = [&] { return p.files.troubleOf(p.copy(plan)).value(QStringLiteral("words")).toString(); };
 	QElapsedTimer turn;
 	qint64 longest = 0;

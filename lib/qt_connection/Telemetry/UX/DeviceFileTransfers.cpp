@@ -1429,12 +1429,17 @@ void DeviceFileTransfers::lookStep()
 		return;
 	}
 	const auto piece = std::min<qint64>(std::max<qint64>(0, qint64(job.size) - job.device.size()), at.before.piece > 0 ? at.before.piece : qint64(files::maxReplyBytes));
-	// All of it would take so long: each answer its time, however short it is, and each byte.
+	// All of it would take so long: each answer its time, however short it is, and each byte. Two answers of nearly one length differ by chance, so what a byte takes is known by some hundred of
+	// them more, or where a few more make a difference that no computer makes. Else it is what it took before, unless the line is another one by now; then nobody knows.
 	const auto late = [&] {
 		const double size = double(job.size), pieces = std::ceil(size / double(std::max<qint64>(at.before.piece, 1)));
-		const bool sure = at.mostBytes > at.fewBytes;
-		const double byte = sure ? std::max(0.0, (at.mostNs - at.fewNs) / (at.mostBytes - at.fewBytes)) : 0, answer = std::max(0.0, at.fewNs - byte * at.fewBytes);
-		looked(Look{.late = true, .takesMs = at.mostBytes > 0 ? qint64(((pieces + 1) * answer + byte * (size + pieces * readBytes + statBytes)) / msNs) + 1 : 0, .sure = sure});
+		double takes = double(at.before.took) * msNs;
+		if (at.mostBytes - at.fewBytes >= 200 || at.mostNs - at.fewNs >= 50.0 * msNs) {
+			const double byte = std::max(0.0, (at.mostNs - at.fewNs) / (at.mostBytes - at.fewBytes)), answer = std::max(0.0, at.fewNs - byte * at.fewBytes);
+			takes = (pieces + 1) * answer + byte * (size + pieces * readBytes + statBytes) + msNs;
+		} else if (at.fewNs > takes * at.fewBytes / std::max(size, 1.0) + 20.0 * msNs)
+			takes = 0;
+		looked(Look{.late = true, .takesMs = qint64(takes / msNs)});
 	};
 	// By itself no longer than that, whatever it is waiting for.
 	if (!at.pressed && elapsed >= lookMostMs)
