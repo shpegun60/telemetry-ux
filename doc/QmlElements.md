@@ -114,11 +114,12 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `autoConnect` | `open()` once at start |
 | `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it. After a break in the middle of a request it goes on where that connection was: given another address meanwhile, it says so in `problem` and waits for `open()` |
 | `reconnect` | which connections are made again by themselves. `TelemetrySession.ByInterval`, the default: as `reconnectInterval` says, and none without one. `TelemetrySession.WhileRecording`: one that broke off while a [`TelemetryRecorder`](#recording) of this session recorded, until the recording goes on; not one that nobody records. `TelemetrySession.Always`: every one, from `open()` on. Without a `reconnectInterval` these two pause 1, 2, 5 and 10 seconds before the next try and 10 from then on, so they ask some 20 seconds apart where nobody answers, for a try takes ten itself then; a device that comes and goes does not begin that anew, a connection that held for 10 seconds does. It is looked for only where it was: another `host`, `port` or `link` ends that of `WhileRecording`, and `Always` goes on with the new one. `close()` ends it, the end of the recording ends that of `WhileRecording`, a try under way too, and a connection that the program ended itself by `connection` (`disconnect()`, `close()`) is not made again by these two. No write, Command or Service is ever repeated. May still change |
-| `lookingFor` | which device is looked for, and where: "Pump 3 on COM6", or where alone when it has no name; "" unless a connection that broke off is being made again, at the same place. May still change |
+| `lookingFor` | which device is looked for, and where: "Pump 3 on COM6", with [its sign](#what-it-is-called) where the name does not tell which one it is, or where alone when it has no name; "" unless a connection that broke off is being made again, at the same place. May still change |
 | `connected`, `connecting`, `problem` | the state, and why there is no device. While `reconnectInterval` tries again the last reason stays, until there is a device or another reason |
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
 | `deviceName` | the name the device says it has |
+| `calledAll(devices)` | what each of `[{ id, name, keeps }]` is called now, for a list of the last devices for example; `id`, `name` and `keeps` are `connection.deviceId`, `deviceName` and `connection.keepsName`. A name that does not tell which one it is has its sign beside it. May still change |
 | `shownName` | what it is called, for a title or a line: by itself where it keeps a name, else [as you called it](#what-it-is-called), else as its firmware says. `device.sign` is its ID for the eye where that name does not tell which one it is. Both may still change |
 | `allowChanges` | whether this program may change a device at all; off by default. The elements and the panels ask it; C++ through `connection` has to ask it itself |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
@@ -162,6 +163,10 @@ is called by that one everywhere, and a name given here counts no more.
 
 A name belongs to the ID. Without one there is none, it never says which device it is, and it does not leave this computer: the device's folder is called as the device calls itself, so that a project is the same for
 your colleague. Where a name is the firmware's, or two devices have the same, `Device.device.sign` stands beside it: `1D003F0012…3333`, the first ten signs of the ID and the last four, or all of one that has sixteen or less.
+In a list of devices, in "Looking for NUCLEO-H7S3L8 1D003F0012…3333 on COM6…", at a file that goes to one and at a recorded run it stands there too.
+
+A name that holds a mark which turns the text after it round (U+202A to U+202E, U+2066 to U+2069) is not taken: the sign beside it would read backwards. Of a device's own name such a mark is left out where it is shown. Letters of a script that
+goes from the right to the left need none of them.
 
 The names are in `Telemetry/device-names.json` where the system keeps settings (on Windows `%LOCALAPPDATA%`, on Linux `~/.config`), and nothing writes there but that press. `TELEMETRY_DEVICE_NAMES` in the environment is another file, for a check.
 In C++ it is [`DeviceNames`](../lib/core/Telemetry/UX/DeviceNames.hpp).
@@ -208,7 +213,7 @@ For a port that may also be typed, `ChoiceField` of `Telemetry.UX` (it may still
 ```qml
 ChoiceField {
     text: uart.portName
-    choices: uart.ports.map((port, at) => ({ value: port, detail: uart.portDescriptions[at] }))
+    choices: uart.ports.map((port, at) => ({ value: port, detail: uart.portDescriptions[at] })) // note: a word at the end of the row
     onListOpening: uart.lookForPorts()
     onEditingFinished: uart.portName = text
     onPicked: port => uart.portName = port
@@ -282,8 +287,10 @@ Where the device is, the button, how the connection stands and why there is no d
   `setApplicationName()` in `main()` say whose.
 - **A second device has a bar of its own, with a `category` of its own.** Two bars of two sessions under one name are a
   warning in the program's output, for each would open the other's device next time.
-- **The last eight devices are a list under the address**, each by its own name, with where it was and when: one row for a device
+- **The last eight devices are a list under the address**, each as [it is called](#what-it-is-called) now, with where it was and when: one row for a device
   that has an ID, wherever it was, and one for an address. A row fills the fields and connects nothing. They are kept under `category`.
+  Two boards of one kind have the signs of their IDs beside the name, "NUCLEO-H7S3L8 1D003F0012…3333". For a list of a program's own `Device.calledAll([{ id, name, keeps }])` says the same of each.
+- **The list of the ports says who was there last**: "Pump 3 was here, 14:20", or the day. Never that it is there: which board is at a port nobody knows before a connection. Nothing is said of a port where the last one had no ID.
 - **"192.168.1.10:5577" fills both fields**, pasted at once, typed when the field is left or with Enter. An IPv6 address has brackets then: "[fe80::1]:5577".
 - **A slow device says how far it is**: "Connecting… 40 %", once its description has taken a second.
 - **The reason stands still** while the session tries again, and the button is *Cancel* all that time; after a break it says "Looking for
@@ -973,7 +980,7 @@ own: two of one history have their runs, values and zoom apart.
 | Of `TelemetryHistoryPlot` | |
 | --- | --- |
 | `history`, `paths` | whose runs, and what is drawn of one where it has it. The rest is the plot's, as above |
-| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed. A run is one entry and is drawn whole, however often its connection was lost: the time without one is a pause. Other `paths` of the recorder while it records are none: the line goes on. `title` of an entry is for a list |
+| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed. A run is one entry and is drawn whole, however often its connection was lost: the time without one is a pause. Other `paths` of the recorder while it records are none: the line goes on. `title` of an entry is for a list; `device` is the ID of whose it is and `whose` what that is called now (*may still change*) |
 | `selectRun(index)`, `selectAllRuns()` | another, or every run on one axis; it stays until another is chosen |
 | `values` | what the run has |
 | `problem` | why it cannot be read |
@@ -985,6 +992,7 @@ own: two of one history have their runs, values and zoom apart.
 | `content` | controls of the program's own at the end of its line, written inside it. May still change |
 | `traces` | a `RecordedTraces` of the program's own in the place of the panel's, made in C++: its runs and its words, and nothing is said of a recorder. May still change |
 | `plot` | the plot it stands on. May still change |
+| | Where the file has runs of more than one device its list of runs has them under their devices, and the button says whose the one shown is: "Today 14:20 · Pump 3" |
 | `recordingDetail`, `showInFolderRequested(localPath)` | a line for the tip of the run that is written, and what *Show in folder* asks for. May still change |
 
 `TelemetryHistoryTraces` is the same without the picture, for a plot of one's own. Its `missing` says that there is no such file and

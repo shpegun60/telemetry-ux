@@ -700,6 +700,7 @@ member Telemetry Telemetry/TelemetryService 1.0 method call(request: QVariant) -
 member Telemetry Telemetry/TelemetryService 1.0 property response: QVariant readonly
 member Telemetry Telemetry/TelemetryService 1.0 signal responseChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 enum Reconnect: ByInterval, WhileRecording, Always
+member Telemetry Telemetry/TelemetrySession 1.0 method calledAll(devices: QVariantList) -> QStringList
 member Telemetry Telemetry/TelemetrySession 1.0 method close()
 member Telemetry Telemetry/TelemetrySession 1.0 method newProvider() -> telemetry::ux::DynamicConfiguratorProvider
 member Telemetry Telemetry/TelemetrySession 1.0 method open() -> bool
@@ -829,6 +830,7 @@ member Telemetry.Recording telemetry::ux::RecordedTraces method fileBytes() -> d
 member Telemetry.Recording telemetry::ux::RecordedTraces method isOverlay(key: QString) -> bool
 member Telemetry.Recording telemetry::ux::RecordedTraces method open(database: QString) -> bool
 member Telemetry.Recording telemetry::ux::RecordedTraces method open(database: QString, preferredRun: QString) -> bool
+member Telemetry.Recording telemetry::ux::RecordedTraces method openBeside(key: QString) -> bool
 member Telemetry.Recording telemetry::ux::RecordedTraces method refresh()
 member Telemetry.Recording telemetry::ux::RecordedTraces method remove(path: QString)
 member Telemetry.Recording telemetry::ux::RecordedTraces method restore(state: QVariantMap) -> bool
@@ -839,6 +841,7 @@ member Telemetry.Recording telemetry::ux::RecordedTraces method valuesOf(runInde
 member Telemetry.Recording telemetry::ux::RecordedTraces method viewMoved()
 member Telemetry.Recording telemetry::ux::RecordedTraces property allRuns: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property allRunsEntry: QVariantMap readonly
+member Telemetry.Recording telemetry::ux::RecordedTraces property beside: QVariantList readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property busy: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property catalogLimited: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property databasePath: QString readonly
@@ -847,6 +850,7 @@ member Telemetry.Recording telemetry::ux::RecordedTraces property fromStart: boo
 member Telemetry.Recording telemetry::ux::RecordedTraces property hasDatabase: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property liveRunId: QString
 member Telemetry.Recording telemetry::ux::RecordedTraces property loading: bool readonly
+member Telemetry.Recording telemetry::ux::RecordedTraces property ofSeveral: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property partial: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property preferredPaths: QStringList
 member Telemetry.Recording telemetry::ux::RecordedTraces property problem: QString readonly

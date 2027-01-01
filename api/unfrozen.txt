@@ -9,11 +9,16 @@
 
 # Which device it is (1.10.0), what it is called on this computer and the sign beside that (1.16.0), and what was typed before
 # a break on one that does not say: until somebody with two devices of one kind has worked with it. Without a line of their
-# own: `sign` in TelemetrySession.device, and DynamicConfiguratorProvider::setDeviceIdentity() of a DeviceSaid.
+# own: `sign` in TelemetrySession.device, and DynamicConfiguratorProvider::setDeviceIdentity() of a DeviceSaid. New after 1.16.0: what
+# each of a list is called, and whose the runs of a history are; without a line: `note` of ChoiceField, HistoryRun::sourceId.
 header Telemetry/UX/SameDevice.hpp
 header Telemetry/UX/DeviceHere.hpp
 header Telemetry/UX/DeviceNames.hpp
 member Telemetry Telemetry/TelemetrySession 1.0 property shownName*
+member Telemetry Telemetry/TelemetrySession 1.0 method calledAll(*
+member Telemetry.Recording telemetry::ux::RecordedTraces property beside*
+member Telemetry.Recording telemetry::ux::RecordedTraces property ofSeveral*
+member Telemetry.Recording telemetry::ux::RecordedTraces method openBeside(*
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 

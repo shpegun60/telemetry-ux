@@ -10,6 +10,21 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Not released yet
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **Which of two boards, wherever one is named.** A name that is the firmware's, or that two devices have, has its sign beside it now in these places too: the list of the last devices under the address, "Looking for NUCLEO-H7S3L8 1D003F0012…3333 on COM6…", the
+  question before a file is written, and the device's line in Files. A check of your own that compares those words whole has to expect it.
+- **The list of the ports says who was there last:** "Pump 3 was here, 14:20" at the end of the row. Never that it is there, for that is known once it is connected. It is kept with the other settings of the bar.
+- **The history's list of runs says whose each is** where a file has runs of more than one device: a heading for each, and "Today 14:20 · Pump 3" on the button. In `runs` an entry has `device` and `whose`, in C++ `HistoryRun::sourceId`.
+  A `RecordedTraces` of your own may name the devices it knows (`setKnownDevices()`) and the recordings beside its file (`setBeside()`, `openBeside()`).
+- `Device.calledAll([{ id, name, keeps }])` says what each of these is called now, for a list of your own, and a row of `ChoiceField` may have a `note` at its end.
+- **A name that turns the text after it round is refused** (U+202E and its like), and such a mark in a device's own name is left out where it is shown: the ID beside it read backwards.
+- **The list of names that another program holds is read again beside the window's work.** Its second tries held the window for 45 ms, once a second, for up to 40 s.
+- **The file of a Modbus map is called as the device is, in every script:** of "Насос 3" the name offered was "3-modbus-….xlsx". With the sign for one of two boards of one kind.
+- **The thermostat of *Your device in 15 minutes*** takes its plan in order: a piece of the file counts only where the one before it ended. One that came alone counted too, and made a plan of two halves. The file has two digits after the point now, so what is read and written back changes nothing.
+
 ## 1.16.0, with SDK 1.6.0 (January 2027)
 
 **Look at this if your program makes a path of `question.name`, or of the `NameRole` of `DeviceFileTransfers`, or compares them with a file's name:** of a device that has two files of one name they are the whole path now, "/cfg/plan.csv", for they are
