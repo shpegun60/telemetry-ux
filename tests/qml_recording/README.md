@@ -21,7 +21,9 @@ another device at the same address, a run of its own. The connection lost and ba
 for a moment and for seconds, while a page of three lines looks on: the run is one entry of the list
 and is drawn from its first reading to its newest, a pause at each break, the zoom and Follow of a plot
 left as they were; so it is after the next start of the program, chosen beside a newer run, and among
-every run. The file read back by the
+every run. A device that is recorded and goes is looked for by itself (`looks-…`): after 1, 2, 5 and 10 seconds, gone for three
+seconds and for forty, ten times one after the other with one line in the log, another one and one without an ID at its place; not a
+device that nobody records, and not after `close()`, in a pause or in the middle of a try. The file read back by the
 engine alone: who it came from, exact types, units. Stopped, the file is closed. A
 file that is no recording is left byte for byte and said, so are a name that is none
 and a folder that is not there; a second writer is told so and the first goes on. A
@@ -70,10 +72,10 @@ gained since the last look, each reading once: of a number and of a state, of th
 laid over another and of every run, and of the run written here laid over an older one; 40,000 readings at once too, and what came while the value was
 still being read.
 
-Of a view of more readings than are drawn one by one, 20,000 of a number, what is saved, copied
-and measured are the lowest and highest of each piece of time: the message, the end of the copied
-text, the name offered for the file, the count over the measurements and the mean and deviation say
-so with the number of readings, the file is a table alone, and ten minutes of it are every reading
+Of a view of more readings than are drawn one by one, 20,000 of a number, what is copied
+and measured are the lowest and highest of each piece of time: the end of the copied
+text, the count over the measurements and the mean and deviation say
+so with the number of readings, and ten minutes of it are every reading
 with the true mean and not a word more. A part of the view says no number, for it would be a guess; a
 state, two values of which one is there whole, and every run on one axis have their own words. In a
 recording that grows what came since is counted once, and is there reading by reading, of a state too.
@@ -81,10 +83,41 @@ Five hours out of twelve, a reading a second, are a line in every column of pixe
 minutes in which nothing was read, whether the connection was steady or went every hour; four and a
 half of them are every reading either way. A run of a week, of weeks and of a year says its days and its
 length, no label of its axis stands on another at 1,000 and at 340 pixels, and the cursor and Measure say
-whose day a time is. Followed from a disk where reading the whole of a value takes longer than the time
+whose day a time is. Told to, the axis says the day under its first label too, a day is shown from midnight to midnight, a hole says all
+of it wherever it is pointed at, a step of the keys' cursor is one that is seen, and the end cannot stand on the reference. Followed from a disk where reading the whole of a value takes longer than the time
 between two looks, a recording that has grown is read whole again and that read ends; it is not begun at
 every look. A state's readings are counted right though one comes as they are read, and of one that
 changes at every reading it is said that not all is there. The saved table begins with the mark of UTF-8.
+
+The disk full, the file not to be written, another program at it (a driver that says so, put in for this): the recorder says since
+when, by the last reading that is in the file, why, and what to do; the log has it as a problem; tried again in vain it is the same
+stop. A file that another process records into (the same program, run beside this one) says so, grows on the plot as one's own does,
+and is over when that process is gone, though it was not ended. When it can write again the same run goes on, whole on the plot with the hole between, `saved` counting on and the reason in the
+file; so it does when the device went meanwhile. Told to stop it is over, and what comes then is another run.
+
+A device that says no ID goes on in its run at the same address, and the break says in the list and on the plot that it may be another one
+since; at another address, or once it says an ID, it is another run, and one with an ID is the same wherever it is.
+
+What is saved of a recording is every reading, whatever is drawn: of a long run from a slow disk the plot says how far it is and
+has *Cancel*, which leaves nothing; a history writes it for a program that asks, whole, of some values, or between two times, a
+`Date` and a number; one at a time, each refusal in words; and what goes away while two are written leaves no file. The table is
+what is drawn where it is drawn, also of a value of another run laid over the one shown, from the start of each and on the time of
+day, and of every run. What can be saved is offered with its values, its times and its rows, and has as many when it is saved; what
+is all in view is offered once.
+
+The panel, `Panel.cpp`, each scenario in a window of its own. It says every state in words and nothing that is not so: no device, not told to
+record, a device with none of the values or without one of them, recording; a file that is absent, and comes, and another run in it that nobody
+here tells of; one that is no recording, of an older and of a newer version; no history at all. From 1,200 px to 280 and back each control is there once, over no other, the state in
+sight at every width, the keys on what they were on and an open list open; in larger letters too. What the disk offers has its times
+and its rows, and the file has as many; it is said how far it is, how it ended and how to go on, and given up nothing is left. A full
+disk is a line in red with what is safe, what is lost and what to do, no word of it cut; then the same run goes on, the line of the graph ends
+where the band begins, and what is missing stays said until it is put away. A day pressed is shown from midnight to midnight, the one of 23
+hours too, where the clocks change; the first label has its day and none stands on another for a run of a day, a week, forty days and four
+hundred. The history taken away, given back and its recorder gone while a list is open leave no word in the output. The name folds the panel
+where that gives somebody room. In a window of Qt's own styles, *Basic* and *Fusion*, every word of the three lists has 4.5:1 on its ground.
+
+In the panel's lists the row one stands on stays while a run comes above it, and Enter takes that run; a list scrolled with the
+wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked.
 
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up

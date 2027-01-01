@@ -1,6 +1,6 @@
 # Recordings
 
-[`run.py`](run.py) builds the store's, the reader's, the size and the reader-against-the-book checks against the installed
+[`run.py`](run.py) builds the store's, the reader's, the size, the reader-against-the-book and the tables' checks against the installed
 component `recording`, with no device and no window:
 
 ```sh
@@ -19,7 +19,8 @@ transactions, told by the bytes that reach the `-wal` file and not by a clock; t
 longest description of a list waiting beside 5,000 requests; nine sessions of one run,
 of which the last four take frames; the names of enums weighed with their allocations; a file held for longer than it is waited for, which ends the recording in SQLite's
 words; a writer that is blocked, stopped at its start, destroyed while
-it works or while it waits; another writer on the same file, names that leave the folder, a folder
+it works or while it waits; a run that is in the file going on by another store, one session more with
+its reason, and none of the same name with another start or of another device; another writer on the same file, names that leave the folder, a folder
 that is a link, a file that is no recording left as it was; values inside a struct.
 
 `HistoryCheck.cpp`: ranges as points and as columns, a number's envelope per
@@ -43,6 +44,13 @@ two, few and many gap events); the empty value; the catalogue of a value whose r
 are out of time order; the plans of the statements the reader runs; a file of an older
 (6) or newer (8) format in WAL mode, clean and with a `-wal` left behind, refused by the
 reader and the writer with the whole folder unchanged; a file without `batch_end`.
+
+`TableCheck.cpp`: a table of every reading (`HistoryReader::write`) beside what plain statements find in the file, row by
+row: values of every kind, a number read back as the bits it was recorded with, states by their names, reads that failed, two
+requests that ended in one moment, a run with a break, a part of it, every run, a run beside another, one that is still written;
+nothing is left, and what was there stays, when there is nothing to write, no such run, no such folder, or it is cancelled, but
+for one that was written already. Then a long one, 150,000 rows (`TELEMETRY_TABLE_ROWS` for another length; ten million were
+written once by hand): the thread that asked goes on, others are answered in between, and memory does not grow with the length.
 
 `BenchRecording.cpp` (`recording_bench`, built with the checks, run by hand, never by
 `run.py`): the write speed (full speed, and in real time with the application's queue,

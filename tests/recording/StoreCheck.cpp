@@ -875,6 +875,153 @@ void acceptedFramesDoNotFail(const QString& root)
 // A run that is over has only its thread's exit left: the next run waits for the
 // exit and is not refused. The hook holds the worker there, after its end is
 // published and told, so the window is not left to the scheduler.
+// A run that is in the file goes on, by another store after the first had to stop: one session more of it with its reason,
+// its state open again and closed at its end, its numbers going on over the hole of those that were lost. Another run of
+// the same name is refused, and another writer's run that was left open is not touched by it.
+void runGoesOn(const QString& root)
+{
+    auto parameters = context(root, QStringLiteral("goes-on.sqlite"));
+    QString path;
+    {
+        RecordingStore store;
+        CHECK(start(store, parameters) && store.submit(frame(1)) == RecordingStore::Submission::Queued &&
+              store.submit(frame(2)) == RecordingStore::Submission::Queued && store.stop(QStringLiteral("the disk does not keep up")) && terminal(store));
+        path = store.progress().databasePath;
+    }
+    auto again = parameters;
+    again.initialSession = session(2);
+    again.initialSession.reason = QStringLiteral("stopped:slow");
+    RecordingStore store;
+    CHECK(start(store, again));
+    {
+        Database db(path);
+        CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM runs")).toInt() == 1 && db.scalar(QStringLiteral("SELECT state FROM runs")).toString() == QStringLiteral("open"));
+    }
+    CHECK(store.submit(frame(7, 2)) == RecordingStore::Submission::Queued && store.stop() && terminal(store) && store.progress().committed == 1);
+    {
+        Database db(path);
+        CHECK(db.scalar(QStringLiteral("SELECT state FROM runs")).toString() == QStringLiteral("closed"));
+        CHECK(db.scalar(QStringLiteral("SELECT group_concat(sequence) FROM (SELECT sequence FROM batches ORDER BY sequence)")).toString() == QStringLiteral("1,2,7"));
+        CHECK(db.scalar(QStringLiteral("SELECT group_concat(key) FROM (SELECT key FROM sessions ORDER BY key)")).toString() == QStringLiteral("1,2"));
+        CHECK(db.scalar(QStringLiteral("SELECT reason FROM events WHERE kind='session' AND session=2")).toString() == QStringLiteral("stopped:slow"));
+    }
+    // The same session of it again, and a run of that name with another start or of another device.
+    CHECK(!start(store, again));
+    again.initialSession = session(3);
+    auto other = again;
+    other.startedUtcMs += 1;
+    CHECK(!start(store, other) && store.progress().error.contains(QStringLiteral("is another one")));
+    other = again;
+    other.sourceId = QStringLiteral("local_2");
+    CHECK(!start(store, other));
+    // Another run left open by its writer is marked as before; the one that goes on is not.
+    {
+        Database db(path);
+        db.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES('left','local_1','connection-local',5,5,'open',NULL)"));
+        db.query(QStringLiteral("UPDATE runs SET state='open' WHERE id=1"));
+    }
+    CHECK(start(store, again) && store.stop() && terminal(store));
+    Database db(path);
+    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE uuid='left'")).toString() == QStringLiteral("unclean"));
+    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE id=1")).toString() == QStringLiteral("closed"));
+}
+// A run goes on just as another program has its file: it is waited for, and told, for as long as the host says, and the
+// run is whole after it. Without that the opening fails after SQLite's second, as ever. Stopped meanwhile it ends at
+// once, and the file has nothing of it.
+void openingWaits(const QString& root)
+{
+    const auto parameters = context(root, QStringLiteral("held.sqlite"));
+    const auto next = [&](qint64 key) {
+        auto again = parameters;
+        again.initialSession = session(key);
+        again.initialSession.reason = QStringLiteral("connection");
+        return again;
+    };
+    RecordingLimits patient;
+    patient.openLockedMs = 30000;
+    RecordingStore store;
+    CHECK(start(store, parameters) && store.submit(frame(1)) == RecordingStore::Submission::Queued && store.stop() && terminal(store));
+    Database other(store.progress().databasePath);
+    const auto sessions = [&] { return other.scalar(QStringLiteral("SELECT count(*) FROM sessions")).toInt(); };
+    other.query(QStringLiteral("BEGIN IMMEDIATE"));
+    CHECK(store.start(next(2)) && terminal(store) && store.progress().state == RecordingStore::State::Failed &&
+          store.progress().sqlErrorCode == QStringLiteral("5"));
+    qint64 told = 0;
+    const auto heard = QObject::connect(&store, &RecordingStore::changed, &store, [&] { told = std::max(told, store.progress().lockedMs); });
+    CHECK(store.start(next(2), patient) && waitFor([&] { return told >= 1000; }));
+    CHECK(store.progress().state == RecordingStore::State::Starting && store.progress().error.isEmpty() && !store.progress().databasePath.isEmpty());
+    CHECK(waitFor([&] { return told >= 2000; }));
+    other.query(QStringLiteral("ROLLBACK"));
+    CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Recording; }) && store.progress().lockedMs == 0);
+    CHECK(store.submit(frame(2, 2)) == RecordingStore::Submission::Queued && store.stop() && terminal(store) &&
+          store.progress().state == RecordingStore::State::Finished && store.progress().committed == 1);
+    CHECK(sessions() == 2 && other.scalar(QStringLiteral("SELECT count(*) FROM runs")).toInt() == 1);
+    // Stopped, and the owner gone, while it waits.
+    told = 0;
+    other.query(QStringLiteral("BEGIN IMMEDIATE"));
+    CHECK(store.start(next(3), patient) && waitFor([&] { return told >= 1000; }));
+    QElapsedTimer elapsed;
+    elapsed.start();
+    CHECK(store.stop() && terminal(store) && elapsed.elapsed() < 5000);
+    CHECK(store.progress().state == RecordingStore::State::Finished && store.progress().error.isEmpty() && store.progress().committed == 0);
+    told = 0;
+    CHECK(store.start(next(3), patient) && waitFor([&] { return told >= 1000; }));
+    CHECK(store.reset() == false);
+    QObject::disconnect(heard);
+    {
+        auto leaving = std::make_unique<RecordingStore>();
+        CHECK(leaving->start(context(root, QStringLiteral("devices/local_1/recordings/leaves-early.sqlite")), patient));
+        elapsed.start();
+        leaving.reset();
+        CHECK(elapsed.elapsed() < 5000);
+    }
+    CHECK(store.stop() && terminal(store));
+    other.query(QStringLiteral("ROLLBACK"));
+    CHECK(sessions() == 2 && other.scalar(QStringLiteral("SELECT state FROM runs")).toString() == QStringLiteral("closed"));
+    // A new file is opened in the same way.
+    CHECK(start(store, context(root, QStringLiteral("fresh.sqlite")), patient) && store.stop() && terminal(store) && store.progress().error.isEmpty());
+    for (const int bad : {-1, 10 * 60 * 1000 + 1}) {
+        patient.openLockedMs = bad;
+        CHECK(!store.start(next(4), patient));
+    }
+}
+// A computer whose steady clock stood still while it slept: what comes after is that much later, in the run it began in
+// and in the session after the break. A run that begins later has slept nothing.
+void sleeps(const QString& root)
+{
+    constexpr qint64 night = 8ll * 3600 * 1'000'000'000;
+    qint64 slept = 5'000'000'000;
+    telemetry::recording::detail::setSleptClock([&] { return slept; });
+    const auto parameters = context(root, QStringLiteral("sleeps.sqlite"));
+    RecordingStore store;
+    CHECK(start(store, parameters) && store.submit(frame(1)) == RecordingStore::Submission::Queued && store.sleptNs() == 0);
+    slept += 900; // the two clocks are not read in one moment
+    CHECK(store.submit(frame(2)) == RecordingStore::Submission::Queued && store.sleptNs() == 0 && store.stop() && terminal(store));
+    slept += night;
+    auto again = parameters;
+    again.initialSession = session(2);
+    CHECK(start(store, again) && store.submit(frame(3, 2)) == RecordingStore::Submission::Queued);
+    slept += night;
+    CHECK(store.beginSession(session(3)) && store.submit(frame(4, 3)) == RecordingStore::Submission::Queued);
+    const auto all = store.sleptNs();
+    CHECK(all >= 2 * night && all < 2 * night + 1000 && store.stop() && terminal(store) && store.progress().error.isEmpty());
+    {
+        Database db(store.progress().databasePath);
+        const auto ns = [&](const char* what) { return db.scalar(QString::fromLatin1(what)).toLongLong(); };
+        CHECK(ns("SELECT mono_ns FROM sessions WHERE key=1") == session(1).monotonicNs && ns("SELECT end_ns FROM batches WHERE sequence=2") == frame(2).completedNs);
+        const auto one = ns("SELECT mono_ns FROM sessions WHERE key=2") - session(2).monotonicNs;
+        CHECK(one >= night && one < night + 1000 && ns("SELECT start_ns FROM batches WHERE sequence=3") == frame(3).startedNs + one &&
+              ns("SELECT end_ns FROM batches WHERE sequence=3") == frame(3).completedNs + one);
+        CHECK(ns("SELECT mono_ns FROM sessions WHERE key=3") == session(3).monotonicNs + all && ns("SELECT end_ns FROM batches WHERE sequence=4") == frame(4).completedNs + all);
+        CHECK(ns("SELECT utc FROM batches WHERE sequence=4") == frame(4).utcMs && ns("SELECT origin_ns FROM runs") == parameters.monotonicOriginNs);
+    }
+    CHECK(start(store, context(root, QStringLiteral("rested.sqlite"))) && store.submit(frame(1)) == RecordingStore::Submission::Queued &&
+          store.sleptNs() == 0 && store.stop() && terminal(store));
+    // What the system says itself, twice in a row: nothing was slept between them.
+    telemetry::recording::detail::setSleptClock({});
+    CHECK(start(store, context(root, QStringLiteral("awake.sqlite"))) && store.submit(frame(1)) == RecordingStore::Submission::Queued &&
+          store.sleptNs() == 0 && store.stop() && terminal(store));
+}
 void exitingWorker(const QString& root)
 {
     std::atomic<bool> released{false};
@@ -958,6 +1105,9 @@ int main(int argc, char** argv)
     refusals(project.path());
     memberSeries(project.path());
     acceptedFramesDoNotFail(project.path());
+    runGoesOn(project.path());
+    openingWaits(project.path());
+    sleeps(project.path());
     exitingWorker(project.path());
     oldFiles(project.path());
     QCoreApplication::processEvents(QEventLoop::AllEvents, 1);

@@ -1,14 +1,20 @@
 // The bounded read path; no transport/provider references. MIT.
 #include "RecordingHistory.hpp"
 #include "LocalPath.hpp"
+#include "RecordingSql.hpp"
+#include "RecordingTable.hpp"
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QLockFile>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
+#include <QtCore/QSysInfo>
 #include <QtCore/QThread>
 #include <QtCore/QUuid>
 #include <QtCore/QWaitCondition>
@@ -17,21 +23,35 @@
 #include <QtSql/QSqlQuery>
 #include <algorithm>
 #include <array>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
-#include <stdexcept>
+#include <optional>
 #include <tuple>
 #include <vector>
 #ifdef Q_OS_UNIX
+#include <cerrno>
+#include <csignal>
 #include <sys/stat.h>
+#endif
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace telemetry::recording {
+using detail::fail;
+using detail::ReadFailure;
+using detail::scalar;
+using detail::sql;
 namespace {
 constexpr int applicationId = 0x544c5231;
 // A range is read in pages, keyed on (t, sequence, ordinal). A page with gap
@@ -40,34 +60,6 @@ constexpr int applicationId = 0x544c5231;
 // curves of 6,000 rows took 3.2 s at 256 rows a page, 0.5 s at 4,096. The
 // cancel flag is still read at every row; results do not depend on it.
 constexpr int pageRows = 4096;
-struct ReadFailure : std::runtime_error {
-    explicit ReadFailure(const QString& text, QString native = {})
-        : std::runtime_error(text.toUtf8().constData()), code(std::move(native)) {}
-    QString code;
-};
-[[noreturn]] void fail(const QString& text) { throw ReadFailure(text); }
-// SQLite's own words, without what Qt's driver adds of the statement that could not go on ("Unable to fetch row").
-[[noreturn]] void fail(const QSqlError& error)
-{
-    const auto code = error.nativeErrorCode(), words = error.databaseText();
-    throw ReadFailure(code == QStringLiteral("26") ? QStringLiteral("this file is not a recording") // SQLITE_NOTADB
-                                                   : words.isEmpty() ? error.text() : words, code);
-}
-QSqlQuery sql(QSqlDatabase& db, const QString& text, const QVariantList& values = {})
-{
-    QSqlQuery query(db);
-    query.setForwardOnly(true);
-    if (!query.prepare(text)) fail(query.lastError());
-    for (const auto& value : values) query.addBindValue(value);
-    if (!query.exec()) fail(query.lastError());
-    return query;
-}
-QVariant scalar(QSqlDatabase& db, const QString& text, const QVariantList& values = {})
-{
-    auto query = sql(db, text, values);
-    if (!query.next()) fail(QStringLiteral("A required history row is missing."));
-    return query.value(0);
-}
 #ifdef Q_OS_WIN
 constexpr auto pathCase = Qt::CaseInsensitive;
 #else
@@ -85,6 +77,46 @@ QString checkedPath(const HistoryRequest& request)
     for (const auto* suffix : {"-wal", "-shm", "-journal"})
         if (linkedComponent(path + QLatin1String(suffix))) fail(QStringLiteral("A SQLite history sidecar is linked."));
     return path;
+}
+// The program that has this number now, called as QLockFile writes it into its file; "" where that cannot be
+// known, nothing where there is none.
+std::optional<QString> programOf(qint64 process)
+{
+#ifdef Q_OS_WIN
+    const auto other = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(process));
+    if (!other) return GetLastError() == ERROR_ACCESS_DENIED ? std::optional(QString()) : std::nullopt;
+    DWORD code = 0, length = 32768;
+    std::vector<wchar_t> image(length);
+    const bool runs = GetExitCodeProcess(other, &code) && code == STILL_ACTIVE;
+    const bool named = runs && QueryFullProcessImageNameW(other, 0, image.data(), &length);
+    CloseHandle(other);
+    if (!runs) return std::nullopt;
+    return named ? QFileInfo(QString::fromWCharArray(image.data(), int(length))).completeBaseName() : QString();
+#else
+    if (::kill(pid_t(process), 0) != 0 && errno != EPERM) return std::nullopt;
+    auto image = QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(process));
+    if (const auto gone = QStringLiteral(" (deleted)"); image.endsWith(gone)) image.chop(gone.size());
+    return image.section(u'/', -1);
+#endif
+}
+// Whose lock lies beside the file, if it is held: a program that was ended leaves its own
+// behind, and is no writer. It is looked at and never taken: that would be in a writer's way.
+// lately: whether something was written a short time ago, for a writer of whom nobody here can know more.
+HistoryWriter writerOf(const QString& path, const std::function<bool()>& lately)
+{
+    qint64 process = 0;
+    QString host, name;
+    if (const QLockFile lock(extendedLengthPath(path) + QStringLiteral(".lock")); !lock.getLockInfo(&process, &host, &name) || process <= 0)
+        return HistoryWriter::None;
+    const auto perhaps = [&] { return lately() ? HistoryWriter::Another : HistoryWriter::None; };
+    // In a folder of the network, or one that was copied: whether a program of another computer still runs nobody here knows.
+    if (!host.isEmpty() && host.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) != 0) return perhaps();
+    if (process == QCoreApplication::applicationPid()) return HistoryWriter::ThisProgram;
+    const auto program = programOf(process);
+    if (!program) return HistoryWriter::None;
+    if (program->isEmpty() || name.isEmpty()) return perhaps();
+    // Another one has got the number since.
+    return program->compare(name, pathCase) == 0 ? HistoryWriter::Another : HistoryWriter::None;
 }
 // The code a recording of the older form fails with (HistoryResult::oldPaths).
 constexpr QLatin1StringView oldPathsCode{"old-paths"};
@@ -222,6 +254,93 @@ HistorySeries series(QSqlQuery& query)
         fail(QStringLiteral("Invalid recording field metadata."));
     return result;
 }
+// How often a session was read at one end of it, its newest or its oldest: the middle one of the nine times beside that end
+// between two cycles, so that neither a silence or two among them counts, nor a pace of long before. Where a device pushes
+// all of its readings are of one cycle, and it is the times between those. 0 where that does not say it: one reading, or the
+// requests of one cycle, which follow one another as fast as they are answered.
+qint64 paceOf(QSqlDatabase& db, qint64 run, qint64 session, bool newest)
+{
+    constexpr std::size_t taken = 10;
+    constexpr int requests = 300; // no cycle has as many: 8,192 values, 32 in each
+    auto rows = sql(db, QStringLiteral("SELECT end_ns,cycle,portion FROM batches WHERE run=? AND session=? ORDER BY end_ns %1 LIMIT ?")
+        .arg(newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session, int(taken) * requests});
+    std::vector<qint64> cycles, readings; // an end of each cycle, and the first of those of the one at the end
+    qint64 cycle = 0;
+    bool parts = false;
+    for (int read = 0; rows.next() && (read < requests || cycles.size() > 1); ++read) {
+        const auto ns = rows.value(0).toLongLong(), of = rows.value(1).toLongLong();
+        // One that ended out of its order is of a cycle that was there already.
+        if (cycles.empty() || (newest ? of < cycle : of > cycle)) {
+            cycles.push_back(ns);
+            cycle = of;
+            if (cycles.size() == taken) break;
+        }
+        if (cycles.size() > 1) continue;
+        parts = parts || rows.value(2).toLongLong() > 0;
+        if (readings.size() < taken && (readings.empty() || readings.back() != ns)) readings.push_back(ns);
+    }
+    auto& ends = cycles.size() > 1 ? cycles : readings;
+    if (ends.size() < 2 || (cycles.size() == 1 && parts)) return 0;
+    for (std::size_t i = 0; i + 1 < ends.size(); ++i) ends[i] = std::abs(ends[i + 1] - ends[i]);
+    ends.pop_back();
+    // Of two the shorter one: a silence is not the pace.
+    const auto middle = ends.begin() + std::ptrdiff_t((ends.size() - 1) / 2);
+    std::nth_element(ends.begin(), middle, ends.end());
+    return *middle;
+}
+// Which sessions are no break of their run (HistoryRun::goesOnFrom).
+void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QString>& connections, QVector<HistoryRun>& runs)
+{
+    // What a computer may stand still between two readings: within a session the line goes over that as well.
+    constexpr qint64 hiccup = 250'000'000;
+    const auto others = [&](qsizetype at) { return runs[at].reason == u"values" || runs[at].reason == u"watchlist"; };
+    // Asked of the file once for each end of a session, and only where a hole is looked at.
+    std::vector<std::array<std::optional<qint64>, 2>> asked(std::size_t(runs.size()));
+    const auto own = [&](qsizetype at, bool newest) {
+        auto& pace = asked[std::size_t(at)][newest];
+        if (!pace) pace = runs[at].hasSamples ? paceOf(db, keys[at], runs[at].session, newest) : 0;
+        return *pace;
+    };
+    // One that was over after a reading does not say it, nor does one cycle: the nearest one of its connection does.
+    const auto paceAt = [&](qsizetype at, bool newest) {
+        if (const auto pace = own(at, newest)) return pace;
+        const auto same = [&](qsizetype other) {
+            return other >= 0 && other < runs.size() && keys[other] == keys[at] && connections[other] == connections[at];
+        };
+        bool older = true, newer = true;
+        for (qsizetype by = 1; older || newer; ++by) {
+            older = older && same(at + by);
+            newer = newer && same(at - by);
+            if (const auto pace = older ? own(at + by, true) : 0) return pace;
+            if (const auto pace = newer ? own(at - by, false) : 0) return pace;
+        }
+        return qint64(0);
+    };
+    for (qsizetype i = 0; i < runs.size(); ++i) {
+        if (!runs[i].hasSamples || !others(i)) continue;
+        // One without a reading, changed again before any came, is passed over.
+        auto before = i + 1;
+        while (before < runs.size() && keys[before] == keys[i] && !runs[before].hasSamples && others(before)) ++before;
+        if (before == runs.size() || keys[before] != keys[i] || !runs[before].hasSamples || connections[before] != connections[i]) continue;
+        const auto away = runs[i].firstSampleNs - runs[before].lastSampleNs;
+        // About two readings, by the pace before the change or by the one after it.
+        const auto within = [away](qint64 pace) { return away <= std::max(pace + hiccup, pace / 2 * 5); };
+        if (within(0) || within(paceAt(before, true)) || within(paceAt(i, false)))
+            runs[i].goesOnFrom = runs[before].session;
+    }
+}
+// Whether the newest reading of a run is of a short time ago, by how often it is read.
+bool writtenLately(QSqlDatabase& db, const HistoryRun& run)
+{
+    constexpr qint64 shortMs = 10 * 60 * 1000;
+    auto last = run.sessionUtcMs;
+    qint64 step = 0;
+    if (run.hasSamples) {
+        last = run.utcMs + (run.lastSampleNs - run.monotonicOriginNs) / 1'000'000;
+        step = paceOf(db, scalar(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {run.runId}).toLongLong(), run.session, true) / 1'000'000;
+    }
+    return QDateTime::currentMSecsSinceEpoch() - last <= std::max(shortMs, 3 * step);
+}
 // Every run and session, newest first, as the Catalog's series are ordered. Their times come
 // from the ends of batch_end: every completed request left at least one sample. The runs'
 // integers come back beside them.
@@ -230,9 +349,14 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
     auto rows = sql(db, QStringLiteral(
         "SELECT r.uuid,r.state,s.key,r.utc,r.origin_ns,s.utc,s.mono_ns,s.run,"
         "(SELECT min(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),"
-        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key) "
+        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),r.confidence='connection-local',s.native "
         "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?"), {request.maximumSessions + 1});
+    // One look at all of them: a file from before the index has it looked for among its events once.
+    QHash<QPair<qint64, qint64>, QString> reasons;
+    for (auto why = sql(db, QStringLiteral("SELECT run,session,reason FROM events WHERE kind='session'")); why.next();)
+        reasons.insert({why.value(0).toLongLong(), why.value(1).toLongLong()}, why.value(2).toString().left(64));
     QVector<qint64> keys;
+    QVector<QString> connections;
     while (rows.next() && !cancelled.load(std::memory_order_relaxed)) {
         if (result.runs.size() == request.maximumSessions) { result.sessionsTruncated = true; break; }
         HistoryRun run;
@@ -246,9 +370,15 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         if (QUuid::fromString(run.runId).isNull() || run.session <= 0 || run.state.isEmpty() || run.utcMs < 0 ||
             run.monotonicOriginNs < 0 || run.sessionUtcMs < 0 || run.sessionMonotonicNs < 0 || run.firstSampleNs < 0)
             fail(QStringLiteral("Invalid recording run or session."));
+        run.reason = reasons.value({rows.value(7).toLongLong(), run.session});
+        const auto own = rows.value(11).toString();
+        if (!keys.isEmpty() && keys.back() == rows.value(7).toLongLong())
+            result.runs.back().maybeAnother = rows.value(10).toBool() && own != connections.back();
+        connections.push_back(own);
         result.runs.push_back(std::move(run));
         keys.push_back(rows.value(7).toLongLong());
     }
+    goingOn(db, keys, connections, result.runs);
     return keys;
 }
 // The unit and the range of a Catalog row (seriesSql(true)).
@@ -572,7 +702,16 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
         // A session at a time, the newest first: a file's other sessions cost nothing.
         const bool limits = keepsLimits(db);
         QVector<std::pair<qint64, qint64>> sessions;
-        if (request.mode == HistoryRequest::Mode::Values) {
+        if (request.mode == HistoryRequest::Mode::Values && !request.session) {
+            auto run = sql(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {request.runId});
+            if (!run.next()) fail(QStringLiteral("The requested run/session does not exist."));
+            const auto key = run.value(0);
+            // SQLite gives the id of the row that has the greatest session.
+            auto rows = sql(db, seriesSql(limits) + QStringLiteral("WHERE f.run=? AND (f.session,f.id) IN "
+                "(SELECT max(o.session),o.id FROM fields o WHERE o.run=? GROUP BY o.path) ORDER BY f.path,f.id LIMIT ?"),
+                {key, key, request.maximumSeries + 1});
+            seriesInto(rows, limits, request, cancelled, result);
+        } else if (request.mode == HistoryRequest::Mode::Values) {
             auto run = sql(db, QStringLiteral("SELECT s.run FROM sessions s JOIN runs r ON r.id=s.run WHERE r.uuid=? AND s.key=?"),
                            {request.runId, request.session});
             if (!run.next()) fail(QStringLiteral("The requested run/session does not exist."));
@@ -777,6 +916,7 @@ void withhold(HistoryResult& result)
 {
     result.points.clear(); result.columns.clear(); result.seriesList.clear(); result.runs.clear();
     result.sessionsListed = 0;
+    result.rows = result.bytes = 0;
 }
 bool admissible(const HistoryRequest& request)
 {
@@ -785,7 +925,7 @@ bool admissible(const HistoryRequest& request)
         std::any_of(request.paths.begin(), request.paths.end(), [](const QString& path) { return path.isEmpty() || path.size() > 2048; }))
         return false;
     return !((!catalog && QUuid::fromString(request.runId).isNull()) || request.folder.size() > 32768 || request.file.size() > 512 ||
-        (!catalog && request.session <= 0) || request.fromNs < 0 || request.throughNs < request.fromNs || request.cursorNs < 0 ||
+        (!catalog && request.session < (request.mode == HistoryRequest::Mode::Values ? 0 : 1)) || request.fromNs < 0 || request.throughNs < request.fromNs || request.cursorNs < 0 ||
         request.latestWindowNs <= 0 || request.maximumPoints < 4 || request.maximumPoints > 4096 ||
         request.buckets < 1 || request.buckets > 1024 || request.maximumSeries < 1 || request.maximumSeries > recordingValues || request.maximumScannedRows < 1 || request.maximumScannedRows > 1000000 ||
         (request.after.valid && (request.after.monotonicNs < 0 || request.after.sequence <= 0 || request.after.ordinal < -1 || request.after.ordinal > 31)) ||
@@ -816,6 +956,11 @@ struct HistoryReader::Job {
     quint32 lane = 0;
     HistoryRequest request;
     std::atomic_bool cancelled{false};
+    // A table instead of an answer (write()): a slice of it at a time, the queries that came
+    // meanwhile in between. The worker's alone while the job is not in the queue.
+    std::unique_ptr<detail::TableWork> table;
+    bool over = false; // under the mutex: the worker is done with it (waitFor)
+    std::atomic_bool written{false}; // the table is there: cancelled after that it still is
 };
 struct HistoryReader::Shared {
     struct Release {
@@ -823,7 +968,7 @@ struct HistoryReader::Shared {
         quint64 ticket = 0;
     };
     QMutex mutex;
-    QWaitCondition wake;
+    QWaitCondition wake, over;
     std::deque<std::shared_ptr<Job>> queue;
     std::shared_ptr<Job> running;
     std::deque<Release> releases;
@@ -900,11 +1045,55 @@ quint64 HistoryReader::submit(QObject* consumer, HistoryRequest request, Deliver
     request.file = QString(request.file.constData(), request.file.size());
     for (auto& path : request.paths) path = QString(path.constData(), path.size());
     auto job = std::make_shared<Job>();
+    job->request = std::move(request);
+    return enqueue(consumer, std::move(job), std::move(done), {}, lane);
+}
+quint64 HistoryReader::write(QObject* consumer, HistoryTable table, Progress progress, Delivery done, quint32 lane)
+{
+    return begin(consumer, std::move(table), false, std::move(progress), std::move(done), lane);
+}
+quint64 HistoryReader::begin(QObject* consumer, HistoryTable table, bool counts, Progress progress, Delivery done, quint32 lane)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    Q_ASSERT(!consumer || consumer->thread() == thread());
+    if (!consumer || !done || table.target.isEmpty() || nextToken_ == std::numeric_limits<quint64>::max() ||
+        table.fromUtcNs < 0 || (table.throughUtcNs && table.throughUtcNs < table.fromUtcNs)) {
+        problem_ = QStringLiteral("Invalid or excessive history request.");
+        return 0;
+    }
+    problem_.clear();
+    purge();
+    auto job = std::make_shared<Job>();
+    job->request.folder = table.folder;
+    job->request.file = table.file;
+    job->request.generation = table.generation;
+    job->table = std::make_unique<detail::TableWork>(std::move(table), counts);
+    return enqueue(consumer, std::move(job), std::move(done), std::move(progress), lane);
+}
+quint64 HistoryReader::count(QObject* consumer, HistoryTable table, Delivery done, quint32 lane)
+{
+    // The same work without a file: it ends when the rows are counted.
+    table.target = QStringLiteral("-");
+    return begin(consumer, std::move(table), true, {}, std::move(done), lane);
+}
+bool HistoryReader::waitFor(quint64 token, int milliseconds)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    const auto at = pending_.constFind(token);
+    if (at == pending_.cend()) return true;
+    const auto job = at->job;
+    const QDeadlineTimer until(milliseconds);
+    QMutexLocker lock(&shared_->mutex);
+    while (!job->over)
+        if (!shared_->over.wait(&shared_->mutex, until)) break;
+    return job->over;
+}
+quint64 HistoryReader::enqueue(QObject* consumer, std::shared_ptr<Job> job, Delivery done, Progress progress, quint32 lane)
+{
     job->token = ++nextToken_;
     job->consumer = consumer;
     job->lane = lane;
-    job->request = std::move(request);
-    pending_.insert(job->token, Pending{consumer, consumer, lane, job, std::move(done)});
+    pending_.insert(job->token, Pending{consumer, consumer, lane, job, std::move(done), std::move(progress)});
     std::shared_ptr<Job> replaced;
     {
         QMutexLocker lock(&shared_->mutex);
@@ -982,6 +1171,19 @@ void HistoryReader::released(quint64 ticket)
     QMutexLocker lock(&shared_->mutex);
     shared_->blocked.removeOne(release.root);
 }
+void HistoryReader::told(quint64 token, double done, qint64 rows)
+{
+    const auto at = pending_.constFind(token);
+    if (at == pending_.cend() || !at->consumer || !at->progress || at->job->cancelled.load(std::memory_order_relaxed)) return;
+    QMetaObject::invokeMethod(at->consumer.data(), [self = QPointer<HistoryReader>(this), token, done, rows] {
+        if (!self) return;
+        // Not after its end, nor after it was cancelled.
+        const auto pending = self->pending_.constFind(token);
+        if (pending == self->pending_.cend() || pending->job->cancelled.load(std::memory_order_relaxed)) return;
+        const auto progress = pending->progress;
+        progress(done, rows);
+    }, Qt::QueuedConnection);
+}
 void HistoryReader::deliver(quint64 token, HistoryResult result)
 {
     // Entries of consumers that are gone go now, not at the next submit.
@@ -996,7 +1198,7 @@ void HistoryReader::deliver(quint64 token, HistoryResult result)
         if (!self) return; // the reader went first: nothing of it is left to deliver
         auto pending = self->pending_.take(token);
         if (!pending.done) return;
-        if (pending.job->cancelled.load(std::memory_order_relaxed)) {
+        if (pending.job->cancelled.load(std::memory_order_relaxed) && !pending.job->written.load(std::memory_order_relaxed)) {
             result.cancelled = true;
             withhold(result);
         }
@@ -1083,6 +1285,7 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
         auto request = job->request;
         HistoryResult result;
         result.token = job->token; result.generation = request.generation; result.lane = job->lane;
+        bool more = false; // of a table
         auto connection = connections.end();
         try {
             if (blocked) fail(QStringLiteral("These recordings are being cleared."));
@@ -1132,7 +1335,14 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
                 open.cookie = cookie; open.userVersion = userVersion; open.applicationId = applicationId;
                 count([](Statistics& s) { ++s.schemaChecks; });
             }
-            readHistory(open.db, std::move(request), job->cancelled, result);
+            if (job->table) {
+                const auto part = job->table->slice(open.db, job->cancelled, result);
+                more = part == detail::TableWork::Part::More;
+                job->written.store(part == detail::TableWork::Part::Written, std::memory_order_relaxed);
+            }
+            else readHistory(open.db, std::move(request), job->cancelled, result);
+            if (const auto begun = std::find_if(result.runs.cbegin(), result.runs.cend(), [](const HistoryRun& run) { return run.state == u"open"; }); begun != result.runs.cend())
+                result.writer = writerOf(open.path, [&] { return writtenLately(open.db, *begun); });
             if (!open.db.rollback()) fail(open.db.lastError()); // end read snapshot, never commit writes
             open.used.start();
         } catch (const ReadFailure& error) {
@@ -1148,7 +1358,22 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             if (connection->second.db.isOpen()) connection->second.db.rollback();
             close(connection);
         }
-        result.cancelled = job->cancelled.load(std::memory_order_relaxed);
+        result.cancelled = job->cancelled.load(std::memory_order_relaxed) && !job->written.load(std::memory_order_relaxed);
+        if (more && !result.cancelled && result.error.isEmpty()) {
+            // Behind what was asked meanwhile, and in front of what comes.
+            const auto progress = job->table->progress();
+            const auto rows = job->table->rows();
+            if (job->table->tells())
+                QMetaObject::invokeMethod(owner, [owner, token = job->token, progress, rows] { owner->told(token, progress, rows); },
+                                          Qt::QueuedConnection);
+            QMutexLocker lock(&shared->mutex);
+            shared->running.reset();
+            // Cancelled in this moment it is in no queue, and is heard of all the same.
+            shared->queue.push_back(std::move(job));
+            continue;
+        }
+        // What was written of a table that did not come to its end goes now, on this thread.
+        job->table.reset();
         if (result.cancelled) withhold(result);
         else if (result.error.isEmpty() && job->request.shape == HistoryRequest::Shape::Columns &&
                  job->request.mode != HistoryRequest::Mode::Nearest && job->request.mode != HistoryRequest::Mode::AtOrBefore &&
@@ -1158,6 +1383,8 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             QMutexLocker lock(&shared->mutex);
             shared->running.reset();
             ++shared->statistics.queries;
+            job->over = true;
+            shared->over.wakeAll();
         }
         QMetaObject::invokeMethod(owner, [owner, token = job->token, result = std::move(result)]() mutable {
             owner->deliver(token, std::move(result));

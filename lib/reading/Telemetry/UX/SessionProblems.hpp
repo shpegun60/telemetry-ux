@@ -15,6 +15,9 @@
  * - "session.unsolicited" (warning, SUB-2): the device sent values no
  *   subscription of this connection asked for, with how many times; its
  *   words follow the count at most four times a second.
+ * A device that comes and goes does not fill the Log: the first break has its
+ * lines, and every one that follows within ten minutes of a return is counted
+ * in one line, which says when the last was and for how long.
  * All of scope "device": closing a working connection deliberately clears
  * them. A recorded failure or recovery obligation remains until reconnect.
  */
@@ -24,6 +27,8 @@
 
 #include <Telemetry/UX/EventLog.hpp>
 #include <integration/qt/ConnectionSession.hpp>
+#include <QtCore/QDateTime>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -42,8 +47,13 @@ public:
 	static constexpr int unsolicitedEveryMs = 250;
 
 	// How often the connection is made again by itself, in milliseconds, as long as it is; 0, as it
-	// begins: it is not. The problem then says so. May still change.
+	// begins: it is not; tryingApart where the tries grow apart. The problem then says so. May still change.
+	static constexpr int tryingApart = -1;
 	void setTryingEvery(int milliseconds);
+	// The connection broke off again less than spellMs after it had come back, and that is in the
+	// line that counts: whoever writes lines about it himself leaves them out. May still change.
+	static constexpr int spellMs = 600000;
+	bool repeats() const { return breaks_ > 1; }
 	// The link of the problem that makes the connection again, "Connect again", there while nobody
 	// tries by himself, or where that only waits for the device that went; ProblemsModel::fixAsked() says that it was pressed. "", as it begins: none.
 	// May still change.
@@ -56,6 +66,8 @@ private:
 	void update();
 	void raiseConnection();
 	void offerAgain();
+	void broke();
+	void sayBreaks(const QString& ending);
 
 	QPointer<integration::qt::ConnectionSession> session_;
 	QPointer<ProblemsModel> problems_;
@@ -63,7 +75,11 @@ private:
 	// Why there is no connection, while there is none; and what is said beside it.
 	QString why_, againText_;
 	int tryingEvery_ = 0;
-	bool endSaid_ = false;
+	bool endSaid_ = false, there_ = false;
+	// The breaks of one spell, since when, and when the connection was back and gone last.
+	int breaks_ = 0, spell_ = 0;
+	QDateTime spellSince_, goneAt_;
+	QElapsedTimer back_;
 };
 } // namespace telemetry::ux
 #endif

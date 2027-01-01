@@ -130,6 +130,17 @@ class TraceView : public QQuickPaintedItem {
 	Q_PROPERTY(int drawnEnds READ drawnEnds NOTIFY drawn)
 	// A band where the Watchlist was stopped or the device gone.
 	Q_PROPERTY(QColor gapColor READ gapColor WRITE setGapColor NOTIFY styleChanged)
+	// With this one the bands are hatched and have edges and a tab, so that a hole of four
+	// minutes is found in a day; each says why, and how long it was, as far as its words fit.
+	// gapWrongColor is for one where something went wrong. Transparent, a band is its colour
+	// alone. May still change.
+	Q_PROPERTY(QColor gapLineColor READ gapLineColor WRITE setGapLineColor NOTIFY styleChanged)
+	Q_PROPERTY(QColor gapWrongColor READ gapWrongColor WRITE setGapWrongColor NOTIFY styleChanged)
+	// The axis of the time of day says the day under its first label too, not only where
+	// another begins; dayLabels has each day that stands there: {rect, text, utcMs, untilUtcMs},
+	// its midnight and the next one's. May still change.
+	Q_PROPERTY(bool dated READ dated WRITE setDated NOTIFY styleChanged)
+	Q_PROPERTY(QVariantList dayLabels READ dayLabels NOTIFY drawn)
 	// The cursor: shown, its time on this PC's clock (ms since the epoch),
 	// how long before the newest reading, and where it is drawn (item x;
 	// outside the plot area when it has scrolled out).
@@ -249,6 +260,8 @@ public:
 
 	// 10, 60 or 600 seconds, or 0 for All; following the newest reading.
 	Q_INVOKABLE void choosePreset(int seconds);
+	// The time between the two in view: a day from midnight to midnight, say. May still change.
+	Q_INVOKABLE void showBetween(qreal fromUtcMs, qreal toUtcMs);
 	// The span times factor (below 1 zooms in), about a point of the width
 	// (0 left, 1 right); stops following.
 	Q_INVOKABLE void zoom(qreal factor, qreal at = 0.5);
@@ -277,6 +290,13 @@ public:
 	qreal hoverGapX() const { return hoverGapX_; }
 	int drawnEnds() const { return drawnEnds_; }
 	QColor gapColor() const { return gapColor_; }
+	QColor gapLineColor() const { return gapLineColor_; }
+	void setGapLineColor(const QColor& color);
+	QColor gapWrongColor() const { return gapWrongColor_; }
+	void setGapWrongColor(const QColor& color);
+	bool dated() const { return dated_; }
+	void setDated(bool dated);
+	QVariantList dayLabels() const { return dayLabels_; }
 	void setGapColor(const QColor& color);
 	// The colour a path is drawn in: its own, else its palette place's.
 	Q_INVOKABLE QColor curveColor(const QString& path) const;
@@ -379,6 +399,11 @@ public:
 	// of such a time, "the lowest and highest". Every one is here where held is
 	// missing. These three may still change.
 	Q_INVOKABLE QVariantMap measureRange() const;
+	// Its two ends on the steady clock of the traces' axis. May still change.
+	[[nodiscard]] std::pair<qint64, qint64> measuredNs() const;
+	// Every reading of that range of a recording into a file, by the traces' saver: empty when
+	// it has begun (WatchTraces::saver says how it goes on), else why not. May still change.
+	Q_INVOKABLE QString saveRecorded(const QUrl& url) const;
 	// The words of a gap band too narrow to carry its caption, at x (the
 	// view's own pixels); empty elsewhere.
 	Q_INVOKABLE QString gapCaptionAt(qreal x) const;
@@ -644,8 +669,15 @@ private:
 	QRectF valuesArea_;
 	int drawnDots_ = 0, drawnGaps_ = 0, drawnEnds_ = 0;
 	struct NarrowGap { qreal x0, x1; QString words; };
+	// A pause as it is drawn with edges: its name, "Not recorded", and why, where that is known.
+	struct Hole { qreal x0, x1; double fromUtcMs, toUtcMs; QString name, why; bool wrong; };
+	void drawHole(TraceFrame& painter, const QFontMetricsF& metrics, const QRectF& area, const Hole& hole);
 	std::vector<NarrowGap> narrowGaps_, drawnGapWords_;
-	QColor gapColor_{0x15, 0x1d, 0x27};
+	QColor gapColor_{0x15, 0x1d, 0x27}, gapLineColor_{Qt::transparent}, gapWrongColor_{Qt::transparent};
+	bool dated_ = false;
+	QVariantList dayLabels_;
+	// The longest time in view: a day of the live Plot, whose readings are ten minutes, and years of a recording.
+	[[nodiscard]] double longestSeconds() const;
 	qint64 narrowSinceNs_ = 0;
 	// Per path: drawn per pixel rather than raw, for the hysteresis.
 	QHash<QString, bool> aggregated_;
@@ -677,8 +709,6 @@ private:
 	bool endShown_ = false;
 	qint64 endNs_ = 0;
 	qreal endX_ = -1;
-	// The range measured, in the readings' time.
-	std::pair<qint64, qint64> measuredNs() const;
 	QPointF boxFrom_, boxTo_;
 	qreal originUtcMs_ = 0;
 	QColor chipColor_{0x16, 0x1b, 0x22};

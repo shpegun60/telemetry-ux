@@ -128,8 +128,11 @@ ThemedPane {
         readonly property bool extrasAlone: extra > 0 && tail > room
         readonly property real where: Math.max(0, oneLine ? Math.min(Math.round(Type.bodyPixels * 16), least + room - needed)
             : room - beside - (wayAlone ? 0 : wayWidth))
+        readonly property real rest: room - button.width - gap - (extrasAlone ? 0 : extra)
+        // In a narrow window the state has a line of its own, or two, once it does not fit beside the button.
+        readonly property bool stateAlone: !oneLine && metrics.advanceWidth(standing.words) + 2 > rest
         readonly property real said: Math.max(0, oneLine ? room - wayWidth - where - beside - gap - button.width - gap - extra
-            : room - button.width - gap - (extrasAlone ? 0 : extra))
+            : stateAlone ? room : rest)
 
         function offer() {
             // A link always has a label; one that is destroyed has nothing.
@@ -572,28 +575,32 @@ ThemedPane {
             id: button
             objectName: "connectionButton"
             readonly property var words: [qsTr("Connect"), qsTr("Cancel"), qsTr("Disconnect")]
-            // One width for all three, so that nothing beside it moves.
-            width: Math.ceil(Math.max(...words.map(each => metrics.advanceWidth(each)))) + leftPadding + rightPadding + 2
+            readonly property bool looks: !!bar.session && bar.session.lookingFor.length > 0
+            // One width for all three, so that nothing beside it moves; the longer words of a break only while they stand there.
+            width: Math.ceil(Math.max(metrics.advanceWidth(text), ...words.map(each => metrics.advanceWidth(each)))) + leftPadding + rightPadding + 2
             enabled: !!bar.session
             // Connected again a refused device is refused again: the one thing to press is Save.
             highlighted: !own.held && !own.refused
-            text: words[!own.held ? 0 : bar.session.trying ? 1 : 2]
+            text: looks ? qsTr("Stop looking") : words[!own.held ? 0 : bar.session.trying ? 1 : 2]
             onClicked: own.held ? bar.session.close() : own.press()
         }
         Label {
             id: standing
             objectName: "connectionState"
             width: own.said
-            height: Type.controlHeight
+            height: Math.max(Type.controlHeight, own.stateAlone ? implicitHeight : 0)
             readonly property string words: !bar.session ? ""
                 : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
                                    : own.naming ? qsTr("Connected") : qsTr("Connected, no name"))
+                : bar.session.lookingFor.length > 0 ? qsTr("Looking for %1…").arg(bar.session.lookingFor)
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
                 : own.held ? qsTr("Connected, without values")
                 : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")
             text: own.percent < 0 || bar.session.connected || !bar.session.trying ? words : qsTr("%1 %L2 %", "Connecting… 40 %").arg(words).arg(own.percent)
             textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
+            wrapMode: own.stateAlone ? Text.Wrap : Text.NoWrap
+            maximumLineCount: own.stateAlone ? 2 : 1
             elide: Text.ElideRight
             color: !own.connected ? Theme.textSecondary : own.missing.length > 0 ? Theme.textPrimary : Theme.success
             // Not each per cent.

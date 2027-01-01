@@ -357,6 +357,8 @@ public:
 	int count() const noexcept { return static_cast<int>(problems_.size()); }
 	int errorCount() const noexcept;
 	int warningCount() const noexcept;
+	// The Log it writes to; null for none. May still change.
+	LogModel* log() const { return log_; }
 	QVariantMap first() const;
 	bool lists() const noexcept;
 	bool offers() const noexcept;

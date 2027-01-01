@@ -51,12 +51,15 @@ protected:
 	// Of the paths it names, those the device connected now has nothing for:
 	// the session's missing. None when all are there, or no device is.
 	void lacks(const QStringList& paths);
+	// What this element does goes on over a break once the device is back: the session looks for it
+	// then, where its program wants that (TelemetrySession::reconnect).
+	void wants(bool device);
 	// Why nothing can be had of a device while none is connected, in words.
 	QString absence() const;
 
 private:
 	QPointer<TelemetrySession> session_;
-	bool lacking_ = false;
+	bool lacking_ = false, wanting_ = false;
 };
 
 } // namespace telemetry::ux

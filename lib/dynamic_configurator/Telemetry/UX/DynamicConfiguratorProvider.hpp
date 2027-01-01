@@ -308,6 +308,10 @@ public:
 	// keeps the Watchlist's readings, as a recording does, and has to know when they end.
 	bool watchlistActive() const;
 	bool watchlistPending() const;
+	// Somebody has stopped its reading since it was started last, stopWatch(): true at once, though a
+	// last request may still be on its way. One that ended by itself, for the device went or a request
+	// ran out of time, was not stopped. May still change.
+	bool watchlistStopped() const;
 	bool canAddWatch() const;
 	int watchCount() const;
 	// RD-1a: how many plotted values the Plot reads itself - those the

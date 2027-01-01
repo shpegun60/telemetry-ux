@@ -15,6 +15,7 @@ SessionElement::SessionElement(QObject* parent) : QObject(parent)
 SessionElement::~SessionElement()
 {
 	lacks({});
+	wants(false);
 }
 
 void SessionElement::lacks(const QStringList& paths)
@@ -23,6 +24,12 @@ void SessionElement::lacks(const QStringList& paths)
 		return;
 	lacking_ = !paths.isEmpty();
 	session_->lacks(this, paths);
+}
+
+void SessionElement::wants(bool device)
+{
+	if (session_ && std::exchange(wanting_, device) != device)
+		session_->wants(this, device);
 }
 
 QString SessionElement::absence() const
@@ -40,10 +47,11 @@ void SessionElement::setSession(TelemetrySession* session)
 	if (session_ == session)
 		return;
 	lacks({});
+	wants(false);
 	if (session_)
 		disconnect(session_, nullptr, this, nullptr);
 	session_ = session;
-	lacking_ = false;
+	lacking_ = wanting_ = false;
 	// Told after it is gone, not from inside its destructor, where whoever
 	// destroys it is in the middle of that. By then there may be another one.
 	if (session)

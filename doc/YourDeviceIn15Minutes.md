@@ -12,7 +12,7 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 
 ### The archive
 
-1. Take `telemetry-ux-1.12.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+1. Take `telemetry-ux-1.13.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
 2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
@@ -344,7 +344,7 @@ Each goes into `Main.qml` with a line.
 | what happened, with the reasons | `TelemetryLogPanel { log: Device.log }` |
 | what is wrong now, with a count | `TelemetryProblemsButton { log: Device.log }`, or the list: `TelemetryProblemsPanel { log: Device.log }` |
 | a plot of the last ten minutes | `TelemetryPlot { session: Device; paths: ["room/Temperature"] }` |
-| values for hours and weeks, in a file | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](QmlElements.md#recording) |
+| values for hours and weeks, in a file, and a window for them | `TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPanel`: [What was recorded](#what-was-recorded) |
 | samples of a signal, lines of a spectrum | [`TelemetryArray`, `TelemetryArrayPlot`](QmlElements.md#telemetryarray-and-telemetryarrayplot) |
 | everything the device has, as a tree | `EndpointTreePanel { provider: Device.provider }` |
 | all about the one chosen there, and its editor | `EndpointPanel { provider: Device.provider }` |
@@ -352,27 +352,104 @@ Each goes into `Main.qml` with a line.
 | several changes, sent together | `BatchPanel { provider: Device.provider }` |
 | the device's files, each opened in a tab | `TelemetryFilesPanel { files: Device.files }`, and beside it `TelemetryFilesTabs { files: Device.files }` |
 
-**A plot remembers ten minutes, a recording weeks.** `TelemetryPlot` keeps the last ten minutes in memory, however long
-its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
+### What was recorded
+
+**A plot remembers ten minutes, a recording weeks.** `TelemetryPlot` keeps the last ten minutes in memory. For more, let the program record: the
+values go into a file on this computer, and are there after a restart too.
+
+In `CMakeLists.txt` one word more in each of the two lines, `qml_recording`:
 
 ```cmake
-find_package(TelemetryUX 1.11 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.13 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
+
+In `Main.qml` one import more, and two lines beside the other elements:
 
 ```qml
 import Telemetry.Recording
 
-    TelemetryRecorder { id: recorder; session: Device; file: "room.sqlite"; paths: ["room/Temperature"]; active: true }
+    TelemetryRecorder { id: recorder; session: Device; file: "room.sqlite"; paths: ["room/Temperature", "room/Limit"]; active: true }
     TelemetryHistory { id: past; recorder: recorder }
-    TelemetryHistoryPlot { history: past; paths: ["room/Temperature"] }
 ```
+
+and where you want to see it in the window:
+
+```qml
+        TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }
+```
+
+The first writes: each of its `paths` once a second (`interval: 200` for five times a second), whenever the device is connected. The second says
+which file is meant. The third is the window: it fills what room there is, no size has to be written. **Its `paths` are only what is drawn at
+first:** *+ Value* draws anything else that was recorded; untick it there to take it off. The file stays as it is.
+
+**Before you leave it alone over night,** look at the end of the line: it says *Recording*. A path that the device has not is named in words. If the
+device has none of them, the panel says so in its middle, and nothing is recorded. A loose cable does not end the night: a device that went is looked for
+by itself, and the bar says for which one, with *Stop looking*. `reconnectInterval` in `Device.qml` does that every two seconds, whatever the program is at. With
+`reconnect: TelemetrySession.WhileRecording` in the place of that line it is looked for only while something is recorded, soon at first and then with ten seconds between two tries.
+
+**A run** is from the start of recording to its end, mostly from one start of the program to its end. The newest is shown, and it grows while you
+look. The button with its time, *Today 14:02 ▾*, lists the others. If the cable comes off, or the disk is full for a while, the same run goes on
+afterwards. The time between is a band with its reason, *Not recorded 14:20–14:24, 4 min: no connection*; where it is narrow, point at it. What came
+before is safe, what was missed is lost. A device is known by its ID; one that says none is taken for the same one at the same port or address,
+and the band says that it may be another. A run that is *cut short* was not ended: the program or the computer stopped, or the disk was full to the end. All until then is there.
+
+**A silence while the device is connected is no band.** If it answers nothing for ten minutes and stays connected, the graph draws a straight line over them, and in the CSV
+the times of two rows lie ten minutes apart; nothing marks it. A long straight piece where the value never is quiet is worth a look from close by.
+
+**A day of a week** is a press on its name under the graph. Page Up and Page Down go to the day before and after.
+
+**The picture of a disk** saves readings as CSV, never over a recording. Every one of them, however far you are zoomed out:
+
+| In its list | What goes into the file |
+| --- | --- |
+| What is in view | the values drawn, from the left edge of the graph to the right one: press a day first, or zoom in |
+| The whole run | the values drawn, from its first reading to its last |
+| The whole run with all its values | also those that are recorded and not drawn |
+
+The list says how many rows it will be. **A spreadsheet opens 1,048,576 of them:** one value or ten, once a second, are twelve days; for more, save a day
+at a time. In Excel use *Data > From Text/CSV*, not a double-click: that one takes the comma and the decimal point as your Windows writes them.
+The file is UTF-8 with its mark, has commas between the columns and a decimal point. A row has its date and time; where nothing was recorded there is no
+row.
+
+| Key, on the graph | |
+| --- | --- |
+| Left and Right, + and − | move, zoom; the wheel and a drag do the same |
+| 1 to 4 | the four spans over the graph, 4 is all of it |
+| D, Page Up, Page Down | the whole day one looks at, the day before, the day after |
+| Enter | the *reference*: from here. Then Shift+Left and Shift+Right move the cursor, or point with the mouse |
+| Shift+Enter | the *end*: to there. *Measure* (M) and the disk now take what is between; Esc takes the two away |
+| F6 | from the first line to the graph, and back |
+
+**Where the file is, and how large.** `"room.sqlite"` alone is in the program's own data folder; the list of runs says where, with *Show in
+folder*, how large it is and how much a day adds. Six values once a second are about 17 MiB a day, 6 GiB a year. Nothing is ever deleted by itself.
+For a program that runs for months, a file for each of them (`window` is the id of your window):
+
+```qml
+    property string month: Qt.formatDate(new Date(), "yyyy-MM")
+    Timer { interval: 60000; repeat: true; running: true; onTriggered: window.month = Qt.formatDate(new Date(), "yyyy-MM") }
+    TelemetryRecorder { id: recorder; session: Device; file: "room " + window.month + ".sqlite"; paths: ["room/Temperature"]; active: true }
+```
+
+The panel then shows this month. An older one is another history, in the last row of this table:
+
+| I want | Write |
+| --- | --- |
+| to record only during a test | `active: test.checked`, with `Switch { id: test; text: "Record" }` |
+| a button that saves everything, without a question | `Button { text: "Save the run"; onClicked: past.saveValues("D:/bench/room.csv") }` |
+| to say in a line of mine that it does not record | `Label { text: recorder.problem }` |
+| only the graph, without the first line | `TelemetryHistoryPlot { history: past; paths: ["room/Temperature"] }` |
+| a file that is there: of last month, of another program | `TelemetryHistory { id: old; file: "D:/bench/monday.sqlite" }` and `TelemetryHistoryPanel { history: old }` |
+
+When the file cannot be written, the panel says so in red, with what to do; so do the panel *Log* and *Problems*. It is tried again every 10 seconds.
+Afterwards a line says what is missing, until you put it away.
 
 ## 5. What a person at the window sees
 
 | | The bar says | The values |
 | --- | --- | --- |
 | nobody answers | why, "Connection refused" for one, and "Trying again…" until it does | the last ones stay, and nothing can be changed |
+| the device was there and is gone | why, and "Looking for Thermostat on COM6…" until it is back, with *Stop looking* | the same |
 | another program has the device | "Another program is using this device, it seems", and what to do | the same: a device talks with one program at a time |
 | the port is gone | "The computer does not list this port now" | the same |
 | connected | "Connected to Thermostat" | as they are read |
@@ -769,6 +846,8 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 | a window with a file and a line | that is the mistake; the same is in the program's output |
 | a panel that says "This panel was not told whose files to show" | write `files: Device.files` into it; the program's output has its file and line |
 | a panel that says "This panel has no log" | write `log: Device.log` into it; the program's output has its file and line |
+| a panel that says "This panel was not told what to show" | write `history: past` into it, where `past` is the `id` of your `TelemetryHistory`; the program's output has its file and line |
+| "it has none of the values this program records" | compare the names in `paths` of `TelemetryRecorder` with those in the Device tree: `group/Name`, capitals count |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |
 | on Windows, a message that `Qt6Core.dll` was not found | the kit's `bin` is not on `PATH` in this terminal |
 | "The types of the device are made from ... with Python 3.10 or newer" | install Python, or take the folder `device` out of the project: the program then works with any firmware |

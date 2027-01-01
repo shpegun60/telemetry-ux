@@ -942,6 +942,14 @@ void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> rea
 	announce();
 }
 
+void WatchTraces::setSaver(ValuesSaver* saver)
+{
+	if (saver_ == saver)
+		return;
+	saver_ = saver;
+	Q_EMIT saverChanged();
+}
+
 std::span<const WatchTraces::Thinned> WatchTraces::thinned(const QString& path) const
 {
 	const auto it = store_->traces.constFind(path);

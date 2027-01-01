@@ -4989,6 +4989,11 @@ bool DynamicConfiguratorProvider::watchlistPending() const
 	return d->watch.pending();
 }
 
+bool DynamicConfiguratorProvider::watchlistStopped() const
+{
+	return d->watch.stopped();
+}
+
 bool DynamicConfiguratorProvider::canAddWatch() const
 {
 	return d->current() && !d->busy() && !d->updating && d->category == 1 &&

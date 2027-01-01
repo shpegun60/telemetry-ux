@@ -36,14 +36,74 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before. And where the session allows no changes *Edit bytes* is gone from the bytes' own menu in the tabs (`HexPane.editOffered`): a copy could be changed there that could go nowhere.
 - A question, a problem and the Log name two devices of one name with their IDs: "Store, ID S-0002".
 - `OpenFiles::open()` of a file that is open already shows that tab, whether it is opened as the device's or as one of this computer: there were two tabs of one file, with two sets of edits. However its place is written, in capitals on Windows and macOS, with `\` or through `..`, it is one file, for `rowOf()` too. `modifiedNames()` tells two files of one name apart by their folder.
+- **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press; so they do in a `DeviceTransfersPanel` of the program's own over `files.transfers`. A host with models of its own keeps `writeAgainRequested()`.
+- **A write or a read-back that its connection has ended no longer says "cancelled"**, which nobody has done: "the connection was lost", or "has ended", and the row is *Failed*. In a client that is seen as well.
+- `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write; `setWriteAgain()`: it takes *Write again* of its uploads and asks; `uploadBytes()` sends bytes that the host has read. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
+
+## 1.13.0, with SDK 1.5.0 (January 2027)
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A recording's table has every reading.** *Save values as CSV…* of a long recording wrote what the plot draws, the lowest and highest of each piece of
+  time, and said so since 1.9.0. It now writes what the file has, however long it is: in the background, with how far it is and *Cancel*. The
+  table is there whole or not at all. It never takes the place of a recording, the one it is made of or another, nor of another SQLite database: such a
+  name is refused with the reason, for the live Plot's table too, which took it. Ten million rows took 25 s here, and 5 MiB of memory. Copied values are what is drawn, as before.
+  What a table has of a recording is exact now: a 32-bit number is "20.22394" and no longer "20.2239398956299", an integer of 64 bits is whole
+  where it was an empty cell, and what is not a number is "nan" or "inf". A break leaves no row.
+- **A program writes one too:** `past.saveValues("D:/bench/room.csv")` of a [`TelemetryHistory`](doc/QmlElements.md#recording), whole, of some values or between
+  two times, with `saving`, `cancelSaving()` and `finished(file, problem)`. In C++, without QML, it is
+  [`HistoryReader::write()`](lib/recording/README.md).
+- **A run goes on after the recorder had to stop.** The disk full, the file held by another program or not to be written: when it can write again
+  it began another run, and the night so far was the second row of the list, "ended unexpectedly". It is the same run now, whole on the plot with the
+  hole in it, and the file has the reason. `TelemetryRecorder` says since when (`stoppedUtcMs`: the last reading that is in the file), why (`stopReason`) and what
+  to do (`stopAdvice`); `problem` is that sentence, "The disk is full.", where it had SQLite's own words and the path. The session's log has it as a
+  problem for as long as it lasts, with no plot on show too. `saved` goes on counting.
+- **A device that says no ID** is taken for the one from before a break at the same address and with the same description, as before, and it is said
+  now where the break is, in the list and on the plot: "no connection; the device says no ID, so it may be another one since". At another address it is
+  another run; the description alone decided that. So is each connection that a program in C++ opened itself, for nobody has said where to.
+  `HistoryRun::maybeAnother` has it from the file, of older recordings too.
+- **Other values to record are no break of a run.** `paths` changed while it records made a break "without a reason" of the time to the next reading, and broke
+  the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings, by how often it was read there, it is
+  a break, and says "other values were chosen"; a hiccup of the computer of a quarter of a second is none. As before, a silence with no change of the values, while the
+  device stays connected, is a straight line on the plot, and two rows with their times far apart in the CSV: nothing marks it.
+  *+ Value* has every value the run ever recorded, those that are not recorded any more too.
+- **The device is looked for again by itself while something is recorded:** `TelemetrySession { reconnect: TelemetrySession.WhileRecording }`. After a break the
+  session tries again after a pause of 1, 2, 5 and 10 seconds and of 10 from then on, says "Looking for Pump 3 on COM6…" (`lookingFor`) with *Stop looking* in the
+  connection bar, and the recording goes on in its run. `Always` does it for every connection, and `reconnectInterval` alone is as it was. In C++, for a program
+  that opens its connections itself, it is `LookAgain`.
+- **A device that comes and goes has one line in the Log** and not four for each time: "The connection broke off 10 times since 22:14:03, …". The first break has its
+  own lines as before. (`SessionProblems::repeats()` says it to a program that writes such lines itself.)
+- **A night on Linux is as long as it was.** The steady clock of a recording's times stands still there while the computer sleeps, so whatever was recorded after a sleep
+  in the same run was drawn that much too early, and had that time in the CSV. What was slept is added now. On Windows that clock goes on, and nothing changed.
+- In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began,
+  and `goesOnFrom` that it is no break. `RecordingLimits::openLockedMs` waits for a file that another program holds as it is opened, too.
+  `RecordingStop` says of a store that failed why, for the file and in words for a person, as `TelemetryRecorder` does.
+  `HistoryRequest::Mode::Values` with session 0 lists every path of a run.
+- **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is a window for a recording: its runs to
+  choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows
+  said beforehand, and in words whether the program records, what stopped it and what to do. From 280 px on.
+  [The page](doc/YourDeviceIn15Minutes.md#what-was-recorded) has it.
+- **The list of runs says more:** where each break was and why (`breaks` of an entry of `runs`), that a run was cut short and until when it was written,
+  and that another program is recording it. Such a run grows on the plot as one's own does; it was called "ended unexpectedly".
+  Of a file that nobody records here (`TelemetryHistory { file: … }`) what comes into it is seen within five seconds, a run that another program begins
+  too; it was looked at once.
+- **A step of the plot's cursor by the keys is one that can be seen:** a reading, or as many as take four pixels. In a week it was a reading, some nine presses for a
+  pixel. And *Measure* takes no span of 0 s any more: the end put on the reference says what to do instead.
+- `TelemetryHistory.size` says how large the file is, `TelemetryHistoryTraces.missing` that there is none. `RecordedTraces` says what of a recording can be
+  saved, with its rows (`savings`, `countSavings()`), and saves it (`saveReadings()`).
 - **What somebody writes into a copy in the very moment it is read again** was lost: whoever had opened it by then wrote, on Linux and macOS, into a file whose name the new one had taken; on Windows so did one who was quick, and a file that somebody had open could not be read again at all. Where the
   device has the same bytes nothing takes the copy's place any more, and that is nearly every such moment. Where it has others the copy is looked at once more afterwards, and gets its place back. That closes it on Windows; on Linux and macOS a program that had opened the copy before, and writes into it after that look,
   is still not seen.
 - **Of two devices of one kind each has its own file**, also where both are open at one path. With the one's own file in front and the other one connected, *Replace your copy…* read the other's file into the other's copy, the list had the other's file chosen, and *Try again* of a file of the one opened the other's.
 - **What was written to the device stays a person's change when the file is read again.** A device that forgets it at its restart has the old one then, and the copy was the only one left: read once in between, it was taken for the device's own and replaced. It goes to `your versions` now.
-- **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press; so they do in a `DeviceTransfersPanel` of the program's own over `files.transfers`. A host with models of its own keeps `writeAgainRequested()`.
-- **A write or a read-back that its connection has ended no longer says "cancelled"**, which nobody has done: "the connection was lost", or "has ended", and the row is *Failed*. In a client that is seen as well.
-- `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write; `setWriteAgain()`: it takes *Write again* of its uploads and asks; `uploadBytes()` sends bytes that the host has read. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
+- What cannot be read is said by what it is: "This file is not a recording.", "A newer program recorded this file, …", in `problem` of a
+  `TelemetryHistoryPlot` too, where SQLite's or the library's words stood. A `RecordedTraces` of a program's own keeps the words of its `words()`; `setProgramWords()` gives it these, and
+  `setWholeRuns()` one entry for a run (`wholeRuns`).
+- For a `TracePlot` of a program's own there is, each off by itself: bands that are seen however short they are and say why nothing was recorded (`gapLineColor`
+  and `gapWrongColor` of its `view`, `WatchTraces::Pause::why`), days under the graph that are links (`length`, `view.dated`), saving that the host
+  offers (`savings`, `savingRequested`), a way out beside a message (`messageLink`), and a line of the host's own under the first (`below`).
+- For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and
+  `saveValuesTo()` then returns when it has begun; what is said comes when it is there. A few readings are waited for, a quarter of a second at most.
 
 ## 1.12.0, with SDK 1.5.0 (December 2026)
 

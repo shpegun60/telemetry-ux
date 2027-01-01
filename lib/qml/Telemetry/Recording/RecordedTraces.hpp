@@ -3,6 +3,7 @@
 #define TELEMETRY_UX_RECORDED_TRACES_HPP
 #pragma once
 #include <Telemetry/Recording/RecordingHistory.hpp>
+#include <Telemetry/Recording/TableSaver.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -49,11 +50,13 @@ using namespace telemetry::recording;
 // one run. From run start has no meaning there: the axis is the time of day.
 // "From another run..." does not apply (every run is there already).
 //
-// Whole runs (setWholeRuns, TelemetryHistoryPlot's): the connection lost and back makes a new
+// Whole runs (setWholeRuns): the connection lost and back makes a new
 // session of the same run, and to who looks at a run it is one run. runs then has an entry for
 // each run and not for each session, and one run is shown as every run is: each session's part
 // of a value read by itself, on the run's own time, the line broken and a pause between two.
-// A session that begins joins what is shown; nothing is read anew and the zoom stays.
+// Where only the values that are recorded were changed the line goes on, and there is no pause
+// (HistoryRun::goesOnFrom). A session that begins joins what is shown; nothing is read anew and
+// the zoom stays.
 //
 // Every run and session of the file is listed, however many values each has. The first read
 // brings the values of the newest ones with them, up to recording::recordingValues; those of
@@ -75,10 +78,15 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(QString databasePath READ databasePath NOTIFY changed)
     // The runs and sessions of the file (with whole runs its runs), newest first, for the run picker:
     // {key, runId, session, sessions, label, name, title, detail, tooltip,
-    // recording, unclean, startUtcMs, endUtcMs}.
+    // recording, unclean, startUtcMs, endUtcMs}. With whole runs also breaks, each {fromUtcMs,
+    // toUtcMs, why, wrong}, wrongs, how many of them were no matter of the connection, elsewhere:
+    // another program is writing it, and waits: this one goes on with it when the device is back.
+    // These five may still change.
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)
     Q_PROPERTY(int runIndex READ runIndex NOTIFY runsChanged)
     Q_PROPERTY(QVariantMap run READ run NOTIFY runsChanged)
+    // Whether runs has an entry for each run, or one for each of its sessions. May still change.
+    Q_PROPERTY(bool wholeRuns READ wholeRuns CONSTANT)
     // Every run of the file is shown on one axis (selectAllRuns); run is then
     // allRunsEntry.
     Q_PROPERTY(bool allRuns READ allRuns NOTIFY runsChanged)
@@ -113,6 +121,12 @@ class RecordedTraces : public QObject {
     // The time axis counts from the run's start (the default) or is the time
     // of day; kept by capture().
     Q_PROPERTY(bool fromStart READ fromStart WRITE setFromStart NOTIFY changed)
+    // What of it can be saved as a table, every reading of it: {what: "view" (the values drawn, in
+    // the time that is in view or from the reference to the end, as they lie), "run" (those drawn of
+    // the run shown, or of every run, whole) and "all" (all its values), values, fromUtcMs, toUtcMs,
+    // rows, about; of the first also pinned}; rows is -1 until countSavings() has counted them in the file, 0 for none. May
+    // still change.
+    Q_PROPERTY(QVariantList savings READ savings NOTIFY savingsChanged)
     // The TraceView that draws the traces: its view decides what is read in full.
     Q_PROPERTY(QObject* view READ view WRITE setView NOTIFY viewChanged)
     // Values to plot when a run opens with none (the live Plot's), if recorded.
@@ -134,6 +148,7 @@ public:
     QVariantList runs() const { return runsCache_; }
     int runIndex() const;
     QVariantMap run() const;
+    bool wholeRuns() const { return wholeRuns_; }
     bool allRuns() const { return byParts_ && only_.isEmpty(); }
     QVariantMap allRunsEntry() const { return allRunsCache_; }
     QVariantList values() const { return valuesCache_; }
@@ -155,6 +170,16 @@ public:
     void setView(QObject* view);
     QStringList preferredPaths() const { return preferred_; }
     void setPreferredPaths(const QStringList& paths);
+
+    QVariantList savings() const { return savings_; }
+    Q_INVOKABLE void countSavings();
+    // One of them into a file, by the traces' saver: empty when it has begun, else why not. What is
+    // in view is that of the moment it was counted, and what follows a run that is written goes
+    // to this one; "again" is what was wanted last. May still change.
+    Q_INVOKABLE QString saveReadings(const QString& what, const QUrl& file);
+    // How large the file is now, in bytes, what waits beside it for its place included. May still
+    // change.
+    Q_INVOKABLE double fileBytes() const;
 
     // The folder the recordings are in, by its canonical path: a file is opened
     // and kept (capture) by its name inside it. Another folder, or none, lets
@@ -199,9 +224,17 @@ protected:
     // A run is one entry of runs() and is shown whole, however many sessions it has. Before
     // anything is opened. May still change.
     void setWholeRuns() { wholeRuns_ = true; }
+    // What cannot be read and what finds no place is said as to who uses a program, not in words().
+    // Before anything is opened. May still change.
+    void setProgramWords() { programWords_ = true; }
     // The run this program goes on with when its device is back: open in the file, and not one that
     // ended unexpectedly. May still change.
-    void setOpenRun(const QString& runId) { openRun_ = runId; }
+    // stopped: why it is not written though the device is there, "the disk is full".
+    // goesOn: what it waits for in the host's own words, "Goes on once you connect to the device
+    // again": who looks for the device is another matter in each program.
+    void setOpenRun(const QString& runId, const QString& stopped = {}, const QString& goesOn = {});
+    // The run another program is writing now, "" without one. May still change.
+    QString runElsewhere() const { return elsewhere_; }
     // Reads through another's reader from now on, kept for as long as this does.
     void share(std::shared_ptr<HistoryReader> reader);
     void setProblem(const QString& text);
@@ -222,6 +255,7 @@ Q_SIGNALS:
     // open on them keeps its place while the reads come in.
     void runsChanged();
     void viewChanged();
+    void savingsChanged();
     // Another run is shown: pins and the cursor on the old one mean nothing.
     void runChanged();
     // A Follow tick, or a look at a file another program writes that found it
@@ -240,6 +274,9 @@ private:
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
         qint64 firstNs = 0, lastNs = 0; // the whole run's readings
         qint64 sessionFirstNs = 0, sessionLastNs = 0; // the session's own, 0 without one
+        QString reason; // why the session began, as the file has it
+        bool maybeAnother = false; // as HistoryRun has it
+        qint64 goesOnFrom = 0; // as HistoryRun has it
         bool any = false;
         int sessions = 1;
     };
@@ -289,11 +326,16 @@ private:
     };
     using Finish = std::function<void(Curve*, Read&)>;  // null: the read was dropped
 
-    // A value of another run on the Trend, by its key.
+    // A value of another run on the Trend, by its key; with whole runs of all its sessions
+    // (session 0), a part each as the shown run's are.
     struct Overlay {
         QString runId, path;
         qint64 session = 0;
     };
+    // Whether a path is drawn part by part, and the parts of a laid one.
+    bool inParts(const QString& path) const;
+    // Which of them are looked up by the path the file has.
+    QString recordedPath(const QString& path) const;
     const RunRow* runOf(const QString& runId, qint64 session) const;
     // "18:02", with the second when another run starts in the same minute and
     // " · session N" for a run of several.
@@ -304,7 +346,10 @@ private:
     // of the traces (the view's).
     qint64 shiftOf(const QString& path) const { return traces_.shiftNs(path); }
     // The same for a curve, a run's part of a value included.
-    qint64 shiftOf(const QString& key, const Curve& curve) const { return curve.owner.isEmpty() ? shiftOf(key) : curve.shift; }
+    qint64 shiftOf(const QString& key, const Curve& curve) const
+    {
+        return curve.owner.isEmpty() ? shiftOf(key) : overlays_.count(curve.owner) ? shiftOf(curve.owner) : curve.shift;
+    }
     // By parts: the series of a path, one a run and session; a part's key.
     std::vector<const HistorySeries*> partsOf(const QString& path) const;
     static QString partKey(const QString& path, const HistorySeries& series);
@@ -353,6 +398,10 @@ private:
     // The chosen session's values are being read: what is plotted waits for them.
     bool waiting() const;
     void readValues(const RunRow& row, bool toShow);
+    // Every path a whole run ever recorded, where the sessions that are known are not all of it: a
+    // value that was taken off the list long ago is one of its values too.
+    void readEver(const QString& run);
+    const QVector<HistorySeries>* everOf(const QString& run) const;
     // The sessions of the values laid over the one shown, those that gained readings: read again
     // one at a time, for a newer request takes the place of one on its lane that has not begun.
     // Whoever chose a session in between is served first: this goes on when nothing is asked for.
@@ -366,9 +415,9 @@ private:
     // The second half of choose(), once the session's values are known.
     void settle(bool keepPlotted);
     // Every run shown: whether each run's part of the value is known; the read of those not.
-    bool partsKnown(const QString& path) const { return parts_.contains(path) || covered(); }
-    // Every value of every session shown is in catalog_.
-    bool covered() const;
+    bool partsKnown(const QString& path) const;
+    // Every value of every session of a run is in catalog_; of every run, "".
+    bool covered(const QString& run) const;
     // The single series of sessions whose values are not known: parts, of these paths or (none) of any.
     void dropParts(const QStringList& paths = {});
     void readParts(QStringList paths);
@@ -379,6 +428,13 @@ private:
     // The runs' and values' lists afresh; runsChanged() when they differ.
     void refreshLists();
     QVariantList listRuns() const;
+    // Whole runs: an entry each, with its breaks and why.
+    QVariantList listWhole() const;
+    // Why nothing was recorded before a session that began so, for inside a sentence; wrong: it was
+    // not the connection, nor somebody's wish.
+    static QString whyOf(const QString& reason, bool* wrong = nullptr);
+    // The same, and that the device may be another one since.
+    static QString doubted(const QString& why);
     QVariantList listValues() const;
     bool choose(int index, bool keepPlotted);
     const RunRow* chosen() const;
@@ -419,6 +475,11 @@ private:
     void tell(unsigned what);
     void notify() { tell(Changed); }
 
+    // What is drawn between two times of the axis, as a table of the file's own readings.
+    HistoryTable tableOf(qint64 fromNs, qint64 throughNs) const;
+    HistoryTable tableOf(const QString& what) const;
+    QString full(const QString& path) const; // no room for another
+    void tellSavings();
     // The sentence of a read that failed.
     QString unreadable(QString why) const;
     // The name inside the folder of an existing recording; empty: none of it.
@@ -427,7 +488,8 @@ private:
     std::shared_ptr<HistoryReader> owned_;
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
-    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, preferredRun_;
+    TableSaver saver_; // what is saved of them is every reading, though traces_ has not all
+    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, openStop_, openWaits_, elsewhere_, preferredRun_;
     qint64 preferredSession_ = 0;
     // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and
     // not come to by following the recorder.
@@ -439,6 +501,14 @@ private:
     // another run, and with every run shown the parts_ of what is plotted.
     QVector<HistorySeries> catalog_;
     QSet<QString> known_, asked_, parts_;
+    // Of the run shown, and of the one asked for last: the paths, and the newest session there was then.
+    struct Ever {
+        QString run;
+        qint64 session = 0;
+        bool out = false, failed = false; // still being read; not to be had until the file's runs are read again
+        QVector<HistorySeries> values;
+    };
+    std::vector<Ever> ever_;
     QString failed_; // the session whose values problem_ speaks of
     QSet<QString> partsIn_; // the sessions there were when the parts_ were looked up
     // The newest reading each of those sessions, and of the known_ ones, had at that time.
@@ -455,12 +525,16 @@ private:
     int slots_ = 0;
     QVariantList runsCache_, valuesCache_;
     QVariantMap allRunsCache_;
+    QVariantList savings_;
+    std::optional<HistoryTable> viewTable_; // what was in view when they were counted
+    HistoryTable savedTable_;               // the one wanted last
+    quint64 savingsTicket_ = 0;
     int runIndex_ = -1;
     int shownRunIndex_ = -1; // the runIndex_ runsChanged last announced
     bool catalogLimited_ = false, emptyView_ = false, fromStart_ = true;
     // Shown part by part, a session each: every run, or the run only_ alone (wholeRuns_).
     bool byParts_ = false, shownAllRuns_ = false, joinQueued_ = false;
-    bool wholeRuns_ = false;
+    bool wholeRuns_ = false, programWords_ = false;
     QString only_;
     std::vector<int> firstRows_; // wholeRuns_: the row of each run's newest session, runs()'s order
     QSet<QString> joins_;

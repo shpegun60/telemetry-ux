@@ -5,6 +5,7 @@
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
+#include <Telemetry/UX/ValuesSaver.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
@@ -68,6 +69,9 @@ class WatchTraces final : public QObject {
 	// ("plot.stack"). A provider gives its traces its own history; null
 	// records nothing. restore() is never a step.
 	Q_PROPERTY(telemetry::ux::UndoHistory* history READ history WRITE setHistory NOTIFY historyChanged)
+	// Who writes every reading of a recording into a file, for not all of a long one are here;
+	// null for a live Plot, which has its own. May still change.
+	Q_PROPERTY(telemetry::ux::ValuesSaver* saver READ saver NOTIFY saverChanged)
 public:
 	static constexpr qint64 keptNs = 600'000'000'000; // ten minutes
 	static constexpr std::size_t keptReadings = 65'536;
@@ -273,6 +277,9 @@ public:
 		qint64 readings = 0;
 		bool about = false;
 	};
+	// The host's own, and the host's to delete. May still change.
+	[[nodiscard]] ValuesSaver* saver() const { return saver_; }
+	void setSaver(ValuesSaver* saver);
 	// The Thinned times of path, as its readings are. May still change.
 	[[nodiscard]] std::span<const Thinned> thinned(const QString& path) const;
 	[[nodiscard]] std::optional<Recorded> recordedBetween(const QString& path, qint64 fromNs, qint64 throughNs) const;
@@ -347,6 +354,10 @@ public:
 	struct Pause {
 		qint64 fromNs = 0, toNs = 0;
 		PauseReason reason = PauseReason::Stopped;
+		// Of a recording: why nothing was recorded, in words for inside a sentence ("the disk
+		// was full"), and whether something went wrong. May still change.
+		QString why{};
+		bool wrong = false;
 		// Whether the readings after it are of the device those before it are of; and the
 		// connections they came over (WatchFrame::source), 0: not known. May still change.
 		SameDevice next = SameDevice::Yes;
@@ -381,6 +392,7 @@ Q_SIGNALS:
 	void plottedChanged();
 	void appearanceChanged();
 	void historyChanged();
+	void saverChanged();
 
 private:
 	struct Trace {
@@ -464,6 +476,7 @@ private:
 	bool showPoints_ = false, stacked_ = false, showLimits_ = true, glide_ = true;
 	quint64 appearanceRevision_ = 0;
 	QPointer<UndoHistory> history_;
+	QPointer<ValuesSaver> saver_;
 	UndoFunctions target_;
 	// Set while restore() works: what it changes is no step.
 	bool quiet_ = false;

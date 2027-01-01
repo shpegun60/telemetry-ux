@@ -1320,7 +1320,7 @@ int main(int argc, char** argv)
 				                                                     {ux::SameDevice::No, "^Disconnected \\d\\d:\\d\\d:\\d\\d, then another device$"},
 				                                                     {ux::SameDevice::NotSaid, "^Disconnected \\d\\d:\\d\\d:\\d\\d, then perhaps another device$"}};
 				for (const auto& [next, form] : others) {
-					traces.setRecordedPauses({{now - 5'000'000'000, now - 1'000'000'000, ux::WatchTraces::PauseReason::Disconnected, next}});
+					traces.setRecordedPauses({{.fromNs = now - 5'000'000'000, .toNs = now - 1'000'000'000, .reason = ux::WatchTraces::PauseReason::Disconnected, .next = next}});
 					settle(300);
 					QString there;
 					for (double x = area.left(); x < area.right() && there.isEmpty(); x += 1)
@@ -1896,6 +1896,27 @@ int main(int argc, char** argv)
 			QFile::remove(file);
 			CHECK(plotRoot->property("notice").toString().startsWith(QStringLiteral("Saved ")));
 			CHECK(plotRoot->property("noticeKind").toString() == QStringLiteral("done"));
+			// A recording, or another database, is no place for a table: it stays as it is.
+			const auto held = QByteArray("SQLite format 3\0", 16) + "readings of a night";
+			const auto beside = file + QStringLiteral("-wal");
+			for (const auto& [target, bytes] : {std::pair(file, held), std::pair(file, QByteArray("not written out yet")), std::pair(beside, QByteArray("not written out yet"))}) {
+				for (const auto& [name, content] : {std::pair(file, target == beside ? held : bytes), std::pair(beside, QByteArray("not written out yet"))}) {
+					QFile out(name);
+					if (name == beside && bytes == held)
+						continue; // nobody has it open
+					CHECK(out.open(QIODevice::WriteOnly) && out.write(content) == content.size());
+				}
+				CHECK(QMetaObject::invokeMethod(plotRoot, "saveValuesTo", Q_RETURN_ARG(QVariant, savedOk), Q_ARG(QVariant, QVariant(QUrl::fromLocalFile(target)))) && !savedOk.toBool());
+				QFile kept(target);
+				CHECK(kept.open(QIODevice::ReadOnly) && kept.readAll() == bytes);
+				CHECK(plotRoot->property("notice").toString() == target + QStringLiteral(" could not be written: it is a recording or another database, and a table does not take its place; give the table another name") &&
+				      plotRoot->property("noticeKind").toString() == QStringLiteral("refusal"));
+			}
+			CHECK(QFile::remove(file) && QFile::remove(beside));
+			// And where neither is any more it is written.
+			CHECK(QMetaObject::invokeMethod(plotRoot, "saveValuesTo", Q_RETURN_ARG(QVariant, savedOk), Q_ARG(QVariant, QVariant(QUrl::fromLocalFile(file)))) && savedOk.toBool() &&
+			      QFile::remove(file));
+			settle(300);
 			// The picture: the graph with its chips, without the toolbar, the
 			// notice line or the pointer's cursor.
 			const auto middle = view->mapToScene(view->property("plotArea").toRectF().center()).toPoint();
@@ -3661,6 +3682,12 @@ int main(int argc, char** argv)
 					traces.unplot(path);
 			if (!traces.isPlotted(voltagePath))
 				CHECK(traces.plot(voltagePath).isEmpty());
+			// Some more of it: the end cannot stand on the reference.
+			traces.setPaths(7, {{1, voltagePath}});
+			for (int i = 0; i < 8; ++i) {
+				traces.append(frame(ux::WatchTraces::nowNs(), {{1, 0, bits(S::F32, 4, floatBits(3.0f))}}));
+				QTest::qWait(150);
+			}
 			CHECK(view->setProperty("following", true));
 			settle(300);
 			CHECK(view->setProperty("following", false));

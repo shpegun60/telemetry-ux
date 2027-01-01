@@ -108,7 +108,10 @@ void SessionLog::look()
 		asked_ = false;
 		if (std::exchange(there_, true))
 			return;
-		named_ = false;
+		// Of a device that comes and goes one line counts the breaks and says that it is back.
+		named_ = connection_->repeats();
+		if (named_)
+			return log_.lines()->setDevice(session_.deviceName());
 		say(Severity::Info, TelemetryLog::tr("Connected"), QStringLiteral("connection:%1").arg(++connections_));
 		name();
 		return;
@@ -119,7 +122,7 @@ void SessionLog::look()
 		if (problems->has(connectionKey))
 			say(Severity::Error, session_.problem());
 	}
-	connection_->setTryingEvery(session_.trying() ? session_.reconnectInterval() : 0);
+	connection_->setTryingEvery(!session_.trying() ? 0 : session_.reconnectInterval() > 0 ? session_.reconnectInterval() : session_.triesAgain() ? SessionProblems::tryingApart : 0);
 	// A device with another description would only be refused again.
 	if (alive && again_)
 		connection_->setAgainText(session_.refused() ? QString() : TelemetryLog::tr("Connect again"));

@@ -110,9 +110,11 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | --- | --- |
 | `host`, `port` | where the device answers, `127.0.0.1` and `5577`; a change is for the next `open()` |
 | `link` | another way to the device, a `TelemetryLink`: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
-| `open()`, `close()` | connect and disconnect. `open()` takes whatever device is there now, also after a connection that broke in the middle of a request |
+| `open()`, `close()` | connect and disconnect. `open()` takes whatever device is there now, also after a connection that broke in the middle of a request. While a connection is being made already it is false, and `problem` says so; a try of `reconnect` at another place gives way to it |
 | `autoConnect` | `open()` once at start |
 | `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it. After a break in the middle of a request it goes on where that connection was: given another address meanwhile, it says so in `problem` and waits for `open()` |
+| `reconnect` | which connections are made again by themselves. `TelemetrySession.ByInterval`, the default: as `reconnectInterval` says, and none without one. `TelemetrySession.WhileRecording`: one that broke off while a [`TelemetryRecorder`](#recording) of this session recorded, until the recording goes on; not one that nobody records. `TelemetrySession.Always`: every one, from `open()` on. Without a `reconnectInterval` these two pause 1, 2, 5 and 10 seconds before the next try and 10 from then on, so they ask some 20 seconds apart where nobody answers, for a try takes ten itself then; a device that comes and goes does not begin that anew, a connection that held for 10 seconds does. It is looked for only where it was: another `host`, `port` or `link` ends that of `WhileRecording`, and `Always` goes on with the new one. `close()` ends it, the end of the recording ends that of `WhileRecording`, a try under way too, and a connection that the program ended itself by `connection` (`disconnect()`, `close()`) is not made again by these two. No write, Command or Service is ever repeated. May still change |
+| `lookingFor` | which device is looked for, and where: "Pump 3 on COM6", or where alone when it has no name; "" unless a connection that broke off is being made again, at the same place. May still change |
 | `connected`, `connecting`, `problem` | the state, and why there is no device. While `reconnectInterval` tries again the last reason stays, until there is a device or another reason |
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
@@ -269,7 +271,8 @@ Where the device is, the button, how the connection stands and why there is no d
   that has an ID, wherever it was, and one for an address. A row fills the fields and connects nothing. They are kept under `category`.
 - **"192.168.1.10:5577" fills both fields**, pasted at once, typed when the field is left or with Enter. An IPv6 address has brackets then: "[fe80::1]:5577".
 - **A slow device says how far it is**: "Connecting… 40 %", once its description has taken a second.
-- **The reason stands still** while `reconnectInterval` tries again, and the button is *Cancel* all that time.
+- **The reason stands still** while the session tries again, and the button is *Cancel* all that time; after a break it says "Looking for
+  Pump 3 on COM6…", with *Stop looking*.
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
   room/Limit" ([`missing`](#telemetrysession)).
 
@@ -445,7 +448,7 @@ first is the event and the others are its list.
 
 | Event | Line |
 | --- | --- |
-| a connection | "Connecting to 192.168.1.50:5577…", "Connected to Thermostat", "Disconnected". One that is lost is an error with its reason; while `reconnectInterval` tries again that is one line, not one for each attempt |
+| a connection | "Connecting to 192.168.1.50:5577…", "Connected to Thermostat", "Disconnected". One that is lost is an error with its reason; while the session tries again that is one line, not one for each attempt. When it is back within ten minutes of the last time and breaks off again, all of that is one line: "The connection broke off 10 times since 22:14:03, the last at 22:31:40. It is back after 0.5 s." |
 | a write | "room/Limit = 22  written"; several of one value, less than ten seconds apart, are one line: "written 37 times, last at 14:18:58" |
 | a call | "system/Restart  executed", "system/Average (2, 3) → 6  called · 19 ms" |
 | a run of the Batch | one line for all of it: "Batch  5 of 6 done · 1 refused"; opened, it lists each item with what became of it: "room/Limit = 24  written". A run that only reads writes none |
@@ -895,10 +898,21 @@ TelemetryRecorder {
     active: true
 }
 TelemetryHistory { id: past; recorder: recorder }
+TelemetryHistoryPanel { history: past; paths: ["measure/Voltage"] }
+```
+
+The panel is a window for all of it: the runs to choose from, any value they have, a day of a week, every reading as CSV, and in words whether
+the program records and what stopped it. [The 15-minute page](YourDeviceIn15Minutes.md#what-was-recorded) says how a person works with it. The
+graph alone, in a window of your own:
+
+```qml
 TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
 TelemetryHistoryPlot { id: today; history: past; paths: ["measure/Current"] }
 ComboBox { model: today.runs; textRole: "title"; onActivated: index => today.selectRun(index) }
 ```
+
+`reconnect: TelemetrySession.WhileRecording` in the place of the interval looks for the device only while something is recorded, which suits a program
+with a person before it: *Disconnect* is a disconnect, and a night with a loose cable is recorded.
 
 No plot has to be open to record, and a plot knows nothing of the file. A program that
 does not import this links no SQL.
@@ -907,14 +921,19 @@ does not import this links no SQL.
 | --- | --- |
 | `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
 | `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
-| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device at that address, or another description of it, is another run |
+| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device, or another description of it, is another run. A device is known by its ID, wherever it is; one that says none is taken for the same at the same address, and the run then says that it may be another one since. The address is known where the session opened the connection; one that a program in C++ opened itself is a run of its own. Each connection is a session of its own in the file |
 | `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
 | `problem` | why it does not record though it is active. It is tried again by itself |
+| `stoppedUtcMs`, `stopReason`, `stopAdvice` | it had to stop though the device is there: since when, by the last reading that is in the file; why, "the disk is full"; and what a person can do. The program's log has it as a problem. When it can write again the same run goes on. 0 and "" otherwise. May still change |
 
 | Of `TelemetryHistory` | |
 | --- | --- |
 | `recorder`, or `file` | what is being recorded, followed as it is written; or what was |
 | `filePath` | where that is |
+| `saveValues(file, paths, from, to)` | every reading as a table a spreadsheet opens (CSV), into a file named with its whole path: of the newest run, or with times of every run between the two, a `Date` or milliseconds each. Without `paths` all values, without times the whole run. A path that is not in it is a problem said by its name, and nothing is saved; nor is anything over a recording, by whatever name, or another database. It goes on in the background, one at a time, and the plots with it. True when it has begun. May still change |
+| `saving`, `cancelSaving()` | how much of it is written, 0 to 1, or -1; and the way out, which leaves nothing. May still change |
+| `finished(file, problem)` | it is there, `problem` being "", or why it is not. May still change |
+| `size` | of the file, in bytes. May still change |
 
 A history is the file, read once for every plot of it. What is looked at is each plot's
 own: two of one history have their runs, values and zoom apart.
@@ -922,12 +941,22 @@ own: two of one history have their runs, values and zoom apart.
 | Of `TelemetryHistoryPlot` | |
 | --- | --- |
 | `history`, `paths` | whose runs, and what is drawn of one where it has it. The rest is the plot's, as above |
-| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed. A run is one entry and is drawn whole, however often its connection was lost: the time without one is a pause. `title` of an entry is for a list |
+| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed. A run is one entry and is drawn whole, however often its connection was lost: the time without one is a pause. Other `paths` of the recorder while it records are none: the line goes on. `title` of an entry is for a list |
 | `selectRun(index)`, `selectAllRuns()` | another, or every run on one axis; it stays until another is chosen |
 | `values` | what the run has |
 | `problem` | why it cannot be read |
 
-`TelemetryHistoryTraces` is the same without the picture, for a plot of one's own.
+| Of `TelemetryHistoryPanel` | |
+| --- | --- |
+| `history`, `paths` | as the plot's; `paths` is what is drawn at first, and the person may take it off and draw others. May still change |
+| `title`, `folded` | its name, "History", which folds it to one line where something else in the column takes the room. "" takes both away. May still change |
+| `content` | controls of the program's own at the end of its line, written inside it. May still change |
+| `traces` | a `RecordedTraces` of the program's own in the place of the panel's, made in C++: its runs and its words, and nothing is said of a recorder. May still change |
+| `plot` | the plot it stands on. May still change |
+| `recordingDetail`, `showInFolderRequested(localPath)` | a line for the tip of the run that is written, and what *Show in folder* asks for. May still change |
+
+`TelemetryHistoryTraces` is the same without the picture, for a plot of one's own. Its `missing` says that there is no such file and
+nobody here records into it: it is looked for every five seconds. May still change.
 
 The exact values are kept, with their units, ranges and enum names, in the file format
 of the [Telemetry Client](https://github.com/shpegun60/telemetry-qt-client): it opens

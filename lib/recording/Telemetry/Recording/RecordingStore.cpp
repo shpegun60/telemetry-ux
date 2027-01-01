@@ -25,6 +25,9 @@
 #include <stdexcept>
 #include <utility>
 #include <variant>
+#ifdef Q_OS_LINUX
+#include <time.h>
+#endif
 
 namespace telemetry::recording {
 QString recordingOldPathsWords()
@@ -100,6 +103,24 @@ FileVerdict recordingFileVerdict(const QString& path)
     if (application != quint32(0x544c5231)) return FileVerdict::Fine;
     return version >= 1 && version < quint32(recordingVersion) ? FileVerdict::Older
          : version > quint32(recordingVersion) ? FileVerdict::Newer : FileVerdict::Fine;
+}
+
+bool holdsDatabase(const QString& path)
+{
+    auto database = path;
+    for (const QLatin1StringView suffix : {QLatin1StringView("-wal"), QLatin1StringView("-shm"), QLatin1StringView("-journal"), QLatin1StringView(".lock")})
+        if (path.endsWith(suffix, Qt::CaseInsensitive)) database = path.chopped(suffix.size());
+    const QFileInfo file(database);
+    if (!file.isFile()) return false;
+    // One that is begun this moment has nothing in it yet but its writer's lock beside it.
+    if (!file.size()) return QFileInfo::exists(file.canonicalFilePath() + QStringLiteral(".lock"));
+#ifndef Q_OS_WIN
+    // By SQLite first, for what recordingFileVerdict() says of the writer's locks: what it does not
+    // take for a database nobody here has a lock on.
+    if (quint32 application = 0, version = 0; readIdentity(database, true, application, version)) return true;
+#endif
+    QFile head(extendedLengthPath(database));
+    return head.open(QIODevice::ReadOnly) && head.read(16) == QByteArray("SQLite format 3\0", 16);
 }
 } // namespace detail
 
@@ -502,8 +523,26 @@ bool over(RecordingStore::State state)
 }
 QMutex exitHookLock;
 std::function<void()> exitHook;
+std::function<qint64()> sleptClock;
+qint64 sleptNow()
+{
+    if (sleptClock) return sleptClock();
+#ifdef Q_OS_LINUX
+    // Of the two the first alone goes on while the computer sleeps; steady_clock is the second.
+    timespec all{}, awake{};
+    if (clock_gettime(CLOCK_BOOTTIME, &all) == 0 && clock_gettime(CLOCK_MONOTONIC, &awake) == 0)
+        return qint64(all.tv_sec - awake.tv_sec) * 1'000'000'000 + all.tv_nsec - awake.tv_nsec;
+#endif
+    return 0;
+}
+// It was stopped before it had its file.
+struct NotOpened {};
 } // namespace
 namespace detail {
+void setSleptClock(std::function<qint64()> sleptNs)
+{
+    sleptClock = std::move(sleptNs);
+}
 void setWorkerExitHook(std::function<void()> hook)
 {
     QMutexLocker lock(&exitHookLock);
@@ -565,7 +604,7 @@ bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
         (confidence != u"device" && confidence != u"connection-local") ||
         context.startedUtcMs < 0 || context.monotonicOriginNs < 0 || !valid(context.initialSession) ||
         limits.queuedItems < 0 || limits.queuedBytes < qint64(sizeof(Item)) || limits.queuedBytes > maxQueuedBytes ||
-        limits.lockedMs < 0 || limits.lockedMs > maxLockedMs) {
+        limits.lockedMs < 0 || limits.lockedMs > maxLockedMs || limits.openLockedMs < 0 || limits.openLockedMs > maxLockedMs) {
         next->progress.state = State::Failed;
         next->progress.error = QStringLiteral("Invalid or excessive recording context/limits.");
         state_ = next;
@@ -578,6 +617,12 @@ bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
     context.sourceId = owned(context.sourceId);
     context.sourceConfidence = owned(context.sourceConfidence);
     freeze(context.initialSession);
+    if (context.runId != run_) {
+        run_ = context.runId;
+        sleptBefore_ = sleptNow();
+        slept_ = 0;
+    }
+    context.initialSession.monotonicNs += slept();
     widths_.clear();
     remember(widths_, context.initialSession);
     state_ = next;
@@ -600,11 +645,18 @@ bool RecordingStore::reset()
     Q_EMIT changed();
     return true;
 }
+qint64 RecordingStore::slept()
+{
+    // The two clocks are not read in one moment: a difference of less than that is none.
+    if (const auto now = sleptNow() - sleptBefore_; now - slept_ > 10'000'000) slept_ = now;
+    return slept_;
+}
 bool RecordingStore::beginSession(RecordedSession session)
 {
     Q_ASSERT(QThread::currentThread() == thread());
     if (!valid(session)) return false;
     freeze(session);
+    session.monotonicNs += slept();
     const qint64 bytes = cost(session);
     {
         QMutexLocker lock(&state_->mutex);
@@ -621,6 +673,9 @@ RecordingStore::Submission RecordingStore::submit(RecordedFrame frame)
 {
     Q_ASSERT(QThread::currentThread() == thread());
     if (!valid(frame, widths_)) return Submission::Refused;
+    const auto asleep = slept();
+    frame.startedNs += asleep;
+    frame.completedNs += asleep;
     Submission result = Submission::Queued;
     {
         QMutexLocker lock(&state_->mutex);
@@ -719,6 +774,36 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             nameRecordingDatabase(db, path, QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(busyMs));
             if (!db.open()) Sql::fail(db.lastError());
             Sql sql(db);
+            // A file that another program holds is waited for this long, as a pause of the disk, and told.
+            const auto begin = [&](int lockedMs, bool opens = false) {
+                bool waited = false;
+                sql.begin(lockedMs, [&](qint64 ms) {
+                    {
+                        QMutexLocker lock(&state->mutex);
+                        if (state->destroying) return false;
+                        if (opens && state->stop) throw NotOpened{};
+                        state->progress.lockedMs = ms;
+                    }
+                    waited = true;
+                    notify(state);
+                    return true;
+                });
+                if (!waited) return;
+                {
+                    QMutexLocker lock(&state->mutex);
+                    state->progress.lockedMs = 0;
+                }
+                notify(state);
+            };
+            // Nothing is written yet: once nobody has it any more it is opened as ever.
+            if (const int openMs = state->limits.openLockedMs; openMs > 0) {
+                {
+                    QMutexLocker lock(&state->mutex);
+                    state->progress.databasePath = path; // what is waited for
+                }
+                begin(openMs, true);
+                if (!db.rollback()) Sql::fail(db.lastError());
+            }
             const auto version = sql.scalar(QStringLiteral("PRAGMA user_version")).toInt();
             const auto application = sql.scalar(QStringLiteral("PRAGMA application_id")).toInt();
             if (version == 0 && application == 0) {
@@ -773,6 +858,8 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             sql.begin();
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS events_gap ON events(run,sequence) WHERE kind='gap'"));
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS batch_end ON batches(run,session,end_ns)"));
+            // Why each session began, for the list of the runs (HistoryRun::reason).
+            sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS events_session ON events(run,session) WHERE kind='session'"));
             // And what the device declared for each value (CL-3): a table of
             // its own, apart from the series, so a file made before the table
             // was added to version 7 only lacks it and its rows.
@@ -782,10 +869,21 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 "PRIMARY KEY(run,session,field),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id))"));
             sql.commit();
             sql.begin();
-            sql.query(QStringLiteral("UPDATE runs SET state='unclean',reason='previous writer did not stop cleanly' WHERE state='open'"));
-            const auto runKey = sql.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES(?,?,?,?,?,'open',NULL)"),
-                {context.runId, context.sourceId, context.sourceConfidence, context.startedUtcMs, context.monotonicOriginNs})
-                .lastInsertId().toLongLong();
+            // A run that is in the file goes on: its writer had to stop, and begins again.
+            qint64 runKey = 0;
+            if (auto known = sql.query(QStringLiteral("SELECT id,source,utc,origin_ns FROM runs WHERE uuid=?"), {context.runId}); known.next()) {
+                if (known.value(1).toString() != context.sourceId || known.value(2).toLongLong() != context.startedUtcMs ||
+                    known.value(3).toLongLong() != context.monotonicOriginNs)
+                    Sql::fail(QStringLiteral("The run is in the file already, and is another one."));
+                runKey = known.value(0).toLongLong();
+            }
+            sql.query(QStringLiteral("UPDATE runs SET state='unclean',reason='previous writer did not stop cleanly' WHERE state='open' AND id<>?"), {runKey});
+            if (runKey)
+                sql.query(QStringLiteral("UPDATE runs SET state='open',reason=NULL WHERE id=?"), {runKey});
+            else
+                runKey = sql.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES(?,?,?,?,?,'open',NULL)"),
+                    {context.runId, context.sourceId, context.sourceConfidence, context.startedUtcMs, context.monotonicOriginNs})
+                    .lastInsertId().toLongLong();
             FieldWidths widths;
             insertSession(sql, runKey, context.initialSession, widths);
             sql.commit();
@@ -799,25 +897,6 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             // From here on a locked file is a pause of the disk like any other.
             const int lockedMs = state->limits.lockedMs;
             if (lockedMs < busyMs) sql.query(QStringLiteral("PRAGMA busy_timeout=%1").arg(lockedMs));
-            const auto begin = [&] {
-                bool waited = false;
-                sql.begin(lockedMs, [&](qint64 ms) {
-                    {
-                        QMutexLocker lock(&state->mutex);
-                        if (state->destroying) return false;
-                        state->progress.lockedMs = ms;
-                    }
-                    waited = true;
-                    notify(state);
-                    return true;
-                });
-                if (!waited) return;
-                {
-                    QMutexLocker lock(&state->mutex);
-                    state->progress.lockedMs = 0;
-                }
-                notify(state);
-            };
             bool transaction = false;
             auto commit = [&] {
                 if (!transaction) return;
@@ -858,7 +937,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                     if (!transactionFrames) transactionFirst = frame->sequence;
                     transactionLast = frame->sequence;
                 }
-                if (!transaction) { begin(); transaction = true; }
+                if (!transaction) { begin(lockedMs); transaction = true; }
                 if (!frame) {
                     insertSession(sql, runKey, std::get<RecordedSession>(*next), widths);
                     // Metadata-only producers cannot keep an unbounded SQL
@@ -878,7 +957,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 reason = state->stopReason;
                 capacityFailure = !state->progress.error.isEmpty();
             }
-            begin();
+            begin(lockedMs);
             sql.query(QStringLiteral("INSERT INTO events(run,kind,reason) VALUES(?,'stop',?)"), {runKey, reason});
             sql.query(QStringLiteral("UPDATE runs SET state=?,reason=? WHERE id=?"),
                 {capacityFailure ? QStringLiteral("backpressure") : QStringLiteral("closed"), reason, runKey});
@@ -887,6 +966,8 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             // WAL pages alive; checkpoint progress is not a stronger durability claim.
             sql.query(QStringLiteral("PRAGMA wal_checkpoint(PASSIVE)"));
             db.close();
+        } catch (const NotOpened&) {
+            // Neither a failure nor a run: the file is as it was.
         } catch (const SqlFailure& error) {
             failure = QString::fromUtf8(error.what()).left(8192);
             nativeErrorCode = error.code.left(128);

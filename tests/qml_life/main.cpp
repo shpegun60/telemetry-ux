@@ -511,7 +511,8 @@ void historyLife(End end, const char* what, const QString& folder)
 		return std::count_if(all.cbegin(), all.cend(), [](const auto& look) { return !look->actor->acted(); });
 	};
 	View view;
-	const std::array<std::function<void(Look&, int)>, 9> steps{
+	const auto table = QDir(folder).filePath(QStringLiteral("readings.csv"));
+	const std::array<std::function<void(Look&, int)>, 11> steps{
 	    [&](Look& look, int) {
 		    if (look.history)
 			    look.history->setRecorder(recorder.get());
@@ -527,6 +528,14 @@ void historyLife(End end, const char* what, const QString& folder)
 	    [&](Look& look, int round) {
 		    if (look.traces)
 			    look.traces->setView(round % 2 ? &view : nullptr);
+	    },
+	    [&](Look& look, int) {
+		    if (look.history)
+			    (void)look.history->saveValues(table);
+	    },
+	    [](Look& look, int) {
+		    if (look.traces)
+			    look.traces->countSavings();
 	    },
 	    [](Look& look, int) {
 		    if (look.traces)
@@ -564,6 +573,10 @@ void historyLife(End end, const char* what, const QString& folder)
 		}
 		(void)await([&] { return !recorder || recorder->recording(); }, 5000);
 		for (std::size_t step = 0; step < steps.size(); ++step) {
+			// What was asked of the file has come before it is taken away: thirty readers at once under the
+			// sanitizers take longer for it than the steps, and nothing was ever listed.
+			if (step + 3 == steps.size())
+				(void)await([&] { return std::none_of(all.cbegin(), all.cend(), [](const auto& look) { return look->traces && look->traces->busy(); }); }, 10000);
 			for (auto& look : all)
 				steps[step](*look, round);
 			// What follows a run looks at it twice a second.
@@ -661,7 +674,7 @@ void sessionLife()
 				     std::initializer_list<ux::SessionElement*>{&field, &array, &command, &traces})
 					element->setSession(session.get());
 				// A link that cannot be opened, then no port: open() says why not.
-				const std::array<std::function<void()>, 21> steps{
+				const std::array<std::function<void()>, 22> steps{
 				    // Types this program has not, and none again.
 				    [&] {
 					    session->setTypes(QStringLiteral("nobody"));
@@ -704,6 +717,9 @@ void sessionLife()
 				    },
 				    [&] {
 					    session->setReconnectInterval(5000);
+				    },
+				    [&] {
+					    session->setReconnect(ux::TelemetrySession::WhileRecording);
 				    },
 				    [&] {
 					    session->setFieldInterval(20);

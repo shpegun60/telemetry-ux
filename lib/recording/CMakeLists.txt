@@ -4,5 +4,6 @@
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Sql)
 telemetry_ux_layer(recording EXPORT TelemetryUXRecordingTargets HEADERS_TO Telemetry/Recording
     SOURCES Telemetry/Recording/LocalPath.cpp Telemetry/Recording/RecordingStore.cpp Telemetry/Recording/RecordingHistory.cpp
+            Telemetry/Recording/RecordingTable.cpp Telemetry/Recording/RecordingTable.hpp Telemetry/Recording/RecordingSql.hpp
     HEADERS Telemetry/Recording/LocalPath.hpp Telemetry/Recording/RecordingStore.hpp Telemetry/Recording/RecordingHistory.hpp
     LINKS Qt6::Core Qt6::Sql)

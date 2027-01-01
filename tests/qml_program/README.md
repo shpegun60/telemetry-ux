@@ -21,6 +21,7 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `program` | a connection that the program opens itself: each attempt of its own, with the reason of that one alone |
 | `network` | an address and a port typed, Enter, the state, the end; all of it by the keyboard |
 | `steady` | the bar while nobody answers: the same words, the same button, the same height at every attempt |
+| `went` | a device that was there is looked for: its name and where, the same words at every attempt, *Stop looking*, and by hand after it |
 | `named` | what is missing, in words: one, two, four, six names |
 | `serial` | the ports by what they are, one chosen by the keyboard, one typed, one unplugged, none there; another baud rate |
 | `typed` | COM1 typed where there is a COM10 stays COM1, and 10000 baud is not 1000000 |
@@ -33,7 +34,7 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `shared` | two devices under one name of the settings, and a program without a name: a warning each |
 | `last-ones` | the last devices under the address: their names, where and when, eight, one row for each; a row fills the fields and connects nothing; "host:port" typed and pasted |
 | `slow` | how much of a slow device's description has come |
-| `widths` | from 280 to 1,600 px, in seven states: no word cut, nothing over anything else, nothing past the edge |
+| `widths`, `widths-large` | from 280 to 1,600 px, in eight states: no word cut, nothing over anything else, nothing past the edge; the same in letters of 13 pt |
 | `elsewhere` | a link the program has by itself |
 | `serial-only` | `network: false`: a device with a serial port alone, whatever was chosen before; two ports are two ways |
 | `plain` | each panel in a plain `ApplicationWindow` in a light desktop's colours, as Qt Creator's wizard makes one: every text 4.5:1 or better against what it stands on |

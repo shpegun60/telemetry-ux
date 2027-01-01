@@ -7,6 +7,7 @@
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "WatchTraces.hpp"
 #include <QtCore/QDateTime>
+#include <QtCore/QFileInfo>
 #include <QtCore/QHash>
 #include <QtCore/QSaveFile>
 #include <QtCore/QUrl>
@@ -30,6 +31,9 @@
 #include <limits>
 #include <optional>
 #include <utility>
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
 
 namespace telemetry::ux {
 namespace {
@@ -82,6 +86,8 @@ constexpr qint64 dayMs = 86'400'000;
 // disconnect break it for certain (WatchTraces::breakAll); this catches what
 // they do not say.
 constexpr qint64 pauseNs = 2'000'000'000;
+// So many of a recording's readings are written in the moment a person presses for them.
+constexpr int briefReadings = 20'000;
 // The value axis only spans this much, so far-apart doubles never overflow.
 constexpr double valueLimit = 1e300;
 
@@ -282,7 +288,7 @@ TraceView::Range TraceView::zoomed(const Range& range, qreal factor, qreal at)
 
 void TraceView::setSpanSeconds(qreal seconds)
 {
-	seconds = std::clamp(seconds, 0.01, 86400.0);
+	seconds = std::clamp(seconds, 0.01, longestSeconds());
 	if (qFuzzyCompare(seconds, spanSeconds_))
 		return;
 	spanSeconds_ = seconds;
@@ -359,6 +365,23 @@ int TraceView::preset() const
 		if (qFuzzyCompare(spanSeconds_, qreal(seconds)))
 			return seconds;
 	return -1;
+}
+
+double TraceView::longestSeconds() const
+{
+	return traces_ && traces_->saver() ? 4e8 : 86400;
+}
+
+void TraceView::showBetween(qreal fromUtcMs, qreal toUtcMs)
+{
+	if (!traces_ || !(toUtcMs > fromUtcMs))
+		return;
+	const auto anchor = traces_->anchor();
+	remember();
+	heldAllNs_ = 0;
+	showAll_ = false;
+	spanSeconds_ = std::clamp((toUtcMs - fromUtcMs) / 1000, 0.01, longestSeconds());
+	hold(anchor.monotonicNs + qint64((double(toUtcMs) - double(anchor.utcMs)) * 1e6));
 }
 
 void TraceView::choosePreset(int seconds)
@@ -521,8 +544,11 @@ void TraceView::stepCursor(int direction)
 		update();
 		return;
 	}
-	const auto start = cursorNs_;
-	qint64 next = 0;
+	// One reading, or as many as take four pixels where they lie closer: a step is one that is
+	// seen. Over a week it was nine for one pixel.
+	const auto least = plotArea_.width() > 0 ? qint64(4 * double(spanNs()) / plotArea_.width()) : 0;
+	const auto start = direction > 0 ? cursorNs_ + std::max<qint64>(0, least - 1) : cursorNs_ - std::max<qint64>(0, least - 1);
+	qint64 next = 0, last = 0;
 	const auto plotted = traces_->plotted();
 	for (const auto& path : plotted) {
 		const auto* readings = traces_->readings(path);
@@ -532,12 +558,17 @@ void TraceView::stepCursor(int direction)
 			auto it = std::upper_bound(readings->begin(), readings->end(), start, [](qint64 t, const TraceReading& r) { return t < r.ns; });
 			if (it != readings->end() && (!next || it->ns < next))
 				next = it->ns;
+			last = std::max(last, readings->back().ns);
 		} else {
 			auto it = std::lower_bound(readings->begin(), readings->end(), start, [](const TraceReading& r, qint64 t) { return r.ns < t; });
 			if (it != readings->begin() && (!next || std::prev(it)->ns > next))
 				next = std::prev(it)->ns;
+			last = last ? std::min(last, readings->front().ns) : readings->front().ns;
 		}
 	}
+	// Nearer to the end than a step: the last there is.
+	if (!next && last && (direction > 0 ? last > cursorNs_ : last < cursorNs_))
+		next = last;
 	if (!next)
 		return;
 	cursorShown_ = true;
@@ -584,6 +615,11 @@ void TraceView::pinEnd()
 	// The reference first: a range needs both.
 	if (!referenceShown_) {
 		pinReference();
+		return;
+	}
+	// A span of nothing is none: what is to be done instead is said.
+	if (cursorNs_ == referenceNs_) {
+		Q_EMIT findFailed(tr("The end stands on the reference. Move the cursor with Shift+Left or Shift+Right, then press Shift+Enter."));
 		return;
 	}
 	endShown_ = true;
@@ -1174,9 +1210,37 @@ QString TraceView::valuesText(bool csv) const
 	return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
+namespace {
+// Whether a recording is there, or another SQLite database, or what lies beside one: a table takes the place of none.
+// While somebody has it open its -wal lies beside it, or its writer's lock, and then it is not opened here: closing any
+// descriptor of a file drops every POSIX lock this program holds on it.
+bool holdsDatabase(const QString& path)
+{
+	const auto beside = {QStringLiteral("-wal"), QStringLiteral("-shm"), QStringLiteral("-journal"), QStringLiteral(".lock")};
+	for (const auto& suffix : beside)
+		if (path.endsWith(suffix, Qt::CaseInsensitive))
+			return holdsDatabase(path.chopped(suffix.size()));
+	const QFileInfo file(path);
+	if (!file.isFile())
+		return false;
+	const auto name = file.canonicalFilePath();
+	if (std::any_of(beside.begin(), beside.end(), [&](const QString& suffix) { return QFileInfo::exists(name + suffix); }))
+		return true;
+#ifdef Q_OS_UNIX
+	// A second name of a file: what is written takes that name alone.
+	if (struct stat of {}; ::stat(QFile::encodeName(name).constData(), &of) != 0 || of.st_nlink > 1)
+		return false;
+#endif
+	QFile head(name);
+	return head.open(QIODevice::ReadOnly) && head.read(16) == QByteArray("SQLite format 3\0", 16);
+}
+} // namespace
+
 QString TraceView::saveValues(const QUrl& url) const
 {
 	const auto path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+	if (holdsDatabase(path))
+		return tr("%1 could not be written: it is a recording or another database, and a table does not take its place; give the table another name").arg(path);
 	QSaveFile file(path);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
@@ -1185,6 +1249,17 @@ QString TraceView::saveValues(const QUrl& url) const
 	if (!file.commit())
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
 	return {};
+}
+
+QString TraceView::saveRecorded(const QUrl& url) const
+{
+	auto* saver = traces_ ? traces_->saver() : nullptr;
+	if (!saver)
+		return tr("There is no recording here.");
+	// As the menu says where; a path alone is taken too.
+	const auto path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+	const auto [left, right] = measuredNs();
+	return saver->save(path, left, right, !heldBetween(left, right).any() && readingsInRange() <= briefReadings);
 }
 
 void TraceView::zoomToBox(QPointF from, QPointF to)
@@ -1262,7 +1337,7 @@ void TraceView::zoom(qreal factor, qreal at)
 	const auto right = rightNs();
 	at = std::clamp<qreal>(at, 0, 1);
 	const auto pinned = right - span + qint64(double(span) * at);
-	const double next = std::clamp(double(span) * factor, 1e7, 86400e9);
+	const double next = std::clamp(double(span) * factor, 1e7, longestSeconds() * 1e9);
 	// Out as far as what is kept, and no further: that is All.
 	const auto [oldest, newest] = kept();
 	if (newest && factor > 1 && next >= double(newest - oldest)) {
@@ -1324,6 +1399,33 @@ void TraceView::setChipHeight(qreal height)
 	if (qFuzzyCompare(height + 1, chipHeight_ + 1))
 		return;
 	chipHeight_ = height;
+	Q_EMIT styleChanged();
+	update();
+}
+
+void TraceView::setGapLineColor(const QColor& color)
+{
+	if (color == gapLineColor_)
+		return;
+	gapLineColor_ = color;
+	Q_EMIT styleChanged();
+	update();
+}
+
+void TraceView::setGapWrongColor(const QColor& color)
+{
+	if (color == gapWrongColor_)
+		return;
+	gapWrongColor_ = color;
+	Q_EMIT styleChanged();
+	update();
+}
+
+void TraceView::setDated(bool dated)
+{
+	if (dated == dated_)
+		return;
+	dated_ = dated;
 	Q_EMIT styleChanged();
 	update();
 }
@@ -1863,7 +1965,7 @@ void TraceView::dragTo(QPointF at)
 				// All and no further; at All, squeezing changes nothing.
 				const double factor = std::pow(2.0, (at.y() - pressAt_.y()) / 100.0);
 				const auto [oldest, newest] = kept();
-				const double next = std::clamp(double(pressSpanNs_) * factor, 1e7, 86400e9);
+				const double next = std::clamp(double(pressSpanNs_) * factor, 1e7, longestSeconds() * 1e9);
 				if (pressAll_ && factor >= 1) {
 					if (stepTaken_) {
 						applyState(pressState_);
@@ -2641,18 +2743,19 @@ void TraceView::compose()
 			break;
 		}
 	QStringList timeLabels;
-	QVariantList timeLabelRects;
+	QVariantList timeLabelRects, dayLabels;
 	// A label under its tick, drawn only whole: one the edge would cut reads
 	// as another time ("14:14:4"). Its grid line stays either way.
 	const auto timeLabel = [&](qreal x, const QString& text, const QString& widest) {
 		const qreal w = metrics.horizontalAdvance(widest) + pad;
 		if (x - w / 2 < 0 || x + w / 2 > width())
-			return;
+			return false;
 		const QRectF box(x - w / 2, area.bottom() + pad / 2, w, metrics.height() * 2);
 		timeLabels.push_back(text);
 		timeLabelRects.push_back(box);
 		painter->setPen(labelColor_);
 		painter->drawText(box, Qt::AlignHCenter | Qt::AlignTop, text);
+		return true;
 	};
 	// From the start: the first reading of this run, or a recording's start -
 	// the anchor, so a reading has one time from start in every view, across
@@ -2683,11 +2786,28 @@ void TraceView::compose()
 			// Steps of days: the day alone, with its year where they are weeks.
 			auto text = timeStep < dayMs ? clockText(local, timeStep)
 			                             : dayText(timeStep < 28 * dayMs ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
-			// Past midnight, the day under the time.
-			if (timeStep < dayMs && previousDay != std::numeric_limits<qint64>::min() && day != previousDay)
+			// Past midnight, the day under the time; dated_, under the first one too.
+			const bool first = previousDay == std::numeric_limits<qint64>::min();
+			const bool under = timeStep < dayMs && day != previousDay && (dated_ || !first);
+			if (under)
 				text += QLatin1Char('\n') + dayText(QStringLiteral("d MMM"));
-			previousDay = day;
-			timeLabel(x, text, text.section(QLatin1Char('\n'), 0, 0));
+			const auto time = text.section(QLatin1Char('\n'), 0, 0), named = text.section(QLatin1Char('\n'), -1);
+			const bool wide = dated_ && metrics.horizontalAdvance(named) > metrics.horizontalAdvance(time);
+			const bool stands = timeLabel(x, text, wide ? named : time);
+			if (stands && dated_ && (under || timeStep >= dayMs)) {
+				// Where the day itself stands: under the time, or alone.
+				auto box = timeLabelRects.back().toRectF();
+				if (under)
+					box.moveTop(box.top() + metrics.height());
+				box.setHeight(metrics.height());
+				const auto date = QDate(1970, 1, 1).addDays(day);
+				dayLabels.push_back(QVariantMap{{QStringLiteral("rect"), box}, {QStringLiteral("text"), named},
+				                                {QStringLiteral("utcMs"), double(date.startOfDay().toMSecsSinceEpoch())},
+				                                {QStringLiteral("untilUtcMs"), double(date.addDays(1).startOfDay().toMSecsSinceEpoch())}});
+			}
+			// One that the edge cut has said nothing: the next one says the day.
+			if (stands || !dated_)
+				previousDay = day;
 			if (++ticks > 400)
 				break;
 		}
@@ -2710,6 +2830,16 @@ void TraceView::compose()
 			if (to <= left || pause.fromNs >= right)
 				continue;
 			const qreal x0 = xOf(std::max(pause.fromNs, left)), x1 = xOf(std::min(to, right));
+			if (gapLineColor_.alpha() > 0) {
+				drawHole(*painter, metrics, area,
+				         {x0, x1, utcOf(pause.fromNs), utcOf(to),
+				          pause.reason == WatchTraces::PauseReason::NotRecorded    ? tr("Not recorded")
+				          : pause.reason == WatchTraces::PauseReason::Disconnected ? tr("Disconnected")
+				                                                                   : tr("Watchlist stopped"),
+				          pause.why, pause.wrong});
+				++gaps;
+				continue;
+			}
 			if (x1 - x0 < 1)
 				continue;
 			const QRectF band(x0, area.top(), x1 - x0, area.height());
@@ -3208,11 +3338,12 @@ void TraceView::compose()
 
 	bool changed = timeLabels != timeLabels_ || valueLabels != valueLabels_ || points != drawnPoints_ ||
 	               raw != rawCurves_ || curves != drawnCurves_ || area != plotArea_ ||
-	               laneLabels != laneLabels_ || laneStates != laneStates_ || timeLabelRects != timeLabelRects_;
+	               laneLabels != laneLabels_ || laneStates != laneStates_ || timeLabelRects != timeLabelRects_ || dayLabels != dayLabels_;
 	laneLabels_ = laneLabels;
 	laneStates_ = laneStates;
 	timeLabels_ = timeLabels;
 	timeLabelRects_ = timeLabelRects;
+	dayLabels_ = dayLabels;
 	valueLabels_ = valueLabels;
 	drawnPoints_ = points;
 	rawCurves_ = raw;
@@ -3357,6 +3488,69 @@ void TraceView::compose()
 		QMetaObject::invokeMethod(this, &TraceView::handLayers, Qt::QueuedConnection);
 	}
 }
+// A hole with its edges and its words: the longest that fit it; pointed at, all of them.
+void TraceView::drawHole(TraceFrame& painter, const QFontMetricsF& metrics, const QRectF& area, const Hole& hole)
+{
+	const qreal x0 = hole.x0, x1 = hole.x1;
+	// However short it is, it is seen: three pixels at the least.
+	const QRectF band(x1 - x0 < 3 ? (x0 + x1) / 2 - 1.5 : x0, area.top(), std::max<qreal>(3, x1 - x0), area.height());
+	const auto edge = hole.wrong && gapWrongColor_.alpha() > 0 ? gapWrongColor_ : gapLineColor_;
+	painter.fillRect(band, gapColor_);
+	if (band.width() >= 6) {
+		auto lines = gapLineColor_;
+		lines.setAlphaF(0.32F * lines.alphaF());
+		QPen hatch(lines, 1);
+		hatch.setCosmetic(true);
+		painter.setPen(hatch);
+		for (qreal c = std::floor((band.left() - band.height()) / 8) * 8; c < band.right(); c += 8) {
+			const qreal from = std::max(band.left(), c), till = std::min(band.right(), c + band.height());
+			if (till > from)
+				painter.drawLine(QPointF(from, band.bottom() - (from - c)), QPointF(till, band.bottom() - (till - c)));
+		}
+	}
+	painter.fillRect(QRectF(band.left(), area.top(), 1, area.height()), edge);
+	painter.fillRect(QRectF(band.right() - 1, area.top(), 1, area.height()), edge);
+	// A tab on top: what is a hairline over days is found by it.
+	painter.fillRect(QRectF(band.center().x() - std::max<qreal>(3, band.width() / 2), area.top(), std::max<qreal>(6, band.width()), 3), edge);
+
+	const auto from = QDateTime::fromMSecsSinceEpoch(qint64(hole.fromUtcMs)), till = QDateTime::fromMSecsSinceEpoch(qint64(hole.toUtcMs));
+	const auto seconds = qint64((hole.toUtcMs - hole.fromUtcMs + 500) / 1000), minutes = (seconds + 30) / 60, hours = (minutes + 30) / 60;
+	const auto lasted = seconds < 60    ? tr("%1 s").arg(seconds)
+	                    : minutes < 60  ? tr("%1 min").arg(minutes)
+	                    : hours < 48    ? tr("%1 h %2 min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'))
+	                    : hours % 24    ? tr("%1 days %2 h").arg(hours / 24).arg(hours % 24)
+	                                    : tr("%1 days").arg(hours / 24);
+	// The day of both ends where they are not of one day; the seconds where a minute says nothing.
+	const bool oneDay = from.date() == till.date();
+	const auto form = oneDay && from.secsTo(till) < 120 ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm");
+	const auto when = [&](const QDateTime& at) { return oneDay ? at.toString(form) : QLocale().toString(at.date(), QStringLiteral("d MMM ")) + at.toString(form); };
+	const auto times = (oneDay ? QStringLiteral("%1\u2013%2") : QStringLiteral("%1 \u2013 %2")).arg(when(from), when(till));
+	const auto line = tr("%1 %2, %3").arg(hole.name, times, lasted), all = hole.why.isEmpty() ? line : tr("%1: %2").arg(line, hole.why);
+	drawnGapWords_.push_back({band.left(), band.right(), all});
+	narrowGaps_.push_back({band.left() - 3, band.right() + 3, all});
+
+	const qreal pad = 6;
+	const auto fits = [&](const QString& text) { return metrics.horizontalAdvance(text) + 2 * pad <= band.width(); };
+	QStringList lines = fits(line)    ? QStringList{line}
+	                    : fits(times) ? QStringList{hole.name, times, lasted}
+	                    : fits(hole.name) ? QStringList{hole.name, lasted}
+	                    : fits(lasted) ? QStringList{lasted}
+	                                   : QStringList{};
+	// Each part of the reason that fits: one of two sentences is worth more than none.
+	if (const auto parts = hole.why.split(QStringLiteral("; "), Qt::SkipEmptyParts); !lines.isEmpty())
+		for (const auto& part : parts)
+			if (const auto words = part.left(1).toUpper() + part.mid(1); fits(words))
+				lines << words;
+	painter.setFont(font_);
+	for (int i = 0; i < lines.size(); ++i) {
+		const QPointF at(band.left() + pad, area.top() + pad + 3 + metrics.ascent() + i * metrics.height());
+		// Words over the hatching are read on the band's own ground.
+		painter.fillRect(QRectF(at.x() - 2, at.y() - metrics.ascent(), metrics.horizontalAdvance(lines[i]) + 4, metrics.height()), gapColor_);
+		painter.setPen(labelColor_);
+		painter.drawText(at, lines[i]);
+	}
+}
+
 QString TraceView::gapWordsAt(qreal x) const
 {
 	for (const auto& gap : drawnGapWords_)
