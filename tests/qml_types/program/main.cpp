@@ -989,7 +989,7 @@ TelemetryWindow {
 		const bool elsewhere = QByteArray(member).startsWith("room/Gains2");
 		CHECK(words == (elsewhere ? QStringList({QStringLiteral("Ki 2nd, Kd 3rd"), QStringLiteral("Ki 3rd, Kd 2nd")}) : QStringList({QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")})));
 	}
-	// A member that is new or gone, with the one that it stands before. Where the others move with it that weighs more, and it says by how many places; what it cannot know it does not say.
+	// A member that is new or gone, with the one that it stands before. Where the others move with it that weighs more, and it says what to do in C++.
 	{
 		const auto member = [](What what, const char* path, const char* before, bool answer = false) {
 			return qt::DescriptionChange{.what = what, .path = QString::fromLatin1(path), .was = what == What::Gone ? QStringLiteral("f32") : QString{}, .is = what == What::Added ? QStringLiteral("f32") : QString{},
@@ -1007,20 +1007,21 @@ TelemetryWindow {
 			}
 			return out;
 		};
-		const QString whole = QStringLiteral("Nothing to do; if C++ writes it whole"), gone = QStringLiteral("Remove or replace it");
+		const QString whole = QStringLiteral("Nothing to do; if C++ writes it whole"), gone = QStringLiteral("Remove or replace it"),
+		              number = QStringLiteral("Where C++ writes the struct in braces, add a number for it before that of \"d\""), out = QStringLiteral(". Where C++ writes the struct in braces, take its number out");
 		// Before d one more, and two; at the end, where nothing moves.
-		CHECK(told({member(What::Added, "r/S.x", "d")}) == QStringList{QStringLiteral("misleads|r/S.x|Check your numbers. Those that C++ writes in braces are one place off from d on")});
-		CHECK(told({member(What::Added, "r/S.x", "d"), member(What::Added, "r/S.y", "d")}).last() == QStringLiteral("misleads|r/S.y|Check your numbers. Those that C++ writes in braces are 2 places off from d on"));
+		CHECK(told({member(What::Added, "r/S.x", "d")}) == QStringList{QStringLiteral("misleads|r/S.x|") + number});
+		CHECK(told({member(What::Added, "r/S.x", "d"), member(What::Added, "r/S.y", "d")}).last() == QStringLiteral("misleads|r/S.y|") + number);
 		CHECK(told({member(What::Added, "r/S.x", "")}) == QStringList{QStringLiteral("minor|r/S.x|") + whole});
 		// One that only has another name: as many as before, and nobody moved.
 		CHECK(told({member(What::Gone, "r/S[].b", "d"), member(What::Added, "r/S[].x", "d")}) == QStringList({QStringLiteral("breaks|r/S[].b|") + gone, QStringLiteral("minor|r/S[].x|") + whole}));
-		CHECK(told({member(What::Gone, "r/S.b", "d")}) == QStringList{QStringLiteral("breaks|r/S.b|") + gone + QStringLiteral(". Numbers that C++ writes in braces are one place off from d on")});
-		// One more before d and one less before g: which of the two comes first is not in the rows.
-		CHECK(told({member(What::Gone, "r/S.f", "g"), member(What::Added, "r/S.x", "d")}) == QStringList({QStringLiteral("breaks|r/S.f|") + gone + QStringLiteral(". Numbers that C++ writes in braces go into other members"),
-		                                                                                       QStringLiteral("misleads|r/S.x|Check your numbers. Those that C++ writes in braces go into other members")}));
+		CHECK(told({member(What::Gone, "r/S.b", "d")}) == QStringList{QStringLiteral("breaks|r/S.b|") + gone + out});
+		// One more before d and one less before g: each says what is to be done for itself.
+		CHECK(told({member(What::Gone, "r/S.f", "g"), member(What::Added, "r/S.x", "d")}) == QStringList({QStringLiteral("breaks|r/S.f|") + gone + out,
+		                                                                                       QStringLiteral("misleads|r/S.x|") + number}));
 		// Another struct, and what a Service answers, beside what it is called with, are others.
 		CHECK(told({member(What::Gone, "r/S.b", "d"), member(What::Added, "r/S.x", "d", true), member(What::Added, "r/T.x", "d")}).mid(1) ==
-		      QStringList({QStringLiteral("misleads|r/S.x|Check your numbers. Those that C++ writes in braces are one place off from d on"), QStringLiteral("misleads|r/T.x|Check your numbers. Those that C++ writes in braces are one place off from d on")}));
+		      QStringList({QStringLiteral("misleads|r/S.x|") + number, QStringLiteral("misleads|r/T.x|") + number}));
 		// Its members stand in another order too: that row says it.
 		CHECK(told({{What::Order, QStringLiteral("r/S"), QStringLiteral("a, d"), QStringLiteral("d, a")}, member(What::Added, "r/S[].x", "d")}).last() == QStringLiteral("minor|r/S[].x|") + whole);
 	}

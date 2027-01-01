@@ -324,8 +324,8 @@ may still change.
 | `font` | of its words |
 
 - **A member of a struct that is new or gone says before which it stands:** "f32, before hold". C++ that writes the struct in braces, `{1, 2, 3}`,
-  still compiles with one more, and every number from there on goes into another member; so the row warns: "one place off from hold on". As many
-  new as gone in one place move nothing, and it does not warn. Where a struct in the struct is written without braces of its own, a member at the end of the inner one moves the others
+  still compiles with one more, and every number from there on goes into another member; so the row warns and says what to do: "add a number for it before that
+  of "hold"". As many new as gone in one place move nothing, and it does not warn. Where a struct in the struct is written without braces of its own, a member at the end of the inner one moves the others
   too, and that it does not say.
 - It is as high as its rows, up to about eight; more scroll, with the wheel, or with Up and Down once the table has the keys.
 - Where it is narrow, what to do stands under each change, and then the two values as well.
@@ -641,6 +641,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
 | `difference(file)` | what is another in the copy than in the device's file beside it, by its values: `what`, `device`, `yours`, and how many `more`. Of JSON and tables up to 1 MiB |
+| `called(path)` | what a sentence of your own calls a file of the device: "plan.csv", or "/cfg/plan.csv" where the device has another of that name. Every sentence here has it so, and so has `question.name` |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device without an ID: where it is connected, "COM6". That is [no device](#which-device-it-is), so the line beside a changed copy says that it may be another's, and when it was read; `factsOf(file).unsure` is that sentence for a window of your own |
 | `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since, or a copy had been written to the device, which has another one now: it is kept as `file` |
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |

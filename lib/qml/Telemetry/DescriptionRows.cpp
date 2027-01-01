@@ -66,15 +66,11 @@ public:
 				of_[{structOf(each.path), each.answer}].more[each.standsBefore] += each.what == What::Added ? 1 : -1;
 		}
 	}
-	// What it stood before has moved, and all after that: by so many places. 0 where it has not, as with one that only has another name; -1 where it cannot be told how far, for
-	// others are new or gone at another place. Members in another order have a row of their own, which says it.
-	int places(const DescriptionChange& change) const
+	// What it stands before has moved by it, or others with it. Not with one that only has another name; and members in another order have a row of their own, which says it.
+	bool by(const DescriptionChange& change) const
 	{
 		const auto there = of_.value({structOf(change.path), change.answer});
-		const int here = there.more.value(change.standsBefore);
-		if (there.turned || here == 0)
-			return 0;
-		return std::count_if(there.more.cbegin(), there.more.cend(), [](int each) { return each != 0; }) > 1 ? -1 : std::abs(here);
+		return !there.turned && there.more.value(change.standsBefore) != 0;
 	}
 
 private:
@@ -99,7 +95,7 @@ Weight weightOf(const DescriptionChange& change, const Moves& moves)
 		// Of a struct's members: {2, 0.5F, 0} in C++ still compiles and puts its numbers into others. The device's own values, one
 		// after another, are found by their names.
 		case What::Order: return change.path.isEmpty() ? Minor : Misleads;
-		case What::Added: return moves.places(change) != 0 ? Misleads : Minor;
+		case What::Added: return moves.by(change) ? Misleads : Minor;
 		default: return Minor;
 	}
 }
@@ -146,23 +142,17 @@ QString nameOf(Weight weight)
 // still compiles.
 QString adviceOf(const DescriptionChange& change, const Moves& moves)
 {
-	const int places = moves.places(change);
-	const auto& from = change.standsBefore;
 	switch (change.what) {
 		case What::Gone:
-			return places == 0   ? said("Remove or replace it; the build shows where")
-			       : places < 0  ? said("Remove or replace it. Numbers that C++ writes in braces go into other members; the build shows where")
-			       : places == 1 ? said("Remove or replace it. Numbers that C++ writes in braces are one place off from %1 on; the build shows where").arg(from)
-			                     : said("Remove or replace it. Numbers that C++ writes in braces are %2 places off from %1 on; the build shows where").arg(from).arg(places);
+			return moves.by(change) ? said("Remove or replace it. Where C++ writes the struct in braces, take its number out; the build shows where")
+			                        : said("Remove or replace it; the build shows where");
 		case What::Type:
 		case What::Access: return said("Change your code; the build shows where");
 		case What::Unit:
 		case What::Range: return said("Check your numbers; the build shows where");
 		// A member of a struct moves those after it: {1, 2, 3} in C++ still compiles.
 		case What::Added:
-			return places < 0    ? said("Check your numbers. Those that C++ writes in braces go into other members; the build shows where")
-			       : places == 1 ? said("Check your numbers. Those that C++ writes in braces are one place off from %1 on; the build shows where").arg(from)
-			       : places > 1  ? said("Check your numbers. Those that C++ writes in braces are %2 places off from %1 on; the build shows where").arg(from).arg(places)
+			return moves.by(change)                          ? said("Where C++ writes the struct in braces, add a number for it before that of \"%1\"; the build shows where").arg(change.standsBefore)
 			       : change.path.contains(QLatin1Char('.')) ? said("Nothing to do; if C++ writes it whole, the build shows where")
 			                                                : said("Nothing to do");
 		// Of the device's own values it is nothing.
