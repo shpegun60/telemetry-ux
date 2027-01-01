@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## Not released yet
+## Not released yet, with SDK 1.6.0
 
 Compatible: an application changes nothing. All that is new *may still change*.
 

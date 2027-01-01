@@ -128,7 +128,7 @@ device does not have is a problem and a row of `fields` too, so whoever asks can
       { "path": "motor/Mode", "becomes": "list", "names": ["Off", "Speed", "Torque"], "plot": false },
       { "path": "signals/Samples", "becomes": "nothing", "why": "array", "count": 128 } ],
     "commands": 2, "services": 0, "inCpp": { "signals": "signals_" }, "examples": false,
-    "libraries": { "folder": "C:/libraries", "sdk": "1.5.0", "ux": "1.14.0", "qt": "6.12.0", "qtFolder": "C:/Qt/6.12.0/mingw_64",
+    "libraries": { "folder": "C:/libraries", "sdk": "1.6.0", "ux": "1.14.0", "qt": "6.12.0", "qtFolder": "C:/Qt/6.12.0/mingw_64",
                    "serial": true, "canvasPainter": true },
     "command": ["create_project.py", "--target", "qt-device", "..."],
     "problems": [ { "state": "folder-letters", "part": "\u041f\u0440\u043e\u0454\u043a\u0442\u0438", "propose": "C:/Projects", "detail": "..." } ] },
@@ -233,7 +233,7 @@ comments explain the owner loop and retirement boundary.
 
 ```sh
 python -B tools/create_project.py --target web-device --name MyDevice --output /projects/MyWebDevice \
-  --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.5.0.tgz \
+  --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.6.0.tgz \
   --ux-package /packages/telemetry-ux-1.14.0.tgz
 cd /projects/MyWebDevice
 python -B prepare.py

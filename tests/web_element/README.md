@@ -8,7 +8,7 @@ is used by this presentation-lifecycle fixture.
 
 ```sh
 python3 -B tests/web_element/run.py --build-dir /tmp/ux-element \
-  --sdk-package /path/to/telemetry-sdk-1.5.0.tgz \
+  --sdk-package /path/to/telemetry-sdk-1.6.0.tgz \
   --browser-python /path/to/playwright-venv/bin/python \
   --node /path/to/node --tsc /path/to/typescript/lib/tsc.js
 ```
