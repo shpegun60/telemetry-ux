@@ -2181,6 +2181,23 @@ ThemedPane {
                 onClicked: { searchInput.clear(); panel.kindsShown = 0; panel.applyFind(); searchInput.forceActiveFocus() }
             }
         }
+        // The one that is nearest, for a name that was typed in haste: a press finds that one.
+        LinkButton {
+            objectName: "endpointSearchSimilar"
+            readonly property string path: nearest.similar && nearest.total > 0 ? nearest.get(0).path : ""
+            visible: path.length > 0
+            Layout.maximumWidth: parent.width
+            Layout.leftMargin: -leftPadding
+            text: qsTr("Similar: %1").arg(path)
+            font.pointSize: Type.caption
+            onClicked: { searchInput.text = path; panel.applyFind(); searchInput.forceActiveFocus() }
+            PathCompletion {
+                id: nearest
+                source: panel.provider instanceof QtObject ? panel.provider : null
+                target: PathCompletion.Batch
+                text: panel.findCount === 0 && !panel.kindsOn ? panel.findText : ""
+            }
+        }
         Item {
             objectName: "endpointColumnHeaders"
             z: 1 // the resize guide lies over the rows

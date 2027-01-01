@@ -24,6 +24,7 @@
 #include <Telemetry/UX/DynamicModels.hpp>
 #include <Telemetry/UX/FileContent.hpp>
 #include <Telemetry/UX/PathCompletion.hpp>
+#include <Telemetry/UX/PathFind.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/TelemetryCodecs.hpp>
@@ -388,6 +389,60 @@ struct AddRow {
 };
 } // namespace
 
+// The second try of a find (FD-2): letters in their order, those that begin a segment or a word first, side by side before
+// apart, the shorter of two alike; and ten thousand paths within one press of a key.
+void nearestNames()
+{
+	const QStringList paths{"motor/Speed", "motor/MaxSpeed", "motor/Torque", "motor/Temperature", "motor/motorState", "metrology/harmonics/phaseA/H3", "metrology/harmonics/phaseB/H3",
+	                        "metrology/harmonics/phaseA/H13", "metrology/timeDomain/voltageRms", "metrology/timeDomain/currentRms", "control/Setpoint", "control/Start", "device/Config.Gain", "device/Config.Mode",
+	                        "signals/Samples", "net/mac_address", "net/ip_address", "power/meter/V01", "power/meter/I01"};
+	const auto near = [&](const char* typed, int most = 8) {
+		QStringList out;
+		const auto found = ux::PathFind::nearestOf(paths, QString::fromUtf8(typed), most);
+		for (const auto& each : found)
+			out << paths[each.at];
+		std::printf("  similar to \"%s\": %s\n", typed, qPrintable(out.join(QStringLiteral(" | "))));
+		return out;
+	};
+	CHECK(near("mtrspd").value(0) == QStringLiteral("motor/Speed"));
+	CHECK(near("mtrspd").value(1) == QStringLiteral("motor/MaxSpeed"));
+	// The name's own beginning before the middle of another.
+	CHECK(near("spd").value(0) == QStringLiteral("motor/Speed"));
+	// Words inside a name: a capital, an underscore, a number.
+	CHECK(near("volrms").value(0) == QStringLiteral("metrology/timeDomain/voltageRms"));
+	CHECK(near("macadr").value(0) == QStringLiteral("net/mac_address"));
+	CHECK(near("crms").value(0) == QStringLiteral("metrology/timeDomain/currentRms"));
+	CHECK(near("cfgmd").value(0) == QStringLiteral("device/Config.Mode"));
+	// A separator parts as it does in a find, either of the two; and the one letter that tells twins apart decides.
+	CHECK(near("m/spd").value(0) == QStringLiteral("motor/Speed") && near("m.spd") == near("m/spd"));
+	CHECK(near("phsA/h3").value(0) == QStringLiteral("metrology/harmonics/phaseA/H3") && !near("phsA/h3").contains(QStringLiteral("metrology/harmonics/phaseB/H3")));
+	CHECK(near("ctl / strt").value(0) == QStringLiteral("control/Start"));
+	// Not in their order, or one alone: nothing is near.
+	CHECK(near("dpsrtm").isEmpty() && near("x").isEmpty() && near("m").isEmpty() && near("/").isEmpty() && near("").isEmpty());
+	CHECK(near("mtr", 2).size() == 2);
+	// Where the letters stand, for their mark.
+	const auto runs = ux::PathFind::nearestOf(paths, QStringLiteral("mtrspd"), 1).value(0).runs;
+	QString marked;
+	for (const auto& run : runs)
+		marked += QStringLiteral("motor/Speed").mid(run.toMap().value(QStringLiteral("start")).toInt(), run.toMap().value(QStringLiteral("length")).toInt()) + QLatin1Char('|');
+	std::printf("  marked: %s\n", qPrintable(marked));
+	CHECK(marked.toLower().remove(QLatin1Char('|')) == QStringLiteral("mtrspd") && marked.contains(QStringLiteral("Sp")));
+	// Ten thousand, as a large device has them.
+	QStringList many;
+	for (int i = 0; i < 10000; ++i)
+		many << QStringLiteral("metrology/harmonics/phase%1/order%2/%3").arg(QChar(u'A' + i % 3)).arg(i / 9).arg(i % 3 == 0 ? QStringLiteral("magnitudeRms") : i % 3 == 1 ? QStringLiteral("phaseAngle") : QStringLiteral("powerFactor"));
+	qint64 longest = 0;
+	for (const auto* typed : {"mhpom", "phsang", "ord77pf", "metrharmphasordmag", "zzz"}) {
+		QElapsedTimer clock;
+		clock.start();
+		const auto found = ux::PathFind::nearestOf(many, QLatin1String(typed), 8);
+		const auto took = clock.nsecsElapsed();
+		longest = std::max(longest, took);
+		std::printf("  10,000 paths, \"%s\": %.1f ms, %lld near, %s\n", typed, double(took) / 1e6, static_cast<long long>(found.size()), found.isEmpty() ? "-" : qPrintable(many[found[0].at]));
+	}
+	CHECK(longest < (qEnvironmentVariableIsSet("CI") ? 400 : 100) * qint64(1'000'000));
+}
+
 int main(int argc, char** argv)
 {
 	QGuiApplication app(argc, argv);
@@ -403,6 +458,7 @@ int main(int argc, char** argv)
 	});
 	const QString output = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QDir::currentPath();
 	try {
+		nearestNames();
 		inspector_qml::TcpDemoServer peer;
 		peer.setDescriptorOverride(QByteArray(reinterpret_cast<const char*>(completion_fixture::descriptorBytes.data()),
 		                                      qsizetype(completion_fixture::descriptorBytes.size())));
@@ -494,6 +550,21 @@ int main(int argc, char** argv)
 		// harm/h3: the same rows and order in every target (and the tree, below).
 		for (const auto target : {W, B, P})
 			SAME(rows(target, QStringLiteral("harm/h3")), (QStringList{H3a, H3b}));
+		CHECK(!model.similar());
+		// Where nothing is found the nearest ones, and they say so: none is taken by Enter or Tab.
+		SAME(rows(W, QStringLiteral("dvstp")), QStringList{QStringLiteral("device/Setpoint")});
+		CHECK(model.similar() && model.best() == -1 && role(0, "spoken").toString().endsWith(QStringLiteral("similar to what was typed")));
+		SAME(model.complete(QStringLiteral("dvstp")), QStringLiteral("dvstp"));
+		SAME(model.check(QStringLiteral("dvstp")).value(QStringLiteral("way")).toString(), QStringLiteral("Down picks a similar one"));
+		SAME(rows(W, QStringLiteral("device/Config.gn")), QStringList{QStringLiteral("device/Config.Gain")});
+		CHECK(model.similar() && role(0, "runs").toList().first().toMap().value(QStringLiteral("start")).toInt() == 14);
+		// Each target lists its own kinds here, too, and a kind word narrows them.
+		CHECK(!rows(W, QStringLiteral("ctlrst")).contains(QStringLiteral("control/Reset")));
+		SAME(rows(B, QStringLiteral("ctlrst")).value(0), QStringLiteral("control/Reset"));
+		CHECK(model.similar() && !rows(B, QStringLiteral("service ctlrst")).contains(QStringLiteral("control/Reset")));
+		// Never beside what is found, nor in a level that is listed, nor for what is nowhere.
+		CHECK(!rows(B, QStringLiteral("con")).isEmpty() && !model.similar() && !rows(B, QStringLiteral("control/")).isEmpty() && !model.similar());
+		CHECK(rows(B, QStringLiteral("qqq")).isEmpty() && !model.similar());
 		// Tab one segment: a group, a subgroup, an endpoint, a member, an element.
 		model.setTarget(W);
 		SAME(model.complete(QStringLiteral("meas")), QStringLiteral("measure/"));
@@ -694,6 +765,21 @@ ApplicationWindow {
 		watch.type(QStringLiteral("nope/Thing"));
 		CHECK(!watch.popupOpen() && !watch.refusedLine());
 		SAME(watch.line(), QStringLiteral("Not on this device · Enter keeps it as a row"));
+		// Typed in haste: the nearest one under its own word, and neither Enter nor Tab takes it.
+		watch.type(QStringLiteral("dvstp"));
+		CHECK(watch.popupOpen() && watch.highlighted() == -1 && shown(window->contentItem(), QStringLiteral("watchAddSimilar")));
+		SAME(watch.line(), QStringLiteral("Write a path such as device/Config.Gain or data/Samples[3]. · Down picks a similar one"));
+		shot(watchPanel, QStringLiteral("add-row-similar"));
+		watch.key(Qt::Key_Return);
+		CHECK(provider->watchCount() == 4 && watch.text() == QStringLiteral("dvstp"));
+		watch.key(Qt::Key_Tab);
+		CHECK(provider->watchCount() == 4 && watch.text() == QStringLiteral("dvstp"));
+		watch.begin();
+		watch.type(QStringLiteral("dvstp"));
+		watch.key(Qt::Key_Down);
+		CHECK(watch.highlighted() == 0 && watch.line().contains(QStringLiteral("device/Setpoint")));
+		watch.type(QStringLiteral("harm/h3"));
+		CHECK(watch.popupOpen() && !shown(window->contentItem(), QStringLiteral("watchAddSimilar")));
 		// A click away keeps the text and adds nothing.
 		watch.type(QStringLiteral("device/Setpoint"));
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(need(treePanel, QStringLiteral("endpointTree"))));
@@ -753,6 +839,31 @@ ApplicationWindow {
 		settle(6);
 		AddRow batch{window, need(batchPanel, QStringLiteral("batchAddRow")), QStringLiteral("batchAdd")};
 		batch.clickRest();
+		batch.type(QStringLiteral("control/"));
+		batch.type(QStringLiteral("ctlrst"));
+		CHECK(batch.popupOpen() && batch.highlighted() == -1 && shown(window->contentItem(), QStringLiteral("batchAddSimilar")));
+		SAME(batch.line(), QStringLiteral("Nothing on this device matches \"ctlrst\". · Down picks a similar one"));
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 0 && batch.text() == QStringLiteral("ctlrst"));
+		shot(batchPanel, QStringLiteral("add-row-batch-similar"));
+		// The Device tree's find keeps to what is found, and offers the nearest one as a link.
+		{
+			auto* search = need(treePanel, QStringLiteral("endpointSearch"));
+			search->setProperty("text", QStringLiteral("ctlrst"));
+			QMetaObject::invokeMethod(treePanel, "applyFind");
+			settle(6);
+			auto* link = need(treePanel, QStringLiteral("endpointSearchSimilar"));
+			SAME(link->property("text").toString(), QStringLiteral("Similar: control/Reset"));
+			CHECK(treePanel->property("findCount").toInt() == 0);
+			shot(treePanel, QStringLiteral("tree-similar"));
+			QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(link));
+			settle(6);
+			CHECK(search->property("text").toString() == QStringLiteral("control/Reset") && treePanel->property("findCount").toInt() == 1 && !shown(treePanel, QStringLiteral("endpointSearchSimilar")));
+			search->setProperty("text", QString());
+			QMetaObject::invokeMethod(treePanel, "applyFind");
+			settle(4);
+		}
+		batch.begin();
 		batch.type(QStringLiteral("control/"));
 		// It names control whole: nothing highlighted, Enter adds all of it.
 		CHECK(batch.popupOpen() && batch.highlighted() == -1);

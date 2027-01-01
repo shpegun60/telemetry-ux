@@ -26,6 +26,9 @@ Compatible: an application changes nothing.
   Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
 - ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is
   first, and a group's name still means the values in it. For a list of a program's own it is `PathFind.rows(paths, text)` of `Telemetry.UX` (*may still change*).
+- **A name typed in haste finds the nearest one, where nothing is found:** `mtrspd` lists `motor/Speed` under the word *Similar*, in the "+ Add" rows of the Watchlist, the Batch and the Plot and in *+ Value* of what was recorded.
+  The letters stand in the name in their order; those that begin a part of the path or a word in a name count more, and so do letters side by side. Similar rows never stand beside found ones, and neither Enter
+  nor Tab takes one that you have not gone to. The Device tree finds as before and offers the nearest one as a link. In code it is `PathFind.nearest(names, text)`, and `similar` of a `PathCompletion` (*may still change*).
 - After a break a Command that had no answer said "Not executed yet" on a device without an ID, while Problems said that it may have run. Both say the same now; and where the device
   holds what was sent, *Details* says that, in place of offering it once more.
 

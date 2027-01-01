@@ -1102,6 +1102,7 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property browsing: bool read
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property exact: QString readonly
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property exactKind: QString readonly
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property limit: int
+member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property similar: bool readonly
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property source: QObject pointer
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property target: Target
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property text: QString
@@ -1111,6 +1112,8 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal listed()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal sourceChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal targetChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal textChanged()
+member Telemetry.UX Telemetry.UX/PathFind 1.0 method nearest(names: QStringList, text: QString) -> QVariantList
+member Telemetry.UX Telemetry.UX/PathFind 1.0 method nearest(names: QStringList, text: QString, most: int) -> QVariantList
 member Telemetry.UX Telemetry.UX/PathFind 1.0 method rows(paths: QStringList, text: QString) -> int
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method addPaths(lines: QStringList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method checkPath(text: QString) -> QVariantMap
@@ -3155,6 +3158,7 @@ qmldir Telemetry.UX ModbusMapView 1.0 ModbusMapView.qml
 qmldir Telemetry.UX PathLabel 1.0 PathLabel.qml
 qmldir Telemetry.UX ProgressLine 1.0 ProgressLine.qml
 qmldir Telemetry.UX ServicePanel 1.0 ServicePanel.qml
+qmldir Telemetry.UX SimilarHeading 1.0 SimilarHeading.qml
 qmldir Telemetry.UX TablePane 1.0 TablePane.qml
 qmldir Telemetry.UX TextPane 1.0 TextPane.qml
 qmldir Telemetry.UX ThemedPane 1.0 ThemedPane.qml

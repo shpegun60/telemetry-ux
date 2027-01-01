@@ -19,6 +19,11 @@
  * starts with the last term before one that only contains it, then tree
  * order. At most `limit` rows are made; `total` counts them all.
  *
+ * Where a find finds nothing its rows are the nearest ones, a few, and
+ * `similar` says so: "mtrspd" lists motor/Speed (PathFind::nearestOf). They
+ * are never mixed with found ones, and neither Enter nor Tab takes one that
+ * nobody has gone to: a mistyped name adds no wrong value.
+ *
  * `exact` is what the text names whole - a group, an endpoint, a value
  * inside a Field - or empty; `best` is the row the keys start on: the first,
  * only while the text names nothing whole, so a typed "control/" adds all
@@ -96,6 +101,8 @@ class PathCompletion : public QAbstractListModel {
 	Q_PROPERTY(int best READ best NOTIFY listed)
 	// The text ends at a separator: the rows are that level's children.
 	Q_PROPERTY(bool browsing READ browsing NOTIFY listed)
+	// Nothing is found: the rows are the nearest ones. May still change.
+	Q_PROPERTY(bool similar READ similar NOTIFY listed)
 public:
 	enum class Target { Watchlist = PathCompletionSource::Watchlist, Batch = PathCompletionSource::Batch,
 		                Plot = PathCompletionSource::Plot };
@@ -137,6 +144,7 @@ public:
 	QString exactKind() const { return exactKind_; }
 	int best() const { return best_; }
 	bool browsing() const { return browsing_; }
+	bool similar() const { return similar_; }
 
 	// A row's roles as a map ({} past the end).
 	Q_INVOKABLE QVariantMap get(int row) const;
@@ -144,7 +152,7 @@ public:
 	Q_INVOKABLE QStringList paths() const;
 	// What Enter would do with text, the source's words with the way on:
 	// {status, words, way ("Tab opens it", "Tab lists its members", "Down
-	// picks one"), adds, allow, colorIndex}.
+	// picks one", "Down picks a similar one"), adds, allow, colorIndex}.
 	Q_INVOKABLE QVariantMap check(const QString& text) const;
 	// Tab: the text completed one segment - the best row's path with its
 	// next ("power/", "device/Config.", "signals/Samples["), or the rows'
@@ -175,7 +183,7 @@ private:
 		QVector<Row> rows;
 		int total = 0;
 		QString exact, exactKind, prefix;
-		bool browsing = false;
+		bool browsing = false, similar = false;
 	};
 	PathCompletionSource* sourceOf() const;
 	Listing list(const QString& text) const;
@@ -188,7 +196,7 @@ private:
 	QVector<Row> rows_;
 	int total_ = 0, best_ = -1;
 	QString exact_, exactKind_;
-	bool browsing_ = false;
+	bool browsing_ = false, similar_ = false;
 };
 } // namespace telemetry::ux
 

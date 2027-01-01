@@ -23,6 +23,8 @@ Basic.ToolButton {
         font: link.font
         color: link.tint
         verticalAlignment: Text.AlignVCenter
+        // Given less room than its words, a path keeps both its ends.
+        elide: Text.ElideMiddle
     }
     font.underline: true
     background: Rectangle {

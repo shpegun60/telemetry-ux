@@ -791,7 +791,23 @@ TelemetryWindow {
 	CHECK(finds("device") == QStringList({"device/Config.Gain", "device/Config.Mode"}));
 	CHECK(finds("config") == QStringList({"device/Config.Gain", "device/Config.Mode"}));
 	CHECK(finds("device/Config.Mode") == QStringList({"device/Config.Mode"}));
-	CHECK(finds("/").size() == 8 && finds("nothing like it").isEmpty());
+	CHECK(finds("/").size() == 8 && !shown.seen("trendValuesSimilar"));
+	CHECK(finds("nothing like it").isEmpty() && shown.seen("trendValuesNone") && !shown.seen("trendValuesSimilar"));
+	// Typed in haste: the nearest ones under a word that says so, and none of them is gone to until somebody does.
+	CHECK(finds("mtrspd") == QStringList({"motor/Speed", "motor/MaxSpeed"}));
+	auto* list = shown.seen("trendValues");
+	CHECK(shown.text("trendValuesSimilar") == QStringLiteral("No recorded value matches. Similar:") && !shown.seen("trendValuesNone") && list && list->property("currentIndex").toInt() == -1);
+	CHECK(list->height() >= list->property("contentHeight").toDouble()); // both are in sight, and no bar says that there are more
+	shown.picture("similar");
+	auto* typed = shown.seen("trendValueFilter");
+	typed->forceActiveFocus(Qt::TabFocusReason);
+	shown.key(Qt::Key_Return);
+	CHECK(shown.look().watchTraces().plotted().size() == 1);
+	shown.key(Qt::Key_Down);
+	CHECK(list->property("currentIndex").toInt() == 0);
+	shown.key(Qt::Key_Space);
+	CHECK(await([&] { return shown.look().watchTraces().plotted().isEmpty(); })); // motor/Speed was drawn from the start
+	CHECK(finds("max").size() == 1 && !shown.seen("trendValuesSimilar") && list->property("currentIndex").toInt() == 0);
 }
 
 // A day as the names of runs say it: with the year where it is another one than this.

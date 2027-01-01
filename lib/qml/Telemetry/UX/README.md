@@ -245,7 +245,7 @@ Actions retain the existing provider signatures:
   implements `PathCompletionSource`), `target` (`Watchlist`, `Batch`,
   `Plot`: the mask), `text`, `limit` (50), read-only `total`, `exact` (what
   the text names whole), `exactKind`, `best` (the row the keys start on, only
-  while the text names nothing whole) and `browsing`. Roles: `kind` (KindIcon's
+  while the text names nothing whole), `browsing` and `similar`. Roles: `kind` (KindIcon's
   name), `category`, `path`, `completion` (what Tab and a click write), `next`
   ("/", ".", "["), `typeText`, `typeScope`, `typeName`, `counts`, `access`
   (rw, r-, -w), `note` ("watched", "1 of 6 watched", "in Batch", "on Plot"),
@@ -256,7 +256,10 @@ Actions retain the existing provider signatures:
   separator - lists that level: groups, then Fields (or a Field's members and
   elements), Commands, Services, tree order; finding is the Device tree's
   find (`TreeFilter::findIn`), the exact path first, then each kind, a name
-  that starts with the last term before one that only holds it. The row's
+  that starts with the last term before one that only holds it. Where that
+  finds nothing the rows are the nearest ones, eight at the most, under the
+  word *Similar* (`similar`, `PathFind::nearestOf`): "mtrspd" is
+  `motor/Speed`; none is highlighted, and Tab takes none. The row's
   keys: Tab or Right at the end completes, else Tab leaves; Enter adds the
   highlighted row, else what the text names (a group: everything under it in
   the target's mask); Ctrl+Backspace up a segment; Esc closes the list, then

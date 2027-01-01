@@ -23,7 +23,7 @@ set(_qml
     files/JsonView.qml files/DecodedTreeView.qml trees/HouseTree.qml files/UnsavedChangesDialog.qml
     controls/IconToolButton.qml files/FileEditTools.qml details/ValueCell.qml details/GridCells.qml
     details/FoldMemory.qml trees/ColumnHeader.qml undo/UndoNotice.qml undo/UndoButtons.qml
-    controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml
+    controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml controls/SimilarHeading.qml
     device_tree/KindsMenuItem.qml controls/TypeLabel.qml device_tree/DragBadge.qml
     device_tree/DropGhost.qml LogLine.qml trees/TreeGuides.qml trees/TreeBranch.js trees/TreeKeys.js
     controls/RowMenu.qml controls/RowMenuItem.qml controls/RowMenuSeparator.qml

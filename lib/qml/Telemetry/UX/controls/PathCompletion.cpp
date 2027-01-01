@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "PathCompletion.hpp"
+#include "PathFind.hpp"
 
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "TreeFilter.hpp"
@@ -222,8 +223,9 @@ void PathCompletion::rebuild()
 	exact_ = listing.exact;
 	exactKind_ = listing.exactKind;
 	browsing_ = listing.browsing;
+	similar_ = listing.similar;
 	const auto typed = typedOf(text_, target_ == Target::Batch);
-	best_ = exact_.isEmpty() && !browsing_ && !rows_.isEmpty() && !typed.path.isEmpty() ? 0 : -1;
+	best_ = exact_.isEmpty() && !browsing_ && !similar_ && !rows_.isEmpty() && !typed.path.isEmpty() ? 0 : -1;
 	Q_EMIT listed();
 }
 
@@ -337,6 +339,17 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 		return {};
 	};
 	const auto path = typed.path;
+	// Where nothing is found, the nearest of these names, each as its own row.
+	const auto offer = [&out](const QStringList& names, const QString& text, const auto& rowOf) {
+		constexpr int most = 8;
+		const auto near = PathFind::nearestOf(names, text, most);
+		for (const auto& each : near) {
+			out.rows.push_back(rowOf(each.at));
+			out.rows.back().runs = each.runs;
+		}
+		out.total = int(out.rows.size());
+		out.similar = !out.rows.isEmpty();
+	};
 
 	// ---- Inside a Field: its members and elements ----
 	if (const auto step = stepInto(path); step > 0 && (!batch || typed.category == 0 || typed.category == 1)) {
@@ -390,6 +403,37 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 					out.exact = path;
 					out.exactKind = QStringLiteral("member");
 				}
+			}
+			if (!out.browsing && out.exact.isEmpty() && out.rows.isEmpty() && (batch || field->readable)) {
+				// The members of the last struct that is there, by what stands after its ".".
+				const auto at = path_grammar::lastSeparator(path, QLatin1Char('.'));
+				QVector<Source::Member> members;
+				QStringList names;
+				if (at > 0)
+					for (auto& m : source->completionMembers(path.left(at + 1), 256))
+						if (m.path.startsWith(field->path)) {
+							names << m.path.mid(at + 1);
+							members.push_back(m);
+						}
+				offer(names, path.mid(at + 1), [&](int which) {
+					const auto& m = members[which];
+					Row row;
+					row.category = 1;
+					row.path = m.path;
+					row.typeText = row.typeName = m.typeText;
+					row.next = m.next;
+					row.kind = !m.container ? QStringLiteral("value") : m.next == QLatin1String("[") ? QStringLiteral("array") : QStringLiteral("struct");
+					row.access = accessOf(field->readable, field->writable);
+					row.completion = typed.prefix + m.path + m.next;
+					return row;
+				});
+				// Their marks are in the whole path.
+				for (auto& row : out.rows)
+					for (auto& run : row.runs) {
+						auto moved = run.toMap();
+						moved[QStringLiteral("start")] = moved.value(QStringLiteral("start")).toInt() + int(at + 1);
+						run = moved;
+					}
 			}
 			goto finish;
 		}
@@ -465,12 +509,31 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 		out.total = int(hits.size());
 		for (int i = 0; i < hits.size() && i < limit_; ++i)
 			out.rows.push_back(hits[i].row);
+		if (hits.isEmpty() && out.exact.isEmpty()) {
+			QStringList names;
+			QVector<int> places; // a group's as it is, an endpoint's after them
+			for (int i = 0; i < groups.size(); ++i)
+				if (groups[i].listed > 0 && !(batch && typed.category)) {
+					names << groups[i].path;
+					places.push_back(i);
+				}
+			for (int i = 0; i < endpoints.size(); ++i)
+				if (listed(endpoints[i])) {
+					names << endpoints[i].path;
+					places.push_back(int(groups.size()) + i);
+				}
+			offer(names, wanted, [&](int which) {
+				const int place = places[which];
+				return place < groups.size() ? groupRow(groups[place]) : endpointRow(endpoints[place - int(groups.size())]);
+			});
+		}
 	}
 
 finish:
 	for (int i = 0; i < out.rows.size(); ++i) {
 		auto& row = out.rows[i];
-		row.runStart = i > 0 && row.category != out.rows[i - 1].category;
+		// The nearest first, whatever it is: no blocks by kind.
+		row.runStart = !out.similar && i > 0 && row.category != out.rows[i - 1].category;
 		if (row.category != 0) {
 			const auto note = source->completionNote(target, row.path, row.category);
 			row.note = note.words;
@@ -498,6 +561,8 @@ finish:
 			said << row.note;
 		if (!parents.isEmpty())
 			said << words("in %1").arg(parents.join(QStringLiteral(", ")));
+		if (out.similar)
+			said << words("similar to what was typed");
 		row.spoken = said.join(QStringLiteral(", "));
 	}
 	return out;
@@ -529,9 +594,11 @@ QVariantMap PathCompletion::check(const QString& text) const
 		return {{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("words"), QString{}}};
 	auto out = source->completionCheck(int(target_), text);
 	const auto status = out.value(QStringLiteral("status")).toString();
-	if (status != QLatin1String("adds") && status != QLatin1String("watched"))
+	const auto listing = text == text_ ? Listing{rows_, total_, exact_, exactKind_, {}, browsing_, similar_} : list(text);
+	if (listing.similar)
+		out.insert(QStringLiteral("way"), words("Down picks a similar one"));
+	if (listing.similar || (status != QLatin1String("adds") && status != QLatin1String("watched")))
 		return out;
-	const auto listing = text == text_ ? Listing{rows_, total_, exact_, exactKind_, {}, browsing_} : list(text);
 	QString way;
 	if (listing.browsing && !listing.rows.isEmpty())
 		way = words("Down picks one");
@@ -548,7 +615,10 @@ QVariantMap PathCompletion::check(const QString& text) const
 
 QString PathCompletion::complete(const QString& text) const
 {
-	const auto listing = text == text_ ? Listing{rows_, total_, exact_, exactKind_, {}, browsing_} : list(text);
+	const auto listing = text == text_ ? Listing{rows_, total_, exact_, exactKind_, {}, browsing_, similar_} : list(text);
+	// What is only near is for a person to choose.
+	if (listing.similar)
+		return text;
 	const auto typed = typedOf(text, target_ == Target::Batch);
 	// Arguments or a value after the path: nothing to complete.
 	if (typed.prefix.size() + typed.path.size() < text.size())
