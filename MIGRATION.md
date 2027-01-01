@@ -33,6 +33,9 @@ What is new:
   Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
 - ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is
   first, and a group's name still means the values in it. For a list of a program's own it is `PathFind.rows(paths, text)` of `Telemetry.UX` (*may still change*).
+- **A recorder keeps the reading after a late one.** When a reading came late, for the line was taken by a file or a Command for example, `TelemetryRecorder` could leave out the one after it, in every release
+  from 1.0.0 to 1.13.0; on the screen and on a live plot it was there. It concerned quick paces. Each reading is kept when it is due now, and a late one does not put off the next. Recordings that are made already keep
+  their gaps. Another `interval` counts from the moment in which it is set. The universal client has a recorder of its own and is not concerned.
 - **A time in which nothing came is a break of a recording**, though the connection stood: the computer slept, or the program stood still. It was a straight line on the graph. Longer than five seconds and than three
   readings are apart it has its band and its entry in the list now, "nothing came", and the line ends where it begins. Only what is known makes a break: an answer that takes long, up to the 30 s that a request has, is the
   pace of the device and its line, and no silence. Nor have values one that the device sends only when they change, for nobody knows when the next one is due (`WatchFrame::periodMs` is -1 there, *may still change*).

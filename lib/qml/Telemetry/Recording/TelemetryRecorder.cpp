@@ -78,8 +78,9 @@ public:
 			return;
 		auto out = recordedFrame(frame, 0);
 		// Others on this session may have it read more often: each value is kept
-		// at this one's pace, a little early rather than skipped.
-		const qint64 pace = qint64(owner_.interval_) * 900'000;
+		// at this one's pace, a little early rather than skipped. One that was late, for the line was
+		// taken, does not put off the next.
+		const qint64 pace = std::max<qint64>(1, owner_.interval_) * 1'000'000;
 		quint8 count = 0;
 		for (std::size_t i = 0; i < out.count; ++i) {
 			const auto series = out.rows[i].field;
@@ -88,10 +89,10 @@ public:
 				continue;
 			const auto& given = frame.rows[i].value.type;
 			const bool same = !out.rows[i].width || (given.typeId == type->typeId && given.width == type->width && given.scalar == type->scalar);
-			const auto last = kept_.constFind(series);
-			if (!same || (last != kept_.cend() && out.completedNs - *last < pace))
+			const auto due = due_.value(series, asked_);
+			if (!same || out.completedNs < due - pace / 10)
 				continue;
-			kept_.insert(series, out.completedNs);
+			due_.insert(series, due + pace * (std::max<qint64>(0, out.completedNs - due) / pace + 1));
 			out.rows[count++] = out.rows[i];
 		}
 		if (!count)
@@ -262,11 +263,17 @@ public:
 	{
 		return session_;
 	}
+	// What was due by another pace is not any more.
+	void paceIsNew()
+	{
+		due_.clear();
+		asked_ = WatchTimestamp::now().monotonicNs;
+	}
 	// Until the reader says what the device has.
 	void forget()
 	{
 		types_.clear();
-		kept_.clear();
+		paceIsNew();
 		pace_.forget();
 		fields_.clear();
 		held_.clear();
@@ -309,7 +316,9 @@ private:
 	TelemetryRecorder& owner_;
 	QVector<RecordedField> fields_;
 	QHash<quint64, WatchValueType> types_;
-	QHash<quint64, qint64> kept_;
+	// When each is to be kept next; and since when it is read, which the first is due by.
+	QHash<quint64, qint64> due_;
+	qint64 asked_ = 0;
 	// Read and not in the file yet, without their session and number; and whether nothing came for long before it.
 	struct Held {
 		RecordedFrame frame;
@@ -614,6 +623,7 @@ void TelemetryRecorder::setInterval(int milliseconds)
 	if (interval_ == milliseconds)
 		return;
 	interval_ = milliseconds;
+	client_->paceIsNew();
 	if (reader_)
 		reader_->later();
 	Q_EMIT intervalChanged();

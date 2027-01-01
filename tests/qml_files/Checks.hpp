@@ -82,5 +82,7 @@ const std::vector<std::pair<const char*, void (*)()>>& orderScenarios();
 int reads(const QStringList& arguments);
 // The two panels in windows (panels.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
+// What a recorder keeps (recorder.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& recordScenarios();
 } // namespace files
 #endif

@@ -27,6 +27,9 @@ environment tries every pair with all of them.
 | `copies-unknown` | and nobody knows what the device had |
 | `copies-nameless` | and the device does not say who it is |
 
+[`recorder.cpp`](recorder.cpp) is of a recorder, and here because there is a line that can be held up: `record-late`, every third answer comes late, and the reading after it is recorded too; `record-changes`, another pace, list or file, a pause, a break in the middle
+of a recording: what comes after is recorded as it is wanted then.
+
 [`main.cpp`](main.cpp) has the rest:
 
 | Scenario | It holds |
