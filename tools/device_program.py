@@ -473,7 +473,7 @@ def window(look, template, *, name, serial, network, examples=None):
     height = 600 + 20 * min(6, max(0, len(controls) - 4))
     put(f'\nTelemetryWindow {{\n    id: window\n    width: 900; height: {height}; visible: true')
     put(f'    minimumWidth: {480 if count or look.curves else 640}; minimumHeight: content.implicitHeight + 2 * Type.sectionSpacing')
-    put('    title: Device.deviceName || Qt.application.name')
+    put('    title: Device.shownName || Qt.application.name')
     declared = list(dict.fromkeys([*look.placed, *([examples.row, *examples.compared] if examples else [])]))
     if declared:
         put('')

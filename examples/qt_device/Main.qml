@@ -8,7 +8,7 @@ import "Rules.js" as Rules
 
 TelemetryWindow {
     width: 900; height: 600; visible: true
-    title: Device.deviceName || Qt.application.name
+    title: Device.shownName || Qt.application.name
 
     TelemetryField { id: temperature; session: Device; path: "room/Temperature" }
     TelemetryField { id: limit; session: Device; path: "room/Limit" }

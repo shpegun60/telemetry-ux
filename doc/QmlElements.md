@@ -157,7 +157,7 @@ worse than none: they are one device to the program then, and what was typed for
 #### What it is called
 
 Most boards have their name from the firmware, the same in each, and keep no other. Such a one is called as you called it on this computer: once, in the universal client (*Device › Rename the
-device…*), and it is there in every program of yours, in the log and in all words of the panels. `Device.shownName` is that name for a title of your own. A device that keeps its name, for its firmware lets it be written and saves it,
+device…*), and it is there in every program of yours, in the log and in all words of the panels; in one that is connected just then, from its next connection on. `Device.shownName` is that name for a title of your own. A device that keeps its name, for its firmware lets it be written and saves it,
 is called by that one everywhere, and a name given here counts no more.
 
 A name belongs to the ID. Without one there is none, it never says which device it is, and it does not leave this computer: the device's folder is called as the device calls itself, so that a project is the same for

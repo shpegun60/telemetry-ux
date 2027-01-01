@@ -10,7 +10,7 @@ LIST = Path(_folder.name) / 'device-names.json'
 os.environ['TELEMETRY_DEVICE_NAMES'] = str(LIST)
 
 
-def unguarded(tests, pattern='*/*.py'):
+def unguarded(tests, pattern='**/*.py'):
     """The scripts under tests that start programs and have the list of whoever runs them."""
     return [path.relative_to(tests).as_posix() for path in sorted(tests.glob(pattern))
             if re.search(r'\bsubprocess\b', text := path.read_text(encoding='utf8')) and path.name != 'own_names.py'

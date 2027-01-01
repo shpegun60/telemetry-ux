@@ -10,7 +10,7 @@ TelemetryWindow {
     width: 1200
     height: 760
     visible: true
-    title: dev.connected ? (dev.deviceName || qsTr("Device")) : qsTr("No device")
+    title: dev.connected ? (dev.shownName || qsTr("Device")) : qsTr("No device")
 
     // main() may give another port.
     property alias port: dev.port
