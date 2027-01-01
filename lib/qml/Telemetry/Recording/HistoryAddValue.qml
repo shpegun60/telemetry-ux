@@ -108,6 +108,7 @@ Button {
                 Layout.preferredHeight: add.stage === 1 ? Math.min(contentHeight, Type.rowHeight * 2 * 8) : 0
                 clip: true
                 model: add.otherRuns.model
+                cacheBuffer: 0 // as below
                 activeFocusOnTab: true
                 keyNavigationEnabled: true
                 Keys.onReturnPressed: add.chooseRun(currentIndex)
@@ -194,6 +195,8 @@ Button {
                 Accessible.role: Accessible.List
                 Accessible.name: add.stage === 2 ? qsTr("Values recorded in the other run") : qsTr("Values recorded in this run")
                 model: valueRows.model
+                // No rows made ahead: Qt makes those a while later, and looks for one that a new filter has taken away.
+                cacheBuffer: 0
                 // The filter and the run the rows are of: with others the list begins at its first.
                 property string rowsOf: ""
                 readonly property var valuesNow: {

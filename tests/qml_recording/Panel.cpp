@@ -607,6 +607,128 @@ void panelStops(const QString& root)
 	CHECK(await([&] { return after().contains(QStringLiteral("another program held the file")); }, 15000));
 }
 
+// What a list of the panel shows goes while Qt still makes the rows below the ones in sight, a few in every turn: a filter
+// that nothing matches, a list that is closed at once and opened over another file, runs that are taken out of the file. It
+// is done at every millisecond in which that can be.
+void panelEmpties(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath();
+	const auto recorded = [&](const char* file, int runs, int numbers) {
+		for (int hour = 0; hour < runs; ++hour) {
+			Writer run(folder, QLatin1String(file), hour, numbers, QStringLiteral("Run"));
+			CHECK(run.starts() && run.reads(3) && run.ends());
+		}
+	};
+	constexpr int many = 40;
+	recorded("many.sqlite", many, 40);
+	recorded("few.sqlite", 2, 3);
+	Shown shown(R"(
+TelemetryWindow {
+    id: window
+    width: 880; height: 520; visible: true
+    property string file
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.file }
+    TelemetryHistoryPanel { objectName: "panel"; anchors.fill: parent; history: past; paths: ["load/V0000"] }
+}
+)", {{QStringLiteral("file"), QDir(folder).filePath(QStringLiteral("many.sqlite"))}});
+	const auto is = [&](const char* file, int runs) {
+		shown.window->setProperty("file", file ? QDir(folder).filePath(QLatin1String(file)) : QString());
+		return await([&] { return shown.look().runs().size() == runs; }) && shown.settled();
+	};
+	// So many ms of turns, without a sleep in them.
+	const auto turns = [](double ms) {
+		QElapsedTimer clock;
+		clock.start();
+		while (double(clock.nsecsElapsed()) < ms * 1e6)
+			QCoreApplication::processEvents();
+	};
+	const auto opens = [&](const char* popup, bool open) {
+		// What is saved is asked for as its button opens it.
+		if (open && QLatin1String(popup) == QLatin1String("historySaveList"))
+			QMetaObject::invokeMethod(shown.object("historySave"), "open");
+		else
+			QMetaObject::invokeMethod(shown.object(popup), open ? "open" : "close");
+	};
+	CHECK(is("many.sqlite", many));
+	QTest::qWait(300);
+	const auto stands = [&](const char* what, int times, const std::function<void(double)>& act) {
+		QStringList at;
+		for (int i = 0; i < times; ++i) {
+			const auto before = warnings;
+			act(i);
+			QTest::qWait(30);
+			if (warnings != before)
+				at << QString::number(i);
+		}
+		std::printf("%s: %s\n", what, at.isEmpty() ? "nothing said" : qPrintable(QStringLiteral("Qt warned after %1 ms").arg(at.join(QStringLiteral(", ")))));
+		std::fflush(stdout);
+		return at.isEmpty();
+	};
+	bool good = true;
+	auto* filter = shown.object("trendValueFilter");
+	CHECK(filter);
+	opens("trendValuePopup", true);
+	QTest::qWait(100);
+	good = stands("the values, and a filter that none matches", 40, [&](double ms) {
+		filter->setProperty("text", QStringLiteral("load"));
+		turns(ms);
+		filter->setProperty("text", QStringLiteral("nothing of this"));
+		QTest::qWait(10);
+		filter->setProperty("text", QStringLiteral("V0001"));
+	}) && good;
+	opens("trendValuePopup", false);
+	QTest::qWait(100);
+	for (const auto& [what, popup] : {std::pair{"the values", "trendValuePopup"}, {"the runs", "trendRunPopup"}, {"what is saved", "historySaveList"}})
+		good = stands(qPrintable(QStringLiteral("%1, closed at once and opened over another file").arg(QLatin1String(what))), 25, [&](double ms) {
+			opens(popup, true);
+			turns(ms);
+			opens(popup, false);
+			CHECK(is("few.sqlite", 2));
+			opens(popup, true);
+			turns(20);
+			opens(popup, false);
+			CHECK(is("many.sqlite", many));
+		}) && good;
+	// Their list goes with its button.
+	for (const auto& [what, popup] : {std::pair{"the runs, and the file is cleared", "trendRunPopup"}, {"the values, and the file is cleared", "trendValuePopup"}, {"what is saved, and the file is cleared", "historySaveList"}})
+		good = stands(what, 25, [&](double ms) {
+			opens(popup, true);
+			turns(ms);
+			CHECK(is(nullptr, 0));
+			opens(popup, false);
+			CHECK(is("many.sqlite", many));
+		}) && good;
+	// Runs that another program takes out of the file while the list is open, and scrolled.
+	good = stands("the runs, and all but two are taken out of the file", 15, [&](double ms) {
+		const auto file = QStringLiteral("taken%1.sqlite").arg(int(ms));
+		CHECK(QFile::copy(QDir(folder).filePath(QStringLiteral("many.sqlite")), QDir(folder).filePath(file)));
+		CHECK(is(qPrintable(file), many) && shown.look().selectRun(many - 1) && shown.settled()); // the one that stays
+		opens("trendRunPopup", true);
+		QTest::qWait(60);
+		auto* list = shown.object("trendRuns");
+		{
+			auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("takes"));
+			db.setDatabaseName(QDir(folder).filePath(file));
+			CHECK(db.open());
+			QSqlQuery query(db);
+			for (const auto* table : {"samples", "batches", "fields", "sessions"})
+				(void)query.exec(QStringLiteral("DELETE FROM %1 WHERE run>2").arg(QLatin1String(table)));
+			CHECK(query.exec(QStringLiteral("DELETE FROM runs WHERE id>2")));
+		}
+		QSqlDatabase::removeDatabase(QStringLiteral("takes"));
+		shown.look().refresh();
+		double y = 0;
+		CHECK(await([&] {
+			if (shown.look().runs().size() == many)
+				list->setProperty("contentY", y = y > 3000 ? 0 : y + 97);
+			return shown.look().runs().size() == 2;
+		}));
+		CHECK(shown.open("trendRunPopup") && await([&] { return list->property("count").toInt() == 2; }));
+		opens("trendRunPopup", false);
+	}) && good;
+	CHECK(good);
+}
+
 // A day as the names of runs say it: with the year where it is another one than this.
 QString dayNamed(const QDate& day)
 {
