@@ -264,7 +264,7 @@ void looksNamed()
 		Writer p;
 		CHECK(calls(first, "") && p.joins());
 		p.edits(plan, '#');
-		CHECK(p.files.write(plan) && p.asksToWrite() && p.fact("device") == QStringLiteral("Store"));
+		CHECK(p.files.write(plan) && p.asksToWrite() && p.fact("device") == QStringLiteral("Store S-0001"));
 		const auto number = p.fact("number");
 		const auto questions = p.asked.size();
 		int told = 0;

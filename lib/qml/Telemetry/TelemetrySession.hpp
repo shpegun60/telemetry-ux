@@ -223,6 +223,11 @@ public:
 	Status status() const;
 	QString deviceName() const;
 	QString shownName() const;
+	// What each of these devices is called now, for a list of a program's own, of the last ones for
+	// example: [{ id, name, keeps }], as `connection.deviceId`, `connection.deviceName` and
+	// `connection.keepsName` were. A name that does not tell which one it is has its sign beside it:
+	// "NUCLEO-H7S3L8 1D003F0012…3333". May still change.
+	Q_INVOKABLE static QStringList calledAll(const QVariantList& devices);
 	QStringList missing() const;
 	QString types() const;
 	void setTypes(const QString& name);

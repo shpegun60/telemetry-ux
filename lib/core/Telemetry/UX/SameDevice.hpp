@@ -41,6 +41,10 @@ struct DeviceSaid {
 	// ... and where something has to stand there: the ID of one without a name; "" for one
 	// that says neither.
 	QString words() const { return shown().isEmpty() ? id : shown(); }
+	// words() with the sign beside them where there is one: "NUCLEO-H7S3L8 1D003F0012…3333". For
+	// a place where two boards of one kind may follow one another: what is looked for, whose a
+	// run is, who was at a port.
+	QString told() const { return sign().isEmpty() ? words() : words() + QLatin1Char(' ') + sign(); }
 };
 
 enum class SameDevice {

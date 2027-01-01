@@ -420,6 +420,7 @@ private:
 	// "Pump 3 (COM6)", or what is known of the two.
 	QString whose(const Writing& writing) const;
 	static QString nameAndId(const DeviceSaid& device);
+	QString told(const DeviceSaid& device, const QString& folder) const;
 	DeviceSaid here() const;
 	// A device is called otherwise on this computer since.
 	void calledOtherwise();

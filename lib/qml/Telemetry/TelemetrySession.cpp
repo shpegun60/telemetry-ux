@@ -599,6 +599,11 @@ QString TelemetrySession::shownName() const
 	return deviceHere(session_).shown();
 }
 
+QStringList TelemetrySession::calledAll(const QVariantList& devices)
+{
+	return DeviceNames::instance().calledAll(devices);
+}
+
 DynamicConfiguratorProvider* TelemetrySession::provider() const
 {
 	return provider_;
@@ -838,8 +843,7 @@ void TelemetrySession::note()
 
 QString TelemetrySession::went() const
 {
-	const auto name = went_.shown();
-	return name.isEmpty() ? wentPlace_ : tr("%1 on %2").arg(name, wentPlace_);
+	return went_.shown().isEmpty() ? wentPlace_ : tr("%1 on %2").arg(went_.told(), wentPlace_);
 }
 
 void TelemetrySession::forgetWent()

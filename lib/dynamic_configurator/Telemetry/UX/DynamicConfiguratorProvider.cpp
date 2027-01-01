@@ -6353,7 +6353,9 @@ int DynamicConfiguratorProvider::modbusValues(const QString& scope) const
 
 QString DynamicConfiguratorProvider::modbusExportName(const QString& format) const
 {
-	return modbus_export::fileName(d->deviceName, QDate::currentDate(),
+	// Of two boards of one kind two files: with the sign, where the name is the firmware's.
+	const bool its = !d->deviceName.isEmpty() && d->who.shown() == d->deviceName;
+	return modbus_export::fileName(its ? d->who.told() : d->deviceName, QDate::currentDate(),
 	                               format == QLatin1String("csv") ? QStringLiteral("csv") : QStringLiteral("xlsx"));
 }
 

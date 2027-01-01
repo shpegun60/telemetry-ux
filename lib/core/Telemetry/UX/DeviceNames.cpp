@@ -11,6 +11,7 @@
 #include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QThread>
+#include <QtCore/QVariantMap>
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -67,13 +68,13 @@ Read readNow(const QString& path, bool known)
 		QThread::msleep(readWaitMs);
 	}
 }
-// Whether it draws anything: spaces, marks for the layout, and a few letters that are blank, do not.
 // What turns the text after it round, or holds it in a direction until it is closed: a number beside the name, the ID for one,
 // would stand the other way about. A mark that is a letter's own direction (U+200E, U+200F, U+061C) does not.
 bool isTurning(QChar each)
 {
 	return (each >= QChar(0x202A) && each <= QChar(0x202E)) || (each >= QChar(0x2066) && each <= QChar(0x2069));
 }
+// Whether it draws anything: spaces, marks for the layout, and a few letters that are blank, do not.
 bool isSeen(char32_t each)
 {
 	switch (QChar::category(each)) {
@@ -177,8 +178,8 @@ bool DeviceNames::read(bool keeps)
 		missing_.start();
 	if (now.problem.isEmpty() && (!missing || missing_.elapsed() >= goneMs)) {
 		there_ = !now.passes && !file_.isEmpty();
-		say({});
 		missing_.invalidate();
+		say({});
 		take(namesIn(now.all));
 		return true;
 	}
@@ -258,8 +259,8 @@ QString DeviceNames::setName(const QString& id, const QString& name)
 		}
 	}
 	read_ = there_ = true;
-	again_.stop();
 	missing_.invalidate();
+	again_.stop();
 	say({});
 	take(namesIn(all));
 	return {};
@@ -278,9 +279,9 @@ QString DeviceNames::problemOf(const QString& name)
 	const auto letters = name.toUcs4();
 	if (std::none_of(letters.cbegin(), letters.cend(), isSeen))
 		return tr("nothing of it can be seen");
-	return {};
 	if (std::any_of(name.cbegin(), name.cend(), isTurning))
 		return tr("it holds a mark that turns the text after it round");
+	return {};
 }
 
 QString DeviceNames::shortId(const QString& id)
@@ -303,6 +304,32 @@ bool DeviceNames::isShared(const QString& id, const QString& name) const
 		if (at.key() != id && at.value() == name)
 			return true;
 	return false;
+}
+
+QStringList DeviceNames::calledAll(const QVariantList& devices) const
+{
+	struct One {
+		DeviceSaid said;
+		bool known;
+	};
+	QList<One> all;
+	QStringList ids;
+	for (const auto& device : devices) {
+		const auto it = device.toMap();
+		const auto keeps = it.value(QStringLiteral("keeps"));
+		all.append({{.id = it.value(QStringLiteral("id")).toString(), .name = it.value(nameKey()).toString(), .keeps = keeps.toBool()}, keeps.isValid()});
+		ids.append(all.last().said.id);
+	}
+	QStringList out;
+	for (const auto& [said, known] : std::as_const(all)) {
+		const auto name = said.shown();
+		const bool twin = !said.id.isEmpty() && !name.isEmpty() &&
+		                  (isShared(said.id, name) || std::any_of(all.cbegin(), all.cend(), [&](const One& other) { return !other.said.id.isEmpty() && other.said.id != said.id && other.said.shown() == name; }));
+		out << (name.isEmpty() && !said.id.isEmpty()              ? signOf(said.id, ids)
+		        : twin || (known && !said.sign().isEmpty()) ? name + QLatin1Char(' ') + signOf(said.id, ids)
+		                                                       : name);
+	}
+	return out;
 }
 
 QString DeviceSaid::shown() const

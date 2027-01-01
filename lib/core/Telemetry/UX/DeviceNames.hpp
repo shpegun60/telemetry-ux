@@ -29,6 +29,7 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QTimer>
+#include <QtCore/QVariantList>
 
 namespace telemetry::ux {
 class DeviceNames final : public QObject {
@@ -69,6 +70,12 @@ public:
 	QString signOf(const QString& id, const QStringList& others = {}) const;
 	// Another ID of the list has this name.
 	bool isShared(const QString& id, const QString& name) const;
+	// What each of these is called in a list of devices, as it is called now: DeviceSaid::told(), and
+	// the sign stands beside a name as well that two of the list have. One is a map: id, name (the
+	// device's own) and keeps, whether that is a name it keeps itself (ConnectionSession::keepsName());
+	// of one that was written down without keeps it is not known, and then that alone is no reason for
+	// a sign. Of one without a name the sign alone, and "" for one that does not say who it is either.
+	QStringList calledAll(const QVariantList& devices) const;
 
 Q_SIGNALS:
 	// The name of this ID is another one, or there is none any more.

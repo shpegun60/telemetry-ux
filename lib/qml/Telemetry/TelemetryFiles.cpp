@@ -1664,12 +1664,19 @@ QString TelemetryFiles::nameAndId(const DeviceSaid& device)
 	return device.id.isEmpty() ? tr("a device without an ID") : device.shown().isEmpty() ? device.id : tr("%1, ID %2").arg(device.shown(), device.id);
 }
 
+// Where a person is asked about that device, or looks at its files: a name that is its firmware's has its sign.
+QString TelemetryFiles::told(const DeviceSaid& device, const QString& folder) const
+{
+	const auto name = named(device, folder);
+	return name == device.words() ? device.told() : name;
+}
+
 QString TelemetryFiles::device() const
 {
 	if (!there())
 		return {};
 	const auto root = folder();
-	const auto name = named(here(), root.isEmpty() || !transfers_ ? QString{} : transfers_->deviceFolderFound(root, QLatin1Char('/') + deviceLabel()));
+	const auto name = told(here(), root.isEmpty() || !transfers_ ? QString{} : transfers_->deviceFolderFound(root, QLatin1Char('/') + deviceLabel()));
 	return name.isEmpty() ? place() : name;
 }
 
@@ -1849,7 +1856,7 @@ void TelemetryFiles::decideWrite(Wanted wanted)
 	                         {QStringLiteral("size"), apart ? QFileInfo(meant).size() : stand.edited ? stand.bytes.size() : stand.place.size},
 	                         {QStringLiteral("edited"), stand.edited && !apart},
 	                         {QStringLiteral("changed"), !apart && content && content->hasReference() ? QVariant(content->referenceDiffers()) : facts.value(QStringLiteral("differs"))},
-	                         {QStringLiteral("device"), named(said, folder)},
+	                         {QStringLiteral("device"), told(said, folder)},
 	                         {QStringLiteral("place"), place()},
 	                         {QStringLiteral("since"), wanted.answered.has_value()}});
 	facts.insert(QStringLiteral("kept"), keptFiles());

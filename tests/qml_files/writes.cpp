@@ -32,7 +32,7 @@ void writeAsked()
 	const auto old = bytesOf(Who::Store, plan), mine = p.edits(plan, '#');
 	CHECK(mine.size() == everything && p.files.whyNotWrite(plan).isEmpty() && p.files.write(plan) && p.asksToWrite());
 	CHECK(p.fact("name") == QStringLiteral("plan.csv") && p.fact("path") == plan && p.fact("file") == p.copy(plan) && p.fact("size").toLongLong() == everything && p.fact("changed").toLongLong() == 1 &&
-	      p.fact("known").toBool() && !p.fact("edited").toBool() && !p.fact("since").toBool() && p.fact("device") == QStringLiteral("Store") && p.fact("place") == QStringLiteral("127.0.0.1:%1").arg(p.address.port()) &&
+	      p.fact("known").toBool() && !p.fact("edited").toBool() && !p.fact("since").toBool() && p.fact("device") == QStringLiteral("Store S-0001") && p.fact("place") == QStringLiteral("127.0.0.1:%1").arg(p.address.port()) &&
 	      p.fact("unsure").toString().isEmpty() && p.fact("readAt").toDateTime().isValid());
 	// Any answer but Write is none; and what is asked about something else is no answer to this.
 	p.ended.clear();

@@ -1333,8 +1333,8 @@ void writes()
 	auto* dialog = shown.root->findChild<QObject*>(QStringLiteral("filesQuestion"));
 	const auto said = [&] { return dialog->property("title").toString() + QStringLiteral(" | ") + shown.text("filesQuestionWords"); };
 	std::printf("  %s\n", qPrintable(said()));
-	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store? | 02:34, limit: 22.0 on the device, ")) && said().contains(QStringLiteral(" in your copy, as it was read at ")) &&
-	      said().endsWith(QStringLiteral(". The whole file, 4.9\u00a0KiB, goes to Store (127.0.0.1:%1), as /cfg/plan.csv. What the device has now is kept on this computer.").arg(shown.address.port())));
+	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store S-0001? | 02:34, limit: 22.0 on the device, ")) && said().contains(QStringLiteral(" in your copy, as it was read at ")) &&
+	      said().endsWith(QStringLiteral(". The whole file, 4.9\u00a0KiB, goes to Store S-0001 (127.0.0.1:%1), as /cfg/plan.csv. What the device has now is kept on this computer.").arg(shown.address.port())));
 	CHECK(shown.item("filesQuestionCancel")->hasActiveFocus() && !shown.item("filesQuestionOver"));
 	shown.picture(QStringLiteral("write"));
 	// Its device is called otherwise while that is asked: the same question, with the name that it has now, whatever signs are in that.
@@ -1348,7 +1348,7 @@ void writes()
 		CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Pump %1 %2? | ")) && said().contains(QStringLiteral(", goes to Pump %1 %2 (127.0.0.1:")));
 		CHECK(shown.item("filesQuestionCancel")->hasActiveFocus() && dialog->property("opened").toBool());
 	}
-	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store? | ")));
+	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store S-0001? | ")));
 	// The gate closes under it.
 	shown.session->setAllowChanges(false);
 	CHECK(await([&] { return shown.item("filesQuestionOver"); }) && !shown.item("filesQuestionWrite")->isEnabled() && shown.text("filesQuestionOver") == QStringLiteral("Not to be written now: this program does not change the device."));

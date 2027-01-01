@@ -358,7 +358,7 @@ void went()
 	shown.click("connectionButton");
 	CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }) && shown.session->lookingFor().isEmpty());
 	device.reset();
-	const auto words = QStringLiteral("Looking for Pump 3 on 127.0.0.1:%1…").arg(port);
+	const auto words = QStringLiteral("Looking for Pump 3 P-0001 on 127.0.0.1:%1…").arg(port);
 	CHECK(await([&] { return !shown.session->connected(); }) && shown.text("connectionState") == words && shown.text("connectionButton") == QStringLiteral("Stop looking"));
 	// In a narrow window the words have a line of their own from here on; from one try to the next nothing moves.
 	const auto place = [&] {
@@ -1459,7 +1459,7 @@ void widths()
 		shown.click("connectionButton");
 		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }));
 		pump.reset();
-		CHECK(await([&] { return shown.text("connectionState").startsWith(QStringLiteral("Looking for Pump 3 on 127.0.0.1:")); }) && shown.text("connectionButton") == QStringLiteral("Stop looking"));
+		CHECK(await([&] { return shown.text("connectionState").startsWith(QStringLiteral("Looking for Pump 3 P-0001 on 127.0.0.1:")); }) && shown.text("connectionButton") == QStringLiteral("Stop looking"));
 		look(shown, "went");
 		shown.click("connectionButton");
 	}

@@ -211,7 +211,7 @@ void looksSoon(const QString& folder)
 	auto& session = *program.session;
 	CHECK(session.lookingFor().isEmpty() && !session.trying());
 	program.goes();
-	const auto wanted = QStringLiteral("Bench on 127.0.0.1:%1").arg(program.port);
+	const auto wanted = QStringLiteral("Bench REC-0001 on 127.0.0.1:%1").arg(program.port);
 	CHECK(session.trying() && session.lookingFor() == wanted);
 	QTest::qWait(3000);
 	CHECK(session.trying() && session.lookingFor() == wanted && !session.problem().isEmpty());
