@@ -2712,6 +2712,58 @@ void otherValues(const QString& root)
 	CHECK(traces.addFromRun(1, first).isEmpty() && traces.addFromRun(1, Writer::number).isEmpty() && traces.settled());
 	CHECK(traces.property("wholeRuns").toBool());
 }
+// A device stops answering, or a sleep costs the connection: the request that was out comes back without a value, half a minute or
+// an hour after the last one, and then the connection is given up. The break and its band have all of that time, in a recording
+// that was made before this was known too; and a session in which no value came at all lies in the break.
+void unanswered(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("unanswered.sqlite");
+	Writer run(folder, file, 0, 2, QStringLiteral("Run"));
+	run.context.sourceConfidence = QStringLiteral("device");
+	run.session.reason = QStringLiteral("connection");
+	struct Hole {
+		qint64 fromNs, toNs;
+	};
+	std::vector<Hole> holes;
+	const auto again = [&](int connection) {
+		run.session.nativeSession = QString::number(connection);
+		return run.begins();
+	};
+	CHECK(run.starts() && run.reads(30));
+	holes.push_back({run.lastNs(), 0});
+	run.sequence += 319;
+	CHECK(run.fails() && again(2));
+	run.sequence += 18;
+	CHECK(run.reads(1));
+	holes.back().toNs = run.lastNs();
+	CHECK(run.reads(19));
+	holes.push_back({run.lastNs(), 0});
+	run.sequence += 36000;
+	CHECK(run.fails() && again(3) && run.fails() && again(4) && run.fails() && run.reads(1));
+	holes.back().toNs = run.lastNs();
+	CHECK(run.reads(9) && run.ends());
+
+	ManyTraces traces(folder);
+	CHECK(traces.open(file) && traces.settled() && traces.runs().size() == 1 && traces.add(Writer::number).isEmpty() && traces.settled());
+	const auto entry = traces.run();
+	const auto breaks = entry.value(QStringLiteral("breaks")).toList();
+	const auto& bands = traces.watchTraces().pauses();
+	std::printf("the list: \"%s\"\n", qPrintable(entry.value(QStringLiteral("detail")).toString()));
+	bool right = breaks.size() == 2 && bands.size() == 2;
+	for (std::size_t i = 0; i < holes.size(); ++i) {
+		const double wanted = double(holes[i].toNs - holes[i].fromNs) / 1e9;
+		const auto one = breaks.value(qsizetype(i)).toMap();
+		const double listed = (one.value(QStringLiteral("toUtcMs")).toDouble() - one.value(QStringLiteral("fromUtcMs")).toDouble()) / 1000;
+		const double band = i < bands.size() ? double(bands[i].toNs - bands[i].fromNs) / 1e9 : 0;
+		std::printf("  nothing for %.1f s: %.1f s in the list, \"%s\", and a band of %.1f s\n", wanted, listed, qPrintable(one.value(QStringLiteral("why")).toString()), band);
+		right = right && std::abs(listed - wanted) < 0.01 && std::abs(band - wanted) < 0.01 && one.value(QStringLiteral("why")) == QStringLiteral("no connection") && !one.value(QStringLiteral("wrong")).toBool();
+	}
+	CHECK(right && entry.value(QStringLiteral("detail")).toString() == QStringLiteral("2 breaks, 1 h 01 min in all: no connection"));
+	CHECK(traces.drawn(Writer::number) == 60);
+	// Of every run on one axis the same.
+	CHECK(traces.selectAllRuns() && traces.settled() && traces.watchTraces().pauses().size() == 2 &&
+	      std::abs(double(traces.watchTraces().pauses()[0].toNs - traces.watchTraces().pauses()[0].fromNs) - double(holes[0].toNs - holes[0].fromNs)) < 1e7);
+}
 // A value is read once a minute, and others are chosen five seconds after its first reading: whether that is a break nobody
 // can tell until the next one comes, so it is one. When it has come there is none, and the line goes on there without the
 // recording being opened again: of the run shown, of one laid over it, and with every run on one axis. The run is written
@@ -4281,6 +4333,7 @@ int main(int argc, char** argv)
 	    {"days", inFolder(days)},
 	    {"uneven", wholly(inFolder(uneven))},
 	    {"others", wholly(inFolder(otherValues))},
+	    {"unanswered", wholly(inFolder(unanswered))},
 	    {"every", wholly(inFolder(everyValue))},
 	    {"taken-back", wholly(inFolder(breakTakenBack))},
 	    {"agree", wholly(inFolder(graphAndTableAgree))},

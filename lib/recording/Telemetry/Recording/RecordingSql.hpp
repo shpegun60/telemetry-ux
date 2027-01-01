@@ -12,6 +12,11 @@
 #include <utility>
 
 namespace telemetry::recording::detail {
+// Of a row of batches: a request that was answered, and not one that came back without values or was cut short by another list.
+inline QString answeredBatch()
+{
+    return QStringLiteral("(status=0 AND dispatch=0 AND endpoint_status=0 AND codec=0 AND value_status=0 AND disposition=1)");
+}
 struct ReadFailure : std::runtime_error {
     explicit ReadFailure(const QString& text, QString native = {})
         : std::runtime_error(text.toUtf8().constData()), code(std::move(native)) {}

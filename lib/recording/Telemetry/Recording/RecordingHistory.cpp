@@ -341,6 +341,18 @@ bool writtenLately(QSqlDatabase& db, const HistoryRun& run)
     }
     return QDateTime::currentMSecsSinceEpoch() - last <= std::max(shortMs, 3 * step);
 }
+// The first answered request of a session from one end of it, 0 where none was. Beyond so many without an answer nobody
+// looks: then it is the end itself.
+qint64 valueFrom(QSqlDatabase& db, qint64 run, const HistoryRun& session, bool newest)
+{
+    constexpr int most = 10000;
+    auto rows = sql(db, QStringLiteral("SELECT end_ns,%1 FROM batches WHERE run=? AND session=? ORDER BY end_ns %2 LIMIT ?")
+        .arg(detail::answeredBatch(), newest ? QLatin1String("DESC") : QLatin1String("ASC")), {run, session.session, most});
+    int looked = 0;
+    for (; rows.next(); ++looked)
+        if (rows.value(1).toBool()) return rows.value(0).toLongLong();
+    return looked < most ? 0 : newest ? session.lastSampleNs : session.firstSampleNs;
+}
 // Every run and session, newest first, as the Catalog's series are ordered. Their times come
 // from the ends of batch_end: every completed request left at least one sample. The runs'
 // integers come back beside them.
@@ -349,8 +361,10 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
     auto rows = sql(db, QStringLiteral(
         "SELECT r.uuid,r.state,s.key,r.utc,r.origin_ns,s.utc,s.mono_ns,s.run,"
         "(SELECT min(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),"
-        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),r.confidence='connection-local',s.native "
-        "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?"), {request.maximumSessions + 1});
+        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),r.confidence='connection-local',s.native,"
+        "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns LIMIT 1),"
+        "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns DESC LIMIT 1) "
+        "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?").arg(detail::answeredBatch()), {request.maximumSessions + 1});
     // One look at all of them: a file from before the index has it looked for among its events once.
     QHash<QPair<qint64, qint64>, QString> reasons;
     for (auto why = sql(db, QStringLiteral("SELECT run,session,reason FROM events WHERE kind='session'")); why.next();)
@@ -370,6 +384,11 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         if (QUuid::fromString(run.runId).isNull() || run.session <= 0 || run.state.isEmpty() || run.utcMs < 0 ||
             run.monotonicOriginNs < 0 || run.sessionUtcMs < 0 || run.sessionMonotonicNs < 0 || run.firstSampleNs < 0)
             fail(QStringLiteral("Invalid recording run or session."));
+        if (run.hasSamples) {
+            const auto key = rows.value(7).toLongLong();
+            run.firstValueNs = rows.value(12).toBool() ? run.firstSampleNs : valueFrom(db, key, run, false);
+            run.lastValueNs = !run.firstValueNs ? 0 : rows.value(13).toBool() ? run.lastSampleNs : valueFrom(db, key, run, true);
+        }
         run.reason = reasons.value({rows.value(7).toLongLong(), run.session});
         const auto own = rows.value(11).toString();
         if (!keys.isEmpty() && keys.back() == rows.value(7).toLongLong())
