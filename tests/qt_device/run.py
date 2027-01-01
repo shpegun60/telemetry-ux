@@ -5,6 +5,7 @@ them quote their files. MIT."""
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -15,6 +16,8 @@ EXAMPLE = ROOT / 'examples/qt_device'
 DEVICE = ROOT / 'examples/training_device'
 JOINED = ROOT / 'examples/into_your_program'
 PAGE = ROOT / 'doc/YourDeviceIn15Minutes.md'
+CODE = r'^```cpp\n(.*?)^```$'
+OWN = '\n## One of your own on this computer\n'
 
 
 def quoted():
@@ -61,16 +64,32 @@ def quoted():
                 raise RuntimeError(f'The page does not show {kind}/{name} word for word, after the one before it')
             begun = page.index(text, begun) + len(text)
     device = (DEVICE / 'Device.hpp').read_text(encoding='utf8')
-    written = re.findall(r'^```cpp\n(.*?)^```$', (DEVICE / 'README.md').read_text(encoding='utf8'), re.M | re.S)
+    written = re.findall(CODE, (DEVICE / 'README.md').read_text(encoding='utf8').split(OWN)[0], re.M | re.S)
     for text in written:
         if text.strip('\n') not in device:
             raise RuntimeError(f"The training device's README says what is not in Device.hpp:\n{text}")
     return len(blocks) + len(written)
 
 
+def own(folder):
+    """The training device with a value more, as its README says to make one of one's own."""
+    page = (DEVICE / 'README.md').read_text(encoding='utf8')
+    lines = re.findall(CODE, page.split(OWN)[1], re.M | re.S)
+    if len(lines) != 2:
+        raise RuntimeError(f"The training device's README adds a value in {len(lines)} lines, not in two")
+    shutil.copytree(DEVICE, folder)
+    device = (folder / 'Device.hpp').read_text(encoding='utf8')
+    for place, line in zip(('struct Thermostat {\n', 'constexpr telemetry::Model model{\n    telemetry::group("room",\n'), lines):
+        if device.count(place) != 1:
+            raise RuntimeError(f'Device.hpp has no one place for {line.strip()}: {place}')
+        device = device.replace(place, place + line)
+    (folder / 'Device.hpp').write_text(device, encoding='utf8')
+    return folder
+
+
 with Installed(__doc__) as check:
     check.report['quoted'] = quoted()
-    for name, source in (('device', DEVICE), ('example', EXAMPLE), ('check', HERE)):
+    for name, source in (('device', DEVICE), ('example', EXAMPLE), ('check', HERE), ('own', own(check.out / 'own-source'))):
         check.build(name, source)
     # Configured without its preset, it says what is missing and what to write.
     flags = [flag for flag in check.flags if not flag.startswith('-DCMAKE_PREFIX_PATH=')]

@@ -57,3 +57,30 @@ values](../../doc/ProjectStarter.md#made-for-your-own-device) with it when no ot
 `device.cpp` the firmware's TCP task hands what it receives to the same `tcp::DeviceServer` and sends what it answers
 ([the SDK's TCP server](https://github.com/shpegun60/telemetry-sdk/blob/main/lib/integration/tcp/README.md)); for a serial port,
 the SDK's NUCLEO example shows it whole.
+
+## One of your own on this computer
+
+Copy this folder to a place of your own. A value more is two lines in `Device.hpp`: a member of `Thermostat`,
+
+```cpp
+	float humidity = 41;
+```
+
+and its line in the table, here in the group `room`:
+
+```cpp
+	                 telemetry::field("Humidity", thermostat.humidity).unit("%"),
+```
+
+Then, in the copy, and on Windows in a Command Prompt [with the compiler, `cmake`, `ninja` and Qt on its `PATH`](../../doc/YourDeviceIn15Minutes.md#a-command-prompt-that-knows-qt):
+
+```sh
+cmake -B build -G Ninja "-DCMAKE_PREFIX_PATH=C:/Telemetry/sdk;C:/Qt/6.12.0/mingw_64"
+cmake --build build
+```
+
+`C:/Telemetry` is where the libraries are, and the other folder is your Qt kit. Start it with a port, `build\training-device 5577` (`build/training-device 5577` on Linux), and
+it says "The thermostat answers on 127.0.0.1:5577". In the window connect to host `127.0.0.1` and that port, and `room/Humidity` is in the Device tree.
+
+Several devices on this computer have a port each. Give each an ID of its own too, and a name, in `device.cpp` (`identity.set("T-0001", "Thermostat", …)`): two with the same ID are one
+and the same device to a window.

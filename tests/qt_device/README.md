@@ -23,7 +23,8 @@ pressed by the mouse and the keyboard, off or not, and the C++ class is called b
 The slider, pulled over its whole range and back, is one write at the device, and each step of a key is one.
 
 It also holds [the page](../../doc/YourDeviceIn15Minutes.md) to the template: every block of code under a file's name must stand in
-that file word for word, and so must the ones in the training device's README.
+that file word for word, and so must the ones in the training device's README. The two lines with which that one adds a value to a device of
+one's own are put into a copy, and it is built.
 
 [`made.py`](made.py) takes what the creator makes [from a device's own values](../../doc/ProjectStarter.md#made-for-your-own-device): seven
 programs, from the training device's description and from one with a value of every kind ([`Kinds.hpp`](made/Kinds.hpp)), for the network, a
