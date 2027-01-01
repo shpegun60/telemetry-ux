@@ -485,8 +485,14 @@ void FileContent::putWhole(const QByteArray& bytes)
 	bytes_ = bytes;
 	edited_ = differing(bytes_, saved_);
 	referenceDiffers_ = hasReference_ ? differing(bytes_, reference_) : 0;
+	// It is another file at once: the table, the text and the codec's view show it as it is now, not as it was read.
+	interpret();
+	const QPointer<FileContent> alive(this);
 	Q_EMIT bytesEdited(0, bytes_.size());
-	Q_EMIT editChanged();
+	if (alive)
+		Q_EMIT editChanged();
+	if (alive)
+		Q_EMIT changed();
 }
 
 qint64 FileContent::differing(const QByteArray& a, const QByteArray& b) noexcept
@@ -515,6 +521,24 @@ QString FileContent::restoreReference()
 	putWhole(reference_);
 	recordBytes(tr("Restore the device's version in %1").arg(stepName()), {{QStringLiteral("*"), before}},
 	            {{QStringLiteral("*"), reference_}});
+	return {};
+}
+
+QString FileContent::takeBytes(const QByteArray& bytes, const QString& text)
+{
+	if (!loaded_ || loading_)
+		return tr("your copy is being read");
+	if (writing_)
+		return tr("your copy is being written to the device");
+	if (!readOnlyReason().isEmpty())
+		return tr("nobody changes that file here");
+	if (bytes.size() != bytes_.size())
+		return tr("it has %L1 bytes and your copy %L2, and the device cannot change the size of a file").arg(bytes.size()).arg(bytes_.size());
+	if (bytes == bytes_)
+		return tr("your copy is the same already");
+	const auto before = bytes_;
+	putWhole(bytes);
+	recordBytes(text, {{QStringLiteral("*"), before}}, {{QStringLiteral("*"), bytes}});
 	return {};
 }
 

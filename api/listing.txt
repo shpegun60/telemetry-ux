@@ -610,6 +610,8 @@ member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString, view: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method openBeside(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method takeBack(file: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method versionsOf(file: QString) -> QVariantList
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString, putBack: bool) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString, putBack: bool, copy: QString) -> QString
@@ -2145,6 +2147,7 @@ qml Telemetry.UX FileViewer.qml property alias saveFolder
 qml Telemetry.UX FileViewer.qml property bool changesOffered
 qml Telemetry.UX FileViewer.qml property bool deviceConnected
 qml Telemetry.UX FileViewer.qml property bool downloadOffered
+qml Telemetry.UX FileViewer.qml property bool earlierOffered
 qml Telemetry.UX FileViewer.qml property bool editToolsShown
 qml Telemetry.UX FileViewer.qml property bool endpointsShown
 qml Telemetry.UX FileViewer.qml property bool low
@@ -2187,7 +2190,9 @@ qml Telemetry.UX FileViewer.qml signal cancelRequested()
 qml Telemetry.UX FileViewer.qml signal closeRequested()
 qml Telemetry.UX FileViewer.qml signal copySaved(string localFile)
 qml Telemetry.UX FileViewer.qml signal downloadRequested()
+qml Telemetry.UX FileViewer.qml signal earlierRequested()
 qml Telemetry.UX FileViewer.qml signal endpointRequested(string path, string place)
+qml Telemetry.UX FileViewer.qml signal menuOpening()
 qml Telemetry.UX FileViewer.qml signal openExternallyRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal programRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal reloadRequested()
@@ -3062,6 +3067,7 @@ qmldir Telemetry internal FileTab FileTab.qml
 qmldir Telemetry internal FilesArea FilesArea.qml
 qmldir Telemetry internal FilesCut FilesCut.qml
 qmldir Telemetry internal FilesDownload FilesDownload.qml
+qmldir Telemetry internal FilesEarlier FilesEarlier.qml
 qmldir Telemetry internal FilesLastLine FilesLastLine.qml
 qmldir Telemetry internal FilesLeaving FilesLeaving.qml
 qmldir Telemetry internal FilesNow FilesNow.qml

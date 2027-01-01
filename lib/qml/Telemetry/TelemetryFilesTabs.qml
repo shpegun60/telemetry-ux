@@ -6,6 +6,7 @@
 // - The tab with the mark, the file that is shown, the file a key acts on and the one chosen in the list are always one.
 // - The device's file never takes the place of a copy that was changed on this computer: it opens beside it, and a line
 //   over it has the two ways on.
+// - What is kept of a file, as the device had it before and as somebody wrote it there, is looked at from its menu, and made the copy again.
 // - Where the session allows changes a copy is changed here too, and written to the device: Edit, Save and Write on its line.
 //   Its window asks before it closes over edits that are not saved, or in the middle of a write.
 // - Ctrl+Tab goes round and Ctrl+W closes while the keys are in here; F6 goes to the list and back.
@@ -109,6 +110,27 @@ ThemedPane {
     Timer { id: agreeing; interval: 0; onTriggered: own.agree() }
     Timer { id: looking; interval: 0; onTriggered: own.look() }
     Timer { id: showing; interval: 0; onTriggered: if (own.at >= 0) strip.show(tabs.itemAt(own.at)) }
+    Timer {
+        id: earlierOver
+        property string place: ""
+        interval: 0
+        onTriggered: {
+            const of = place
+            place = ""
+            earlier.look(of)
+        }
+    }
+    // The tab that somebody pressed something in goes a turn later.
+    Timer {
+        id: leaving
+        property string place: ""
+        interval: 0
+        onTriggered: {
+            const row = own.opened ? own.opened.rowOf(place) : -1
+            if (row >= 0)
+                own.opened.close(row)
+        }
+    }
     Timer {
         id: reopening
         property string place: ""
@@ -243,9 +265,9 @@ ThemedPane {
             else if (Panels.listsOf(files).length === 0 && page.reloadable && files.list.selectedCount <= 1)
                 files.list.selectOnly(files.list.indexOfPath(page.content.devicePath))
             const facts = own.facts[page.content.localFile]
-            if (facts && facts.beside && facts.changed !== 0 && !page.told) {
+            if (facts && (page.kept.is || facts.beside && facts.changed !== 0) && !page.told) {
                 page.told = true
-                panel.Accessible.announce(noteOf(facts, page.content.localFile))
+                panel.Accessible.announce(page.kept.is ? page.kept.words : noteOf(facts, page.content.localFile))
             }
         }
         function look() {
@@ -259,6 +281,45 @@ ThemedPane {
         }
         // Of the device's file beside a copy: what is another in the copy, by its values where that can be seen at once. And that
         // the copy may be another device's, where this one does not say which one it is.
+        // One that is kept of before: when the device had it; of what a person wrote, that the device has another one since. Then what is another in the copy.
+        function keptOf(facts, place) {
+            if (!facts.yours && (!facts.beside || facts.latest))
+                return { is: false, same: false, words: "" }
+            const it = files.difference(place), values = Panels.differs(it, true)
+            const at = facts.yours ? "" : Panels.exactTime(timeOf(place))
+            return { is: true, same: it.same === true,
+                     words: (facts.yours ? qsTr("You wrote this to the device, and the device has another one now.") : at.length > 0 ? qsTr("The device had this at %1.").arg(at) : qsTr("The device had this before."))
+                            + (it.same ? " " + qsTr("Your copy on this computer is the same.") : values.length > 0 ? " " + values + "." : "") }
+        }
+        // The place of the copy that something kept belongs to.
+        function homeOf(place) { return place.replace(/\/(device|your) versions\/[^\/]*\//, "/") }
+        // The one that this was said of last, until it is saved or taken back.
+        property var taken: null
+        property string takenWords: ""
+        function timeOf(place) { return files.versionsOf(place).find(each => each.file === place)?.at ?? null }
+        function openEarlier(place) {
+            const row = opened.open(place)
+            if (row < 0)
+                return
+            at = row
+            toFront()
+        }
+        // It is the copy's bytes now, not saved, and its own tab has nothing more to say.
+        function takeBack(place, facts) {
+            notice.close()
+            if (!files.takeBack(place)) {
+                say(false)
+                return
+            }
+            openCopy({ copy: facts.now ?? facts.copy, path: facts.path })
+            const viewer = panel.current, history = viewer.content.history, step = history.undoSerial
+            notice.say(facts.yours ? qsTr("Your copy is what you wrote before. It is not saved yet.") : qsTr("Your copy is what the device had before. It is not saved yet."),
+                       qsTr("Undo"), () => { if (history.undoSerial === step) viewer.undo(true) })
+            taken = viewer.content
+            takenWords = notice.said
+            leaving.place = place
+            leaving.start()
+        }
         function noteOf(facts, place) {
             const it = files.difference(place)
             if (it.same)
@@ -530,6 +591,12 @@ ThemedPane {
                 page.viewer.mode = view
             toFront()
         }
+        // Once the menu that it was asked from has gone, and given the keys back.
+        function showEarlier(place) {
+            earlierOver.place = place
+            if (!menu.visible)
+                earlierOver.start()
+        }
         function menuOver(row, x, y) {
             const tab = row >= 0 ? tabs.itemAt(row) : null
             if (!tab)
@@ -556,12 +623,27 @@ ThemedPane {
                 return
             // A question that was put away is no news.
             if (problem.length === 0)
-                notice.close()
+                notice.pass()
             else if (problem !== qsTranslate("telemetry::ux::TelemetryFiles", "Cancelled"))
                 notice.say(problem, "", null, { failed: true })
         }
         function onWritingChanged() { ++own.asked }
         function onStateChanged() { ++own.asked }
+        // Read again, and the device has forgotten what was written to it: the copy is the device's now, and that one lies apart.
+        function onVersionKept(path, file) {
+            if (own.opened && panel.files.factsOf(file).yours)
+                notice.say(qsTr("The device has another %1 than you wrote to it. Yours is kept.").arg(Panels.nameOf(path)), qsTr("Open yours"), () => own.openEarlier(file), { lasting: true })
+        }
+    }
+    Connections {
+        target: own.taken
+        function onEditChanged() {
+            if (own.taken.modified)
+                return
+            own.taken = null
+            if (notice.said === own.takenWords)
+                notice.close()
+        }
     }
     Connections {
         target: own.opened ? panel.files.transfers : null
@@ -669,10 +751,10 @@ ThemedPane {
                                 void own.turn
                                 for (let row = 0; row < tabs.count; ++row) {
                                     const other = tabs.itemAt(row)
-                                    if (!other || other === tab || other.plain !== plain || other.whole === whole && (facts.beside || other.facts.beside))
+                                    if (!other || other === tab || other.plain !== plain)
                                         continue
-                                    // It says itself whose it is.
-                                    if (facts.yours || other.facts.yours)
+                                    // What is kept of this very file says itself what it is.
+                                    if ((facts.beside || facts.yours || other.facts.beside || other.facts.yours) && own.homeOf(other.place) === own.homeOf(place))
                                         continue
                                     if (devicePath.length > 0 && other.devicePath.length === 0)
                                         return qsTr("device")
@@ -683,7 +765,8 @@ ThemedPane {
                                 }
                                 return ""
                             }
-                            readonly property string whose: !content ? "" : facts.yours ? (own.wide && content.loaded ? qsTr("yours, %1").arg(Panels.timeText(content.savedAt)) : qsTr("yours")) : facts.beside ? (own.wide && content.loaded ? qsTr("device, %1").arg(Panels.timeText(content.savedAt)) : qsTr("device"))
+                            readonly property string whose: !content ? "" : facts.yours ? (own.wide && content.loaded ? qsTr("yours, %1").arg(Panels.timeText(content.savedAt)) : qsTr("yours"))
+                                                          : facts.beside && !facts.latest ? (own.wide ? qsTr("before, %1").arg(Panels.timeText(own.timeOf(place))) : qsTr("before")) : facts.beside ? (own.wide && content.loaded ? qsTr("device, %1").arg(Panels.timeText(content.savedAt)) : qsTr("device"))
                                                           : paired ? qsTr("your copy") : ""
                             // Read behind another: how far.
                             readonly property string far: loading && !front && content && content.progress > 0 ? qsTr("%L1 %").arg(Math.round(content.progress * 100)) : ""
@@ -693,7 +776,7 @@ ThemedPane {
                             suffix: far.length > 0 ? far : [where, whose].filter(part => part.length > 0).join(", ")
                             Accessible.name: uploads ? qsTr("%1, being written to the device").arg(plain)
                                            : edited ? qsTr("%1, not saved").arg(plain) : facts.outside ? qsTr("%1, not the file on the disk").arg(plain)
-                                           : facts.beside ? qsTr("%1, the device's file").arg(plain) : paired ? qsTr("%1, your copy, changed").arg(plain)
+                                           : facts.beside && !facts.latest ? qsTr("%1, what the device had before").arg(plain) : facts.beside ? qsTr("%1, the device's file").arg(plain) : paired ? qsTr("%1, your copy, changed").arg(plain)
                                            : facts.yours ? qsTr("%1, what you wrote to the device before").arg(plain)
                                            : where.length > 0 ? qsTr("%1, in %2").arg(plain).arg(where) : plain
                             // In a low window the words of the line at the file's foot are here.
@@ -841,6 +924,9 @@ ThemedPane {
                     readonly property bool mine: !!facts.here
                     // Changed here. Not the device's own file beside a copy, nor what lies apart.
                     readonly property bool editable: panel.toolsShown && !!panel.files && panel.files.writes && !facts.beside && !facts.yours
+                    readonly property var kept: { void own.facts; return own.keptOf(facts, content ? content.localFile : "") }
+                    // A copy may be changed: always in a window with tools of its own, for that one says so.
+                    readonly property bool changes: !panel.toolsShown || !!panel.files && panel.files.writes
                     // Said to a screen reader; to be given to another program once it is read; read before, so Cancel leaves it.
                     property bool told: false
                     property bool outside: false
@@ -850,7 +936,7 @@ ThemedPane {
                     spacing: 0
                     FileNote {
                         objectName: "fileNote"
-                        visible: !!page.facts.beside && page.facts.changed !== 0
+                        visible: !!page.facts.latest && page.facts.changed !== 0
                         Layout.fillWidth: true
                         words: visible ? own.noteOf(page.facts, page.content.localFile) : ""
                         links: !visible ? [] : [{ text: qsTr("Open your copy"), name: "fileNoteOpenCopy", run: () => own.openCopy(page.facts) }]
@@ -859,13 +945,15 @@ ThemedPane {
                                    own.say(panel.files.replaceCopy(page.facts.path))
                                } }] : [])
                     }
-                    // Written to a device that has another one since: it lies apart, and is a person's.
+                    // Kept of before: written to a device that has another one since, or had by it. It lies apart, and can be the copy again.
                     FileNote {
-                        objectName: "fileNoteYours"
-                        visible: !!page.facts.yours
+                        objectName: page.facts.yours ? "fileNoteYours" : "fileNoteEarlier"
+                        visible: page.kept.is
                         Layout.fillWidth: true
-                        words: qsTr("You wrote this to the device, and the device has another one now.")
-                        links: visible ? [{ text: qsTr("Open the device's file"), name: "fileNoteYoursOpen", run: () => own.openCopy({ copy: page.facts.now, path: page.facts.path }) }] : []
+                        words: page.kept.words
+                        links: !visible ? [] : (page.changes && !page.kept.same ? [{ text: qsTr("Make it your copy"), name: "fileNoteTakeBack", run: () => own.takeBack(page.content.localFile, page.facts) }] : [])
+                               .concat(page.facts.yours ? [{ text: qsTr("Open the device's file"), name: "fileNoteYoursOpen", run: () => own.openCopy({ copy: page.facts.now, path: page.facts.path }) }]
+                                                        : [{ text: qsTr("Open your copy"), name: "fileNoteEarlierOpen", run: () => own.openCopy(page.facts) }])
                     }
                     FileNote {
                         objectName: "fileChangedOutside"
@@ -894,7 +982,7 @@ ThemedPane {
                         editToolsShown: page.editable
                         undoOffered: panel.takesUndoKey
                         menuButtonShown: panel.toolsShown
-                        downloadOffered: panel.toolsShown
+                        downloadOffered: panel.toolsShown && !page.kept.is
                         changesOffered: !panel.toolsShown || page.editable
                         reloadAsks: false
                         saveFolder: panel.toolsShown ? panel.files.saveFolder : ""
@@ -913,6 +1001,8 @@ ThemedPane {
                         writeBlocked: { void (page.content && page.content.modified); return writeOffered && page.visible ? own.whyNot(page.content) : "" }
                         onWriteRequested: own.write(page.content)
                         onReloadRequested: own.readAgain(page.index)
+                        onMenuOpening: earlierOffered = panel.files.versionsOf(page.content.localFile).length > 0
+                        onEarlierRequested: own.showEarlier(page.content.localFile)
                         onCopySaved: file => panel.files.saveFolder = String(panel.files.transfers.urlOfLocalFile(file)).replace(/\/[^\/]*$/, "")
                         onShowInFolderRequested: own.showInFolder()
                         onOpenExternallyRequested: place => own.openOutside(place)
@@ -957,8 +1047,16 @@ ThemedPane {
         readonly property bool busy: own.uploads(content)
         // What is shown is from before, and is no one's edit any more.
         readonly property bool older: !!content && !content.modified && !!own.facts[content.localFile]?.outside
-        onClosed: own.toFront()
-        onAboutToShow: own.wake()
+        property bool kept: false
+        onClosed: {
+            own.toFront()
+            if (earlierOver.place.length > 0)
+                earlierOver.start()
+        }
+        onAboutToShow: {
+            own.wake()
+            kept = !!content && panel.files.versionsOf(content.localFile).length > 0
+        }
         MenuItem { objectName: "fileTabMenuClose"; text: qsTr("&Close\tCtrl+W"); onTriggered: own.close(own.rows(row => row === own.at)) }
         MenuItem {
             objectName: "fileTabMenuCloseOthers"
@@ -1025,6 +1123,13 @@ ThemedPane {
             onTriggered: menu.viewer.askRestore()
         }
         MenuItem {
+            objectName: "fileTabMenuEarlier"
+            visible: menu.kept
+            height: visible ? implicitHeight : 0
+            text: qsTr("Earlier versio&ns…")
+            onTriggered: own.showEarlier(menu.content.localFile)
+        }
+        MenuItem {
             objectName: "fileTabMenuDiscard"
             visible: !!menu.content && menu.content.modified
             height: visible ? implicitHeight : 0
@@ -1058,6 +1163,13 @@ ThemedPane {
             enabled: !!menu.viewer && menu.viewer.ready
             onTriggered: own.openOutside(menu.viewer.content.localFile)
         }
+    }
+    FilesEarlier {
+        id: earlier
+        files: panel.files
+        onChosen: place => own.openEarlier(place)
+        onFolderAsked: place => own.openOutside(place.replace(/\/[^\/]*$/, ""))
+        onClosed: own.toFront()
     }
     UnsavedChangesDialog { id: unsaved; objectName: "fileTabsUnsaved" }
     FilesDownload {

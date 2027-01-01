@@ -5,14 +5,14 @@
 set_source_files_properties(ConnectionMemory.js LogPanels.js FilesPanels.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 # The panels' own parts: only this module's files name them.
 set(_own_parts ArrayChooser.qml LogLastLine.qml LogList.qml LogRow.qml MoreButton.qml PanelHeader.qml PanelNotice.qml
-    ProblemRow.qml FileNote.qml FileTab.qml FilesArea.qml FilesCut.qml FilesDownload.qml FilesLastLine.qml FilesLeaving.qml FilesNow.qml FilesQuestion.qml
-    FilesTools.qml FilesUnset.qml FilesWrite.qml)
+    ProblemRow.qml FileNote.qml FileTab.qml FilesArea.qml FilesCut.qml FilesDownload.qml FilesEarlier.qml FilesLastLine.qml FilesLeaving.qml FilesNow.qml
+    FilesQuestion.qml FilesTools.qml FilesUnset.qml FilesWrite.qml)
 set_source_files_properties(${_own_parts} PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 # What this module has of its own beside the types above: the log and the problems in a window.
 set(_log_panels TelemetryLogPanel.qml TelemetryProblemsPanel.qml TelemetryProblemsButton.qml LogLastLine.qml LogList.qml LogRow.qml
     MoreButton.qml PanelHeader.qml PanelNotice.qml ProblemRow.qml LogPanels.js)
 # And the device's files: their list, and those that are opened from it.
-set(_file_panels TelemetryFilesPanel.qml TelemetryFilesTabs.qml FileNote.qml FileTab.qml FilesArea.qml FilesCut.qml FilesDownload.qml FilesLastLine.qml FilesLeaving.qml
+set(_file_panels TelemetryFilesPanel.qml TelemetryFilesTabs.qml FileNote.qml FileTab.qml FilesArea.qml FilesCut.qml FilesDownload.qml FilesEarlier.qml FilesLastLine.qml FilesLeaving.qml
     FilesNow.qml FilesQuestion.qml FilesTools.qml FilesUnset.qml FilesWrite.qml FilesPanels.js)
 qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry VERSION 1.0

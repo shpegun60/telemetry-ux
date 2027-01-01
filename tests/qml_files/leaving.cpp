@@ -287,6 +287,117 @@ void ownUndo()
 	CHECK(!content->modified() && shown.root->property("told").toStringList() == QStringList{QStringLiteral("router")} && shown.quiet());
 }
 
+// ---- what is kept of before ----
+void earlier()
+{
+	Shown shown(row, {.who = Who::Store, .more = changes});
+	auto* content = opens(shown, files::plan);
+	const auto file = copyIn(shown, files::plan);
+	const auto old = files::read(file);
+	const QString item = QStringLiteral("Earlier versions…");
+	CHECK(!menuOf(shown, true).contains(item) && !menuOf(shown, false).contains(item));
+	// One limit is another, written, and the device has forgotten it.
+	const auto at = old.indexOf("22.0") + 3;
+	content->setEditing(true);
+	CHECK(content->overwrite(at, "7") && content->save().isEmpty());
+	const auto mine = files::read(file);
+	CHECK(await([&] { return shown.item("fileViewerWrite")->isEnabled(); }));
+	shown.click("fileViewerWrite");
+	CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+	shown.click("filesQuestionWrite");
+	CHECK(shown.idle() && await([&] { return shown.address.held(Who::Store, files::plan) == mine; }) && !shown.item("fileTabsNotice"));
+	auto his = old;
+	his[at] = '5';
+	shown.address.puts(Who::Store, files::plan, his);
+	shown.key(Qt::Key_R, Qt::ControlModifier);
+	CHECK(shown.idle() && await([&] { return shown.item("fileTabsNotice"); }) && files::read(file) == his);
+	std::printf("  %s\n", qPrintable(shown.text("fileTabsNotice", "said")));
+	CHECK(shown.text("fileTabsNotice", "said") == QStringLiteral("The device has another plan.csv than you wrote to it. Yours is kept."));
+	shown.picture(QStringLiteral("earlier-forgotten"));
+	shown.click("noticeLink");
+	CHECK(await([&] { return shown.item("fileNoteYours"); }) && shown.fileShown()->bytes() == mine && shown.tabs().size() == 2);
+	std::printf("  %s\n", qPrintable(shown.text("fileNoteYours", "words")));
+	CHECK(shown.text("fileNoteYours", "words").contains(QStringLiteral(" in this one, ")) && !shown.item("hexEdit") && !shown.item("fileViewerWrite"));
+	shown.picture(QStringLiteral("earlier-yours"));
+	// The copy again: in front, not saved, and its own tab is gone. The line's Undo takes it back.
+	const auto written = shown.address.written();
+	shown.click("fileNoteTakeBack");
+	CHECK(await([&] { return shown.tabs().size() == 1 && shown.fileShown() == content; }) && content->modified() && content->bytes() == mine && files::read(file) == his);
+	CHECK(shown.text("fileTabsNotice", "said") == QStringLiteral("Your copy is what you wrote before. It is not saved yet.") && shown.tabNames().value(0).startsWith(QStringLiteral("plan.csv ●")));
+	// Its values are shown at once.
+	const auto says = [&](const char* value) {
+		QStringList all;
+		checks::collect(shown.viewer(), all);
+		return all.contains(QLatin1String(value));
+	};
+	CHECK(await([&] { return says("22.7") && !says("22.5"); }));
+	shown.picture(QStringLiteral("earlier-again"));
+	shown.click("noticeLink");
+	CHECK(!content->modified() && content->bytes() == his && !shown.item("fileTabsNotice") && await([&] { return says("22.5") && !says("22.7"); }));
+	// From the menus: the list, with what the device had, and with the keys.
+	CHECK(menuOf(shown, true).contains(item) && menuOf(shown, false).contains(item));
+	bool dots = false;
+	const auto list = [&] {
+		// From the one menu and from the other, by turns.
+		dots = !dots;
+		if (dots)
+			shown.click("fileViewerMore");
+		else
+			shown.press(shown.tabs()[0], Qt::RightButton);
+		auto* menu = dots ? shown.viewer()->findChild<QObject*>(QStringLiteral("fileViewerMenu")) : shown.root->findChild<QObject*>(QStringLiteral("fileTabMenu"));
+		CHECK(menu && await([&] { return menu->property("opened").toBool(); }));
+		QMetaObject::invokeMethod(dots ? shown.viewer()->findChild<QObject*>(QStringLiteral("fileViewerEarlier")) : shown.root->findChild<QObject*>(QStringLiteral("fileTabMenuEarlier")), "triggered");
+		QMetaObject::invokeMethod(menu, "close");
+		CHECK(await([&] { return !menu->property("visible").toBool() && shown.item("filesEarlierList"); }));
+		(void)shown.awake();
+		CHECK(await([&] { return shown.item("filesEarlierList") && shown.item("filesEarlierList")->hasActiveFocus(); }));
+		QStringList out;
+		for (auto* each : shown.items("filesEarlierRow"))
+			out << each->property("text").toString();
+		return out;
+	};
+	auto rows = list();
+	std::printf("  %s\n", qPrintable(rows.join(QStringLiteral(" | "))));
+	QStringList words;
+	checks::collect(shown.item("filesEarlierList"), words);
+	CHECK(words.filter(QStringLiteral("as you wrote it")).size() >= 1);
+	CHECK(rows.size() == 2 && rows.filter(QStringLiteral(", as you wrote it")).size() == 1 && rows.filter(QStringLiteral(", as the device had it")).size() == 1);
+	shown.picture(QStringLiteral("earlier-list"));
+	shown.key(Qt::Key_Escape);
+	CHECK(await([&] { return !shown.item("filesEarlierList"); }) && shown.keysIn(shown.viewer()));
+	rows = list();
+	if (!rows[0].endsWith(QStringLiteral("as the device had it")))
+		shown.key(Qt::Key_Down);
+	shown.key(Qt::Key_Return);
+	CHECK(await([&] { return shown.item("fileNoteEarlier"); }) && shown.fileShown()->bytes() == old);
+	std::printf("  %s\n", qPrintable(shown.text("fileNoteEarlier", "words")));
+	CHECK(shown.text("fileNoteEarlier", "words").startsWith(QStringLiteral("The device had this at ")) && !shown.item("fileNote") && !shown.item("fileNoteReplace"));
+	shown.picture(QStringLiteral("earlier-devices"));
+	shown.click("fileNoteTakeBack");
+	CHECK(await([&] { return shown.fileShown() == content; }) && content->bytes() == old);
+	shown.key(Qt::Key_S, Qt::ControlModifier);
+	CHECK(files::read(file) == old && shown.address.written() == written && shown.address.held(Who::Store, files::plan) == his && !shown.item("fileTabsNotice"));
+	// The same as the copy: there is nothing to make.
+	(void)list();
+	shown.press(shown.items("filesEarlierRow")[rows[0].endsWith(QStringLiteral("as the device had it")) ? 0 : 1]);
+	CHECK(await([&] { return shown.item("fileNoteEarlier"); }) && shown.text("fileNoteEarlier", "words").endsWith(QStringLiteral(" Your copy on this computer is the same.")) && !shown.item("fileNoteTakeBack"));
+	shown.click("fileNoteEarlierOpen");
+	CHECK(await([&] { return shown.fileShown() == content; }));
+	// As narrow as it gets; and where the program does not change the device it is looked at.
+	shown.size(320, 480);
+	(void)list();
+	for (const char* each : {"filesEarlierWords", "filesEarlierFolder", "filesEarlierCancel"}) {
+		auto* at_ = shown.item(each);
+		CHECK(at_ && QRectF(0, 0, 320, 480).contains(at_->mapRectToScene(QRectF(0, 0, at_->width(), at_->height()))));
+	}
+	shown.picture(QStringLiteral("earlier-list-narrow"));
+	shown.press(shown.items("filesEarlierRow")[rows[0].endsWith(QStringLiteral("as you wrote it")) ? 0 : 1]);
+	CHECK(await([&] { return shown.item("fileNoteTakeBack"); }));
+	shown.picture(QStringLiteral("earlier-narrow"));
+	shown.session->setAllowChanges(false);
+	CHECK(await([&] { return !shown.item("fileNoteTakeBack"); }) && shown.item("fileNoteYours") && shown.quiet());
+}
+
 // ---- a window that closes over edits ----
 void leaves()
 {
@@ -697,6 +808,6 @@ void leavesWriting()
 
 const std::vector<std::pair<const char*, void (*)()>>& files::leavingScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}, {"panel-leaves-gone", leavesGone}, {"panel-two-devices", twoDevices}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"panel-edits", edits}, {"panel-own-undo", ownUndo}, {"panel-own-write", ownWrite}, {"panel-earlier", earlier}, {"panel-leaves", leaves}, {"panel-leaves-one", leavesOne}, {"panel-leaves-writing", leavesWriting}, {"panel-leaves-gone", leavesGone}, {"panel-two-devices", twoDevices}};
 	return all;
 }

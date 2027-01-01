@@ -1818,8 +1818,9 @@ void looks(Shown& shown, const QString& state, int& texts)
 	};
 	// Under a question the rest is dimmed.
 	auto* overlay = shown.item("filesQuestionWords");
-	if (!overlay)
-		overlay = shown.item("filesCutWords");
+	for (const char* const each : {"filesCutWords", "filesEarlierWords"})
+		if (!overlay)
+			overlay = shown.item(each);
 	for (const auto* each : shown.root->findChildren<QObject*>(QStringLiteral("filesLeavingEdits")))
 		if (each->property("opened").toBool())
 			overlay = each->property("contentItem").value<QQuickItem*>();
@@ -1985,6 +1986,19 @@ void statesOf(const QString& name, int width, double body)
 		asks("filesQuestionOpen");
 		looks(shown, state("write-changed"), texts);
 		shown.key(Qt::Key_Escape);
+		// What is kept: the list, and one of them.
+		CHECK(shown.files->openBeside(files::plan) && shown.idle() && await([&] { return shown.item("fileNote"); }));
+		QMetaObject::invokeMethod(shown.viewer(), "earlierRequested");
+		CHECK(await([&] { return shown.item("filesEarlierWords"); }));
+		looks(shown, state("earlier-list"), texts);
+		shown.key(Qt::Key_Return);
+		CHECK(await([&] { return shown.item("fileNoteEarlier"); }));
+		shown.viewer()->setProperty("mode", QStringLiteral("text"));
+		looks(shown, state("earlier"), texts);
+		shown.click("fileNoteTakeBack");
+		CHECK(await([&] { return shown.item("fileTabsNotice"); }));
+		shown.viewer()->setProperty("mode", QStringLiteral("text"));
+		looks(shown, state("earlier-again"), texts);
 		CHECK(shown.quiet());
 	}
 	{

@@ -423,6 +423,70 @@ void writeGoodbye()
 	std::printf("  %d handlers acted\n", acted);
 	CHECK(acted >= 50);
 }
+// What is kept of a file can be the copy again: an edit in its tab, which Undo takes back, and nothing goes to a device by it.
+void backAgain()
+{
+	Writer p;
+	CHECK(p.joins());
+	const auto copy = p.copy(note), root = p.files.folder() + QLatin1Char('/') + p.folder();
+	const auto first = bytesOf(Who::Store, note);
+	CHECK(p.files.versionsOf(copy).isEmpty());
+	// Written, forgotten by the device at its restart, and read again.
+	const auto mine = p.edits(note, '#');
+	CHECK(p.files.write(note) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, note) == mine);
+	p.address.restart(Who::Store);
+	CHECK(p.closes() && p.joins() && p.files.open(note) && p.idle() && files::read(copy) == first);
+	const auto versions = p.files.versionsOf(copy);
+	QString yours, theirs;
+	for (const auto& each : versions) {
+		const auto it = each.toMap();
+		(it.value(QStringLiteral("yours")).toBool() ? yours : theirs) = it.value(QStringLiteral("file")).toString();
+		const auto at = it.value(QStringLiteral("at")).toDateTime();
+		CHECK(at.isValid() && std::abs(at.secsTo(QDateTime::currentDateTime())) < 60 && it.value(QStringLiteral("size")).toLongLong() == first.size());
+	}
+	CHECK(versions.size() == 2 && files::read(yours) == mine && files::read(theirs) == first && p.files.versionsOf(yours) == versions);
+	const auto written = p.address.written();
+	auto* content = p.files.opened()->contentFor(copy);
+	CHECK(content && p.files.takeBack(yours) && content->modified() && content->bytes() == mine && files::read(copy) == first && p.files.problem().isEmpty());
+	CHECK(content->history()->undoText() == QStringLiteral("Take back what you wrote, in note.txt") && content->history()->undo() && !content->modified() && content->bytes() == first);
+	// Over edits that are not saved: they are the step before.
+	content->setEditing(true);
+	CHECK(content->overwrite(0, "EDIT") && p.files.takeBack(yours) && content->bytes() == mine && content->history()->undo() && content->bytes().startsWith("EDIT") && content->history()->redo());
+	CHECK(content->save().isEmpty() && files::read(copy) == mine && files::read(yours) == mine && p.address.written() == written);
+	// Another program wrote into the copy, and the window did not see it yet: Undo leads to that.
+	auto theirs2 = mine;
+	theirs2[1] = '~';
+	const auto savedAt = content->savedAt();
+	CHECK(files::write(copy, theirs2));
+	// In the same step of the disk's clock.
+	if (QFile same(copy); same.open(QIODevice::ReadWrite))
+		CHECK(same.setFileTime(savedAt, QFileDevice::FileModificationTime));
+	CHECK(QFileInfo(copy).lastModified() == savedAt && p.files.takeBack(theirs) && content->bytes() == first && content->history()->undo() && content->bytes() == theirs2 && !content->modified());
+	// And back to the device as ever: asked.
+	CHECK(p.files.takeBack(yours) && p.files.write(note) && p.asksToWrite() && p.address.written() == written && p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, note) == mine);
+	// Not open: it is opened for it. Of a device that is not the one there: its own copy, and nobody else's.
+	p.files.opened()->close(p.files.opened()->rowOf(copy));
+	CHECK(p.turns(Who::OtherStore) && p.files.open(note) && p.idle());
+	const auto other = files::read(p.copy(note));
+	const auto sent = p.address.written();
+	CHECK(p.files.takeBack(theirs) && p.files.opened()->contentFor(copy)->bytes() == first && files::read(p.copy(note)) == other && !p.files.opened()->contentFor(p.copy(note))->modified());
+	QTest::qWait(100);
+	CHECK(p.address.written() == sent && p.files.question().isEmpty());
+	// What cannot be, and why.
+	const auto no = [&](const QString& file, const char* why) {
+		const bool so = !p.files.takeBack(file) && p.files.problem().contains(QLatin1String(why));
+		if (!so)
+			std::printf("  %s: %s\n", why, qPrintable(p.files.problem()));
+		return so;
+	};
+	CHECK(no(theirs, "the same already") && no(copy, "none of the earlier files") && no(p.dir.filePath(QStringLiteral("x.txt")), "none of the earlier files"));
+	CHECK(files::write(theirs, first + "longer") && no(theirs, "cannot change the size of a file"));
+	const auto made = root + QStringLiteral("/device versions/2026-01-01 00-00-00/telemetry/descriptor.bin"), descriptor = root + QStringLiteral("/telemetry/descriptor.bin");
+	CHECK(QDir().mkpath(QFileInfo(made).absolutePath()) && QDir().mkpath(QFileInfo(descriptor).absolutePath()) && files::write(made, "one") && files::write(descriptor, "two") && no(made, "nobody changes that file here") && files::read(descriptor) == "two");
+	p.files.opened()->close(p.files.opened()->rowOf(copy));
+	const auto count = p.files.versionsOf(copy).size();
+	CHECK(QFile::remove(copy) && no(yours, "no copy of it on this computer") && QFile::remove(yours) && p.files.versionsOf(copy).size() == count - 1);
+}
 
 // What the review of this found, each as it was found (1 to 6).
 
@@ -1174,6 +1238,6 @@ void writeElsewhere()
 const std::vector<std::pair<const char*, void (*)()>>& files::writeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}, {"write-goodbye", writeGoodbye},
-	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
+	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-back-again", backAgain}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
 	return all;
 }

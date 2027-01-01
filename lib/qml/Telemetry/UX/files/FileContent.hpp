@@ -420,6 +420,9 @@ public:
 	// or off; saved like any edit. Empty when done; otherwise why not (not
 	// known, another size, nothing differs).
 	Q_INVOKABLE QString restoreReference();
+	// Other bytes in the place of all of them, as one step to undo that text names; saved like any edit. For a host that has an earlier version of this
+	// file. Empty when done; otherwise why not, the end of a sentence. May still change.
+	QString takeBytes(const QByteArray& bytes, const QString& text);
 	// Looks for the reference again - the device's bytes kept anew after this
 	// copy was written to the device - without reading the copy again.
 	Q_INVOKABLE void refreshReference();

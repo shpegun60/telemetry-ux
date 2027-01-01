@@ -172,6 +172,12 @@ public:
 	// What is kept on this computer of the earlier files of the device that is connected: `folder`, the `count` of the files and their `size` together. Each write keeps one, and
 	// nobody but a person takes them away.
 	Q_INVOKABLE QVariantMap keptFiles() const;
+	// What is kept of one file, by its copy or by one of these: { file, at, size, yours }, the newest first. `at` is when the device had it; `yours`, that a person wrote it
+	// there, and the device had another one afterwards. Of whichever device the copy is.
+	Q_INVOKABLE QVariantList versionsOf(const QString& file) const;
+	// Makes one of them the copy again: as an edit in the tab of the copy, which is opened for it, not saved, and Undo takes it back. Nothing goes to a device by it. False where that
+	// is not to be had, and `problem` says why.
+	Q_INVOKABLE bool takeBack(const QString& file);
 	// The answer to the question of that number; false when it is no longer the one that waits. Where what it was asked about is
 	// another by now, Replace replaces nothing and the question is asked anew. One that is none of its answers is Cancel.
 	Q_INVOKABLE bool answer(int number, telemetry::ux::TelemetryFiles::Answer how);
@@ -181,14 +187,14 @@ public:
 	// Files that wait for the device to say who it is, or for a folder to be named, are not to be opened after all.
 	Q_INVOKABLE void cancelAwaiting();
 	// What a file in `opened` is beside the others: `here`, that it is of the device that is connected; `beside`, that it is the device's own next to a copy that stays, with
-	// that copy's place `copy` and `changed`, how many bytes of it were changed here, edits not saved counted in, -1 where
+	// that copy's place `copy`, `latest`, that it is not an earlier one, and `changed`, how many bytes of it were changed here, edits not saved counted in, -1 where
 	// what the device had is not known, 0 where it is as it was read or is no more; `outside`, that the file on the disk is another by
 	// now, and what is shown is from before, for it has edits not saved, or some that were taken back and can be done again; `downloaded`, that
 	// this is the device's, saved over it, and not another program's; `unsure`, where the connected device does not say which one it is: a sentence that
 	// says so of the copy, when it was read, and where; `yours`, that a person wrote it to the device, which has another one since: `path`, `name`, and `now`, the copy
 	// that took its place. copiesChanged() says when to ask again.
 	Q_INVOKABLE QVariantMap factsOf(const QString& file);
-	// What is another in the copy than in the device's own file `file` beside it, by its values where it is JSON or a table:
+	// What is another in the copy than in the device's own file `file` beside it, or in one that is kept, by its values where it is JSON or a table:
 	// { what, device, yours, more }, "limit", "21.5", "23", and how many others; without `device` or `yours` where only the other
 	// has it. { same } where they are the same by now. Empty where that cannot be said at once.
 	Q_INVOKABLE QVariantMap difference(const QString& file);
@@ -339,7 +345,8 @@ private:
 	void sayAwaiting();
 	// Copies that another program changed while the window did not have the keys: their tabs show what is there now.
 	void follow();
-	void follow(FileContent* content);
+	// Looked into, it is another one too where the time of the two is the same: a disk counts in steps.
+	void follow(FileContent* content, bool looksInto = false);
 	// It has said who it is, or that it says nothing.
 	bool known() const;
 	// It says nothing: its files are kept under where it is connected, and that is no name of a device.

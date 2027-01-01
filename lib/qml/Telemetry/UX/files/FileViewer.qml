@@ -100,6 +100,11 @@ ThemedPane {
     property bool writeOffered: false
     property string writeBlocked: ""
     signal writeRequested()
+    // There are earlier files of this name: an item of the `⋯` menu, and earlierRequested() from it. menuOpening() comes before that menu, for a host that
+    // looks for them only then.
+    property bool earlierOffered: false
+    signal earlierRequested()
+    signal menuOpening()
     // Undo and Redo of the file's bytes in the `⋯` menu: for a window that has no Undo of its own.
     property bool undoOffered: false
     // Its bytes are being edited, or were and are not saved: Ctrl+S saves them then, and Download gives that key up.
@@ -621,6 +626,17 @@ ThemedPane {
         Menu {
             id: moreMenu
             objectName: "fileViewerMenu"
+            // Asked for once it has closed: it gives the keys away as it goes, also those that a dialog has by then.
+            property bool earlier: false
+            onAboutToShow: {
+                earlier = false
+                viewer.menuOpening()
+            }
+            onClosed: {
+                if (earlier)
+                    viewer.earlierRequested()
+                earlier = false
+            }
             MenuItem {
                 objectName: "fileViewerDownloadItem"
                 visible: viewer.downloadOffered
@@ -693,6 +709,13 @@ ThemedPane {
                 height: visible ? implicitHeight : 0
                 text: qsTr("D&iscard the changes…")
                 onTriggered: viewer.askDiscard()
+            }
+            MenuItem {
+                objectName: "fileViewerEarlier"
+                visible: viewer.earlierOffered
+                height: visible ? implicitHeight : 0
+                text: qsTr("Earlier versio&ns…")
+                onTriggered: moreMenu.visible ? moreMenu.earlier = true : viewer.earlierRequested()
             }
             MenuItem {
                 objectName: "fileViewerProgramItem"

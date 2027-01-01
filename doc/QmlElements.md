@@ -678,6 +678,19 @@ Button { text: "Leave"; onClicked: if (tabs.mayClose(() => Qt.exit(3))) Qt.exit(
 
 It is `true` where nothing is lost. Else it asks, and calls the function once it may be.
 
+### What is kept of before
+
+*Earlier versions…* in the `⋯` menu and in the menu of a tab lists what is kept of a file: as the device had it, before a write or when it was read again and was another one, and as you wrote it, where the device has forgotten that. One that is chosen opens in a tab of its own, with what is another in your copy.
+**Make it your copy** puts it in the place of the copy: as an edit that is not saved, which *Undo* takes back. Nothing goes to the device by it; *Write to the device…* asks as ever. It has to be as long as the copy. When a file that is read again takes the place of what you had written there, a line says so, and leads to it.
+
+| Of `TelemetryFiles` | |
+| --- | --- |
+| `versionsOf(file)` | what is kept of a copy, by its place on this computer: `file`, `at`, `size`, and `yours`, that a person wrote it to the device. The newest first |
+| `takeBack(file)` | makes one of them the copy again, as an edit in its tab. `false`, and `problem` says why: another length, no copy there |
+| `keptFiles()` | how many there are of the connected device, and what they take: `folder`, `count`, `size` |
+
+Nobody but you takes them away.
+
 ### A copy back to the device
 
 `Device.files.write("/cfg/settings.csv")`, or *Write to the device…* on the open file, for the device that this copy is of and no other: a window that has a copy in front says which one it means, `write(path, copy)`, and where another device is there nothing is asked and nothing goes. The session has to say `allowChanges: true`, the firmware has to let the file be written, and the copy has to be as long as the device's file. Then
