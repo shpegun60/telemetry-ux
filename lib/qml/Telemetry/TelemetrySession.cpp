@@ -123,12 +123,14 @@ void TelemetrySession::prepare(TelemetryLog* log)
 		if (session_.identityState() == ConnectionSession::IdentityState::Known && !session_.keepsName())
 			DeviceNames::instance().reload();
 	});
-	// The name of another one counts too: two that are called the same have their sign.
+	// The name of another one counts too: two that are called the same have their sign. And one that is
+	// looked for is called as it is called now.
 	connect(&DeviceNames::instance(), &DeviceNames::changed, this, [this] {
-		if (session_.deviceId().isEmpty())
-			return;
-		note();
-		Q_EMIT deviceChanged();
+		const QPointer<TelemetrySession> alive(this);
+		if (!lookingFor().isEmpty())
+			Q_EMIT stateChanged();
+		if (alive && !session_.deviceId().isEmpty())
+			Q_EMIT deviceChanged();
 	});
 	// Before whoever hears of the state: with a device its arrays are there.
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::findArrays);
@@ -546,7 +548,7 @@ bool TelemetrySession::trying() const
 
 QString TelemetrySession::lookingFor() const
 {
-	return again_.looking() && isHere() ? went_ : QString{};
+	return again_.looking() && isHere() ? went() : QString{};
 }
 
 TelemetrySession::Where TelemetrySession::where() const
@@ -695,7 +697,7 @@ bool TelemetrySession::open()
 		return begin();
 	alone_ = false;
 	if (!isHere())
-		went_.clear();
+		forgetWent();
 	// Asked for anew, for another device perhaps: the reason of before is past.
 	lastProblem_.clear();
 	// And stays so while the SDK's session, not asked again yet, still has it.
@@ -829,9 +831,21 @@ void TelemetrySession::note()
 		return;
 	wentFrom_ = askedAt_;
 	// "serial:COM6" is COM6 to a person, "tcp:10.0.0.5:5577" is 10.0.0.5:5577.
-	const auto name = shownName(), target = session_.target();
-	const auto where = target.mid(target.indexOf(QLatin1Char(':')) + 1);
-	went_ = name.isEmpty() ? where : tr("%1 on %2").arg(name, where);
+	const auto target = session_.target();
+	went_ = deviceHere(session_);
+	wentPlace_ = target.mid(target.indexOf(QLatin1Char(':')) + 1);
+}
+
+QString TelemetrySession::went() const
+{
+	const auto name = went_.shown();
+	return name.isEmpty() ? wentPlace_ : tr("%1 on %2").arg(name, wentPlace_);
+}
+
+void TelemetrySession::forgetWent()
+{
+	went_ = {};
+	wentPlace_.clear();
 }
 
 // Whoever breaks off says why. The program itself does not, disconnect() or close() of `connection`:
@@ -841,7 +855,7 @@ void TelemetrySession::ended()
 	const bool was = std::exchange(there_, session_.ready() || session_.filesOnly());
 	if (there_ || !was || !session_.lastError().isEmpty())
 		return;
-	went_.clear();
+	forgetWent();
 	if (reconnect_ != ByInterval)
 		wanted_ = false;
 }
@@ -886,7 +900,7 @@ void TelemetrySession::close()
 		return;
 	sessionLog_->cancelled();
 	wanted_ = false;
-	went_.clear();
+	forgetWent();
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
 	refuse({});

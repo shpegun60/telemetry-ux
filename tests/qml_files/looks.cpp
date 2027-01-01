@@ -6,6 +6,7 @@
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
 #include <Telemetry/UX/DeviceFileLive.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/DeviceTree.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <QtCore/QElapsedTimer>
@@ -214,6 +215,64 @@ void looks()
 		p.address.turn(Who::Store);
 		CHECK(p.closes() && p.joins() && p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true) && p.untouched());
 	}
+}
+
+// A person calls the boards otherwise, here or in another program, while a write is not settled or is asked about: what stays on the screen is of the
+// device, called as it is now, with its ID where another one has that name; and what is said once has the ID.
+void looksNamed()
+{
+	QTemporaryDir own;
+	auto& names = ux::DeviceNames::instance();
+	names.setFile(own.filePath(QStringLiteral("device-names.json")));
+	const auto first = QStringLiteral("S-0001"), second = QStringLiteral("S-0002");
+	const auto calls = [&](const QString& id, const char* name) { return names.setName(id, QString::fromUtf8(name)).isEmpty(); };
+	{
+		Looker p;
+		// Over the copy of the first one, whoever is there.
+		const auto place = p.copy(plan);
+		const auto of = [&](const QString& whose) {
+			const auto wanted = QStringLiteral(" %1 (127.0.0.1:%2), ").arg(whose).arg(p.address.port());
+			const bool good = p.troubles().size() == 1 && p.troubles().value(0).contains(wanted) && p.files.troubleOf(place).value(QStringLiteral("words")) == p.troubles().value(0);
+			if (!good)
+				std::printf("  wanted \"%s\"\n  has    %s\n  over   %s\n", qPrintable(wanted), qPrintable(p.troubles().join(QStringLiteral(" | "))), qPrintable(p.files.troubleOf(place).value(QStringLiteral("words")).toString()));
+			return good;
+		};
+		CHECK(calls(first, "Pump 3") && p.joins());
+		(void)p.cut(Wrong::LosesLater);
+		CHECK(of(QStringLiteral("Pump 3")));
+		// Nobody is there.
+		const auto log = lines(p.session.log());
+		CHECK(calls(first, "Pump 4") && of(QStringLiteral("Pump 4")) && lines(p.session.log()) == log);
+		const auto id = p.trouble().value(QStringLiteral("id")).toString();
+		p.whom = Who::OtherStore;
+		p.address.turn(Who::OtherStore);
+		CHECK(p.joins());
+		CHECK(calls(second, "Pump 3"));
+		std::printf("  %s, \"%s\" is there\n", qPrintable(p.session.connection()->deviceId()), qPrintable(p.files.device()));
+		CHECK(p.files.device() == QStringLiteral("Pump 3") && of(QStringLiteral("Pump 4")));
+		CHECK(calls(second, "Pump 4") && of(QStringLiteral("Pump 4, ID S-0001")));
+		// Said once, and read later.
+		for (const char* way : {"check", "open", "write"}) {
+			CHECK(!p.files.goOn(id, QLatin1String(way)));
+			std::printf("  %s\n", qPrintable(p.files.problem()));
+			CHECK(p.files.problem().contains(QStringLiteral("Pump 4, ID S-0001")) && p.untouched());
+		}
+		CHECK(calls(second, "") && of(QStringLiteral("Pump 4")));
+	}
+	{
+		// The question that is open.
+		Writer p;
+		CHECK(calls(first, "") && p.joins());
+		p.edits(plan, '#');
+		CHECK(p.files.write(plan) && p.asksToWrite() && p.fact("device") == QStringLiteral("Store"));
+		const auto number = p.fact("number");
+		const auto questions = p.asked.size();
+		int told = 0;
+		QObject::connect(&p.files, &Files::stateChanged, &p.files, [&] { ++told; });
+		CHECK(calls(first, "Pump 3") && p.fact("device") == QStringLiteral("Pump 3") && p.fact("number") == number && p.asked.size() == questions && told > 0);
+		CHECK(p.answer(Files::Cancel));
+	}
+	names.setFile({});
 }
 
 // When it does not look by itself, and what makes it stop.
@@ -769,6 +828,6 @@ void looksLate()
 
 const std::vector<std::pair<const char*, void (*)()>>& files::lookScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-times", lookTimes}, {"look-late", looksLate}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-named", looksNamed}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-times", lookTimes}, {"look-late", looksLate}};
 	return all;
 }

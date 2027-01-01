@@ -8,6 +8,7 @@
 #include "TelemetryLog.hpp"
 #include "TelemetrySession.hpp"
 #include <Telemetry/UX/DeviceHere.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
@@ -60,6 +61,7 @@ LostChanges::LostChanges(TelemetrySession& session, ProblemsModel& problems) : s
 	connect(&again_, &QTimer::timeout, this, &LostChanges::read);
 	connect(session.connection(), &ConnectionSession::stateChanged, this, &LostChanges::look);
 	connect(session.connection(), &ConnectionSession::identityChanged, this, &LostChanges::look);
+	connect(&DeviceNames::instance(), &DeviceNames::changed, this, &LostChanges::call);
 	connect(problems_, &ProblemsModel::fixAsked, this, [this](const QString& key) {
 		if (lost_.removeIf([&key](const Lost& each) { return each.key == key; }) && problems_)
 			problems_->withdraw(key);
@@ -165,7 +167,7 @@ void LostChanges::sent(int category, const QString& path, bool asked)
 			if (problems_)
 				problems_->withdraw(key);
 		} else if (less) {
-			put(Lost(lost));
+			put(lost);
 		}
 	}
 }
@@ -196,14 +198,17 @@ void LostChanges::lost(const QString& source, const QString& why, QList<Change> 
 			return;
 	}
 	lost_.append(now);
-	put(now);
+	put(lost_.last());
 	// The connection may be there still: it was this one answer that did not come.
 	if (alive)
 		read();
 }
 
-void LostChanges::put(const Lost& lost)
+void LostChanges::put(Lost& line)
 {
+	line.called = whose(line);
+	// Whoever hears of it may put one away.
+	const Lost lost = line;
 	if (!problems_)
 		return;
 	const auto head = TelemetryLog::tr("%1, %2").arg(whose(lost), when(lost.at));
@@ -227,7 +232,7 @@ void LostChanges::put(const Lost& lost)
 	const QPointer<ProblemsModel> problems = problems_;
 	problems->raiseSaid(key, Severity::Warning, lost.source,
 	                    one ? TelemetryLog::tr("%1: %2, %3").arg(head, lineOf(lost.changes.front()), why)
-	                        : TelemetryLog::tr("%1: %L2 items of a Batch had no reply, %3").arg(head).arg(lost.changes.size()).arg(unnamed(TelemetryLog::tr("they may have run"))),
+	                        : TelemetryLog::tr("%1: %L2 items of a Batch had no reply, %3").arg(head, QLocale().toString(lost.changes.size()), unnamed(TelemetryLog::tr("they may have run"))),
 	                    {}, items);
 	if (problems)
 		problems->offer(key, TelemetryLog::tr("Put away"));
@@ -294,23 +299,36 @@ void LostChanges::look()
 		reading_.clear();
 		again_.stop();
 	}
-	// What was lost on this connection before it had said which one it is, is its. And two boards
-	// of one kind have one name as a rule.
+	const QPointer<LostChanges> alive(this);
+	call();
+	if (alive)
+		read();
+}
+
+void LostChanges::call()
+{
 	const QPointer<LostChanges> alive(this);
 	for (qsizetype at = 0; alive && at < lost_.size(); ++at) {
 		auto& lost = lost_[at];
-		if (lost.connection == connection_ && lost.device.reading && !here_.reading) {
-			lost.device = here_;
-			put(Lost(lost));
-			continue;
+		bool said = false;
+		if (!here_.reading) {
+			// What was lost on this connection before it had said which one it is, is its. And it may have another name of its own by now.
+			if (lost.connection == connection_ && lost.device.reading) {
+				lost.device = here_;
+				said = true;
+			} else if (!lost.device.reading && !lost.device.id.isEmpty()) {
+				if (lost.device.id == here_.id) {
+					lost.device.name = here_.name;
+					lost.device.keeps = here_.keeps;
+				} else if (lost.device.shown() == here_.shown()) {
+					// Two boards of one kind have one name as a rule.
+					lost.byId = true;
+				}
+			}
 		}
-		if (lost.device.reading || lost.byId || here_.reading || lost.device.id.isEmpty() || lost.device.id == here_.id || lost.device.shown() != here_.shown())
-			continue;
-		lost.byId = true;
-		put(Lost(lost));
+		if (said || lost.called != whose(lost))
+			put(lost);
 	}
-	if (alive)
-		read();
 }
 
 // The values of what was written to this very device and not answered, one after another.
@@ -393,7 +411,7 @@ void LostChanges::settle()
 		if (problems_)
 			problems_->resolveWith(lost.key,
 			                       items.size() == 1 ? TelemetryLog::tr("%1: %2 at %3 and had no reply").arg(head, items.front(), when(lost.at))
-			                                         : TelemetryLog::tr("%1: %L2 values that had no reply at %3 were read again").arg(head).arg(items.size()).arg(when(lost.at)),
+			                                         : TelemetryLog::tr("%1: %L2 values that had no reply at %3 were read again").arg(head, QLocale().toString(items.size()), when(lost.at)),
 			                       Severity::Info, items.size() == 1 ? QStringList{} : items);
 		if (!alive)
 			return;

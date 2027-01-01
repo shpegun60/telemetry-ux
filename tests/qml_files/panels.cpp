@@ -4,6 +4,7 @@
 #include "../support/PlainContrast.hpp"
 #include "Shown.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/FileContent.hpp>
 #include <QtCore/QDir>
@@ -1336,6 +1337,18 @@ void writes()
 	      said().endsWith(QStringLiteral(". The whole file, 4.9\u00a0KiB, goes to Store (127.0.0.1:%1), as /cfg/plan.csv. What the device has now is kept on this computer.").arg(shown.address.port())));
 	CHECK(shown.item("filesQuestionCancel")->hasActiveFocus() && !shown.item("filesQuestionOver"));
 	shown.picture(QStringLiteral("write"));
+	// Its device is called otherwise while that is asked: the same question, with the name that it has now, whatever signs are in that.
+	{
+		QTemporaryDir own;
+		auto& names = ux::DeviceNames::instance();
+		names.setFile(own.filePath(QStringLiteral("device-names.json")));
+		const auto done = qScopeGuard([&] { names.setFile({}); });
+		CHECK(names.setName(QStringLiteral("S-0001"), QStringLiteral("Pump %1 %2")).isEmpty());
+		std::printf("  %s\n", qPrintable(said()));
+		CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Pump %1 %2? | ")) && said().contains(QStringLiteral(", goes to Pump %1 %2 (127.0.0.1:")));
+		CHECK(shown.item("filesQuestionCancel")->hasActiveFocus() && dialog->property("opened").toBool());
+	}
+	CHECK(said().startsWith(QStringLiteral("Write your copy of plan.csv to Store? | ")));
 	// The gate closes under it.
 	shown.session->setAllowChanges(false);
 	CHECK(await([&] { return shown.item("filesQuestionOver"); }) && !shown.item("filesQuestionWrite")->isEnabled() && shown.text("filesQuestionOver") == QStringLiteral("Not to be written now: this program does not change the device."));

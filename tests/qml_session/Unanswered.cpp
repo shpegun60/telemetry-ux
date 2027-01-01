@@ -5,6 +5,9 @@
 #include "KeptBench.hpp"
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
+#include <QtCore/QScopeGuard>
+#include <QtCore/QTemporaryDir>
 
 namespace {
 const auto Setpoint = QStringLiteral("control/Setpoint");
@@ -497,6 +500,82 @@ void anotherOne()
 	CHECK(is(standing(bench), {QStringLiteral("Bench (KEPT-0001, %1), HH:MM: control/Setpoint = 2000, the reply was lost; it may have been written").arg(at(bench.address))}));
 }
 
+// A person calls the boards otherwise meanwhile, here or in another program. A line that stays is of a device and not of a
+// name: it is called as that is called now, and where another one has its name by then, its ID stands beside it.
+void calledOtherwise()
+{
+	QTemporaryDir folder;
+	auto& names = ux::DeviceNames::instance();
+	names.setFile(folder.filePath(QStringLiteral("device-names.json")));
+	const auto done = qScopeGuard([&] { names.setFile({}); });
+	const auto first = QStringLiteral("KEPT-0001"), second = QStringLiteral("KEPT-0003"), odd = QStringLiteral("Pump %1 %2 %3");
+	const auto calls = [&](const QString& id, const QString& name) {
+		if (const auto why = names.setName(id, name); !why.isEmpty())
+			std::printf("  %s\n", qPrintable(why));
+		return names.name(id) == name;
+	};
+	// Whose the one line is.
+	const auto whose = [](Bench& bench) {
+		const auto said = standing(bench);
+		return said.size() == 1 ? plain(said.front()).section(QStringLiteral(", HH:MM: "), 0, 0) : QStringLiteral("%1 lines").arg(said.size());
+	};
+	const auto is = [](const QString& said, const QString& wanted) {
+		if (said != wanted)
+			std::printf("  said \"%s\"\n  want \"%s\"\n", qPrintable(said), qPrintable(wanted));
+		return said == wanted;
+	};
+	{
+		Bench bench;
+		const auto where = at(bench.address);
+		CHECK(calls(first, QStringLiteral("Pump 3")));
+		commandCut(bench);
+		CHECK(is(whose(bench), QStringLiteral("Pump 3 (%1)").arg(where)));
+		const auto log = logged(bench);
+		// While it is away.
+		CHECK(calls(first, QStringLiteral("Pump 4")) && is(whose(bench), QStringLiteral("Pump 4 (%1)").arg(where)) && logged(bench) == log);
+		// The two names were the wrong way round: the other one is Pump 3, and nothing here speaks of that.
+		Device<model> twin("KEPT-0003", "Bench");
+		bench.open(twin.listener.port());
+		CHECK(calls(second, QStringLiteral("Pump 3")) && bench.session->shownName() == QStringLiteral("Pump 3") && is(whose(bench), QStringLiteral("Pump 4 (%1)").arg(where)));
+		// The same name while that one is here.
+		const auto sure = QStringLiteral("%1 (KEPT-0001, %2)");
+		CHECK(calls(second, QStringLiteral("Pump 4")) && is(whose(bench), sure.arg(QStringLiteral("Pump 4"), where)));
+		CHECK(calls(second, {}) && calls(first, odd) && is(whose(bench), sure.arg(odd, where)));
+		bench.go(bench.address);
+		bench.pick("control/Start");
+		auto asked = execute(bench);
+		CHECK(is(asked.words(), QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(sure.arg(odd, where))));
+		asked.answer("Cancel");
+		// And its own, where it says another one itself.
+		CHECK(calls(first, {}) && bench.device.identity.set("KEPT-0001", "Bench 2", "Test device", "1.0"));
+		bench.go(bench.address);
+		CHECK(is(whose(bench), sure.arg(QStringLiteral("Bench 2"), where)) && starts == 1);
+	}
+	{
+		Bench bench;
+		CHECK(calls(first, odd) && await([&] { return bench.provider->batchSupported(); }));
+		CHECK(bench.provider->addBatchPaths({QStringLiteral("control/Setpoint = 2000"), QStringLiteral("control/Start rate=5 times=1")}).value(QStringLiteral("refused")).toList().isEmpty());
+		bench.provider->setAllowMutations(true);
+		onCall = bench.cutter();
+		CHECK(bench.provider->executeBatch());
+		bench.gone();
+		onCall = {};
+		CHECK(await([&] { return standing(bench).size() == 1; }, 2000));
+		CHECK(is(plain(standing(bench).front()).section(QStringLiteral(" / "), 0, 0), QStringLiteral("%1 (%2), HH:MM: 2 items of a Batch had no reply, they may have run").arg(odd, at(bench.address))));
+	}
+	{
+		// What is looked for.
+		Bench bench;
+		CHECK(calls(first, QStringLiteral("Pump 3")));
+		bench.cut();
+		bench.session->setReconnectInterval(60000);
+		CHECK(is(bench.session->lookingFor(), QStringLiteral("Pump 3 on %1").arg(at(bench.address))));
+		int told = 0;
+		QObject::connect(bench.session, &ux::TelemetrySession::stateChanged, bench.window, [&] { ++told; });
+		CHECK(calls(first, QStringLiteral("Pump 4")) && is(bench.session->lookingFor(), QStringLiteral("Pump 4 on %1").arg(at(bench.address))) && told == 1);
+	}
+}
+
 // What tries again by itself goes where the connection was, and says so when it is sent elsewhere. Which device is
 // there it does not say: nobody has looked.
 void byItself()
@@ -600,6 +679,6 @@ int main(int argc, char** argv)
 	return run("Unanswered", application.arguments().value(1), {
 	    {"a-write", aWrite},           {"of-elements", ofElements}, {"a-call", aCall},
 	    {"batch-names-each", theBatchNamesEach}, {"before-it-said", beforeItSaid}, {"in-doubt", inDoubt},
-	    {"a-batch", aBatch},           {"another-one", anotherOne}, {"by-itself", byItself},
+	    {"a-batch", aBatch},           {"another-one", anotherOne}, {"called-otherwise", calledOtherwise}, {"by-itself", byItself},
 	    {"put-away", putAway},         {"does-not-say", doesNotSay}, {"a-read", aRead}});
 }

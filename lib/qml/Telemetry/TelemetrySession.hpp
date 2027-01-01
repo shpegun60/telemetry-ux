@@ -23,6 +23,7 @@
 #include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/LookAgain.hpp>
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/QuietClose.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <integration/qt/ConnectionSession.hpp>
@@ -294,7 +295,10 @@ private:
 	};
 	Where where() const;
 	// A device that went is there no more: the place that is named is another one.
-	bool isHere() const { return !went_.isEmpty() && wentFrom_ == where(); }
+	bool isHere() const { return !went().isEmpty() && wentFrom_ == where(); }
+	// "Pump 3 on COM6", as it is called now: it may be called otherwise since it went.
+	QString went() const;
+	void forgetWent();
 	// Where the device is that was connected to last; "" where the program connects.
 	QString place() const;
 	// What open() refused was the address, or the link, of then.
@@ -379,7 +383,8 @@ private:
 	Reconnect reconnect_ = ByInterval;
 	// What the last device was called and where, until it is there again, close() or another place;
 	// and where the connection was asked for, that one's and the one that is asked for last.
-	QString went_;
+	DeviceSaid went_;
+	QString wentPlace_;
 	Where wentFrom_, askedAt_;
 	// There was a device a moment ago; the try under way is the looking's own; what open() was refused
 	// for passes with the next change; the elements' wishes are looked at in a turn of their own.

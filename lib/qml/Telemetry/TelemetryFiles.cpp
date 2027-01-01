@@ -10,6 +10,7 @@
 #include "TelemetrySession.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/DeviceHere.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/TelemetryCodecs.hpp>
@@ -240,6 +241,7 @@ TelemetryFiles::TelemetryFiles(TelemetrySession& session, TelemetryLog& log, boo
 	said_ = problem();
 	connect(&connection_, &ConnectionSession::stateChanged, this, &TelemetryFiles::connectionChanged);
 	connect(&connection_, &ConnectionSession::identityChanged, this, &TelemetryFiles::moved);
+	connect(&DeviceNames::instance(), &DeviceNames::changed, this, &TelemetryFiles::called);
 	connect(&connection_, &ConnectionSession::progressed, this, [this] {
 		if (!writing_.isEmpty())
 			(void)othersAsk();
@@ -1377,6 +1379,20 @@ void TelemetryFiles::moved()
 		next();
 }
 
+// Every line that stays says whose it is as that is called now, with a device there or none; and who is asked is told so.
+void TelemetryFiles::called()
+{
+	const QPointer<TelemetryFiles> alive(this);
+	if (const auto asked = question_.value(QStringLiteral("device")).toString(), now = device(); !asked.isEmpty() && known() && asked != now) {
+		question_.insert(QStringLiteral("device"), now);
+		Q_EMIT questionChanged();
+	}
+	if (alive)
+		sayTroubles();
+	if (alive)
+		Q_EMIT stateChanged();
+}
+
 // Where the copies of the device's files are, for the marks in its list. Nothing is made or renamed for that.
 void TelemetryFiles::look()
 {
@@ -1511,7 +1527,7 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 	if (ours && (state == State::Failed || (state == State::Cancelled && mixed) || (state == State::Written && !well)))
 		sayTrouble(id);
 	else if (state == State::Failed || (state == State::Cancelled && mixed && problems->has(key)))
-		raise(key, says_ && tries > 1 ? tr("%1: %2, tried %L3 times").arg(name, result).arg(tries) : tr("%1: %2").arg(name, result));
+		raise(key, says_ && tries > 1 ? tr("%1: %2, tried %L3 times").arg(name, result, QLocale().toString(tries)) : tr("%1: %2").arg(name, result));
 	else if (state == State::Saved || state == State::Written)
 		problems->resolve(key);
 	else if (state == State::Cancelled && !wasMixed)
@@ -1631,6 +1647,12 @@ QString TelemetryFiles::named(const DeviceSaid& device, const QString& folder) c
 	return twin ? byId : name;
 }
 
+// For what is said once and stays as it was said: a name may be another device's by the time that it is read.
+QString TelemetryFiles::nameAndId(const DeviceSaid& device)
+{
+	return device.id.isEmpty() ? tr("a device without an ID") : device.shown().isEmpty() ? device.id : tr("%1, ID %2").arg(device.shown(), device.id);
+}
+
 QString TelemetryFiles::device() const
 {
 	if (!there())
@@ -1694,8 +1716,7 @@ bool TelemetryFiles::writeAgain(const QString& id)
 	const auto now = here();
 	if (there() && known() && writing.connection != number_ && sameDevice(writing.device, now) == SameDevice::No) {
 		// Two of one kind have one name as a rule.
-		const auto said = [](const DeviceSaid& device) { return device.id.isEmpty() ? tr("a device without an ID") : device.shown().isEmpty() ? device.id : tr("%1, ID %2").arg(device.shown(), device.id); };
-		return refuse(notBegun(wanted, tr("it was ordered for %1, and this is %2").arg(said(writing.device), said(now))));
+		return refuse(notBegun(wanted, tr("it was ordered for %1, and this is %2").arg(nameAndId(writing.device), nameAndId(now))));
 	}
 	return want(std::move(wanted));
 }
@@ -1987,7 +2008,7 @@ DeviceFileTransfers::Stop TelemetryFiles::keepBefore(const QString& id, const QS
 	if (ours && !writeBlocked_.isEmpty())
 		return {writeBlocked_};
 	if (ours && (writing->connection != number_ || writing->device.id != connection_.deviceId()))
-		return {tr("it was ordered for %1, and this is another device").arg(whose(*writing))};
+		return {tr("it was ordered for %1, and this is another device").arg(nameAndId(writing->device))};
 	// In the folder that it was ordered in: `folder` may be another one by now, or none.
 	const auto root = folder();
 	const auto parts = ours || root.isEmpty() ? QStringList{} : QDir(root).relativeFilePath(file).split(QLatin1Char('/'));
@@ -2203,7 +2224,7 @@ TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
 	// It is being read now, and takes long enough to be told of.
 	if (checking_ == id && checkTime_.elapsed() >= checkQuietMs) {
 		const int percent = int(100 * std::max(0.0, transfers_->lookProgress()));
-		out.words = tr("Checking %1, %2 %").arg(name).arg(percent);
+		out.words = tr("Checking %1, %2 %").arg(name, QString::number(percent));
 		out.brief = tr("Checking, %1 %").arg(percent);
 		out.ways = {{QStringLiteral("cancel"), tr("Cancel")}};
 		return out;
@@ -2314,7 +2335,7 @@ bool TelemetryFiles::goOn(const QString& id, const QString& way)
 		return check(id, true);
 	if (way == QStringLiteral("open")) {
 		if (there() && known() && sameDevice(at->device, here(), at->connection == number_) == SameDevice::No)
-			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(nameOf(at->path), whose(*at)));
+			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(nameOf(at->path), nameAndId(at->device)));
 		return openBeside(at->path);
 	}
 	if (way == QStringLiteral("cancel") && checking_ == id) {
@@ -2405,7 +2426,7 @@ bool TelemetryFiles::check(const QString& id, bool pressed)
 	if (!question_.isEmpty())
 		return no(tr("a question waits for its answer"));
 	if (sameDevice(at->device, here(), at->connection == number_) == SameDevice::No)
-		return no(tr("it was written to %1, and this is another device").arg(whose(*at)));
+		return no(tr("it was written to %1, and this is another device").arg(nameAndId(at->device)));
 	const auto listed = find(at->path);
 	if (listed.index < 0) {
 		at->foundAt = QDateTime::currentDateTime();

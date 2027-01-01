@@ -116,13 +116,14 @@ device's work: a write from Details, of a struct, from a row and from an element
 where, and leaves once that device is back and was read again, the Log then saying what it holds (`a-write`,
 `of-elements`); a Command and a Service stand, and are asked about before they go to that device again and to no other
 (`a-call`), as a Batch with one of them in it (`a-batch`); another device is connected at once by a person
-(`another-one`) and not by the session, which says so (`by-itself`); *Put away* (`put-away`); a device without an ID
+(`another-one`) and not by the session, which says so (`by-itself`); when the boards are called otherwise meanwhile, no line
+names another one than its own (`called-otherwise`); *Put away* (`put-away`); a device without an ID
 settles nothing (`does-not-say`); a lost read is not there (`a-read`). Nothing is ever sent again by itself.
 `TELEMETRY_SHOTS=<folder>` keeps the question.
 
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
 changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, and why is said
-(`refused`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost (`two-writers`); in a session the log, the words and the sign, another program's name at
+(`refused`); a file that cannot be read in that moment takes no name away, and is read again by itself (`not-now`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost, nor does a third one that reads meanwhile miss any (`two-writers`); in a session the log, the words and the sign, another program's name at
 the next connection, and the folder, which keeps the device's own (`called-here`); a device that keeps its name is called by that (`its-own`); no ID, no name, and a name never says which device it is (`never-the-device`).
 
 Where Details' parts stand (`telemetry_qml_details_places`, DE-3): the buttons, the

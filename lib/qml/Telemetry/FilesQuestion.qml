@@ -81,6 +81,9 @@ Dialog {
             } else if (question.number !== it.number || !dialog.opened) {
                 it = question
                 dialog.open()
+            } else {
+                // The same one: its device is called otherwise by now.
+                it = question
             }
         }
         function sizeOf(bytes) { return dialog.files ? dialog.files.list.formatSize(bytes) : "" }
@@ -126,7 +129,7 @@ Dialog {
     // Only the one that asks listens, so `files` knows when nobody is there to ask.
     Connections {
         target: dialog.asks ? dialog.files : null
-        function onQuestionChanged() { if (!dialog.files.question.number) own.look() }
+        function onQuestionChanged() { if (!dialog.files.question.number || (dialog.opened && dialog.files.question.number === own.it.number)) own.look() }
         function onAsked() { own.look() }
     }
 

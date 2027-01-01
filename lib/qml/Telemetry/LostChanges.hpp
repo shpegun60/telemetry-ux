@@ -78,6 +78,8 @@ private:
 		QMap<QString, QString> found;
 		// Another device with the same name has been here since: named with its ID, too.
 		bool byId = false;
+		// Whose it is, as its line has it.
+		QString called;
 		bool settles() const;
 	};
 	struct Answer;
@@ -85,7 +87,9 @@ private:
 	// It is this very device's, and its values are read again.
 	[[nodiscard]] bool readsHere(const Lost& lost) const;
 	[[nodiscard]] static QString whose(const Lost& lost);
-	void put(const Lost& lost);
+	void put(Lost& line);
+	// Each line names its device as that is called now, and never as another one is that has been here since.
+	void call();
 	void read();
 	void take(const Answer& answer);
 	void settle();
