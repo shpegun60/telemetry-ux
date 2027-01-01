@@ -330,7 +330,9 @@ ThemedPane {
             }
             openCopy({ copy: facts.now ?? facts.copy, path: facts.path })
             const viewer = panel.current, history = viewer.content.history, step = history.undoSerial
-            notice.say(facts.wasCopy ? qsTr("Your copy is what it was before. It is not saved yet.") : facts.yours ? qsTr("Your copy is what you wrote before. It is not saved yet.") : qsTr("Your copy is what the device had before. It is not saved yet."),
+            // Made the copy over edits that were not saved, it can be what the disk has.
+            notice.say((facts.wasCopy ? qsTr("Your copy is what it was before.") : facts.yours ? qsTr("Your copy is what you wrote before.") : qsTr("Your copy is what the device had before."))
+                       + (viewer.content.modified ? " " + qsTr("It is not saved yet.") : ""),
                        qsTr("Undo"), () => { if (history.undoSerial === step) viewer.undo(true) })
             taken = viewer.content
             takenWords = notice.said
@@ -632,6 +634,8 @@ ThemedPane {
         function onCopiesChanged() { looking.start() }
         function onFolderChanged() { own.wake() }
         function onUsedChanged() { own.wake() }
+        // Pressed among the problems or in a list of transfers.
+        function onRefused(why) { notice.say(why, "", null, { failed: true }) }
         // Not replaced after all. And what became of a write that was ordered here, where no list is on show that has it.
         function onFinished(path, problem) {
             if (problem.length > 0)

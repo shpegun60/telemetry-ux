@@ -363,6 +363,10 @@ void backAgain()
 	content->setEditing(true);
 	CHECK(content->overwrite(0, "EDIT") && p.files.takeBack(yours) && content->bytes() == mine && content->history()->undo() && content->bytes().startsWith("EDIT") && content->history()->redo());
 	CHECK(content->save().isEmpty() && files::read(copy) == mine && files::read(yours) == mine && p.address.written() == written);
+	// Over edits once more, and the disk has that very one: nothing is there to be saved, and Undo leads back to the edits, also after its tab was opened again for it.
+	content->setEditing(true);
+	CHECK(content->overwrite(0, "MORE") && p.files.takeBack(yours) && !content->modified() && content->bytes() == mine);
+	CHECK(p.files.opened()->open(copy, note) >= 0 && await([&] { return !content->loading(); }) && content->history()->undo() && content->bytes().startsWith("MORE") && content->history()->redo() && content->bytes() == mine && !content->modified());
 	// Another program wrote into the copy, and the window did not see it yet: Undo leads to that.
 	auto theirs2 = mine;
 	theirs2[1] = '~';
@@ -876,6 +880,159 @@ void writeTidied()
 	CHECK(p.troubles().isEmpty() && p.files.transfers()->rowCount() == 0);
 }
 
+// The results of the writes in Transfers, as they stand there.
+QStringList uploads(Writer& p)
+{
+	QStringList out;
+	const auto* rows = p.files.transfers();
+	for (int row = 0; row < rows->rowCount(); ++row)
+		if (const auto at = rows->index(row); at.data(Transfers::UploadRole).toBool())
+			out << at.data(Transfers::ResultRole).toString();
+	return out;
+}
+
+// A row of Transfers does not go on saying what is past: the next try of that file takes its place. And what was tidied away stands nowhere else either.
+void writeSettled()
+{
+	Writer p;
+	CHECK(p.joins());
+	const auto mine = p.edits(plan, '#');
+	p.address.change(Who::Store, plan, '!');
+	CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.asksToWrite("changed") && uploads(p).size() == 1);
+	CHECK(p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, plan) == mine && p.troubles().isEmpty());
+	const bool one = await([&] { return uploads(p).size() == 1; }, 2000);
+	std::printf("  %s\n", qPrintable(uploads(p).join(QStringLiteral(" | "))));
+	CHECK(one && uploads(p)[0].startsWith(QStringLiteral("Written")));
+	// Stopped part way, and put back: nothing says "part old, part new" any more, and the one that ended well stays.
+	(void)p.edits(plan, '=');
+	p.address.goesWrong(Wrong::RefusesLater);
+	CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.asksToWrite("partial") && uploads(p).size() == 2 && p.answer(Files::PutBack) && p.idle() && p.address.held(Who::Store, plan) == mine);
+	CHECK(await([&] { return uploads(p).filter(QStringLiteral("part old")).isEmpty(); }, 2000) && uploads(p).size() == 2 && uploads(p).filter(QStringLiteral("Written")).size() == 2);
+	// Tidied: the line over the file goes with its row.
+	p.address.change(Who::Store, plan, '?');
+	CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.asksToWrite("changed") && p.answer(Files::Cancel) && !p.files.troubleOf(p.copy(plan)).isEmpty());
+	int told = 0;
+	QObject::connect(&p.files, &Files::troubleChanged, &p.files, [&] { ++told; });
+	p.files.transfers()->clearFinished();
+	CHECK(p.files.troubleOf(p.copy(plan)).isEmpty() && p.troubles().isEmpty() && told > 0);
+}
+
+// Several ends to be asked about: one at a time, each once, whatever happens meanwhile.
+void writeWaiting()
+{
+	// So many times was it asked about this file.
+	const auto times = [](const Writer& p, const QString& path) { return std::count_if(p.asked.cbegin(), p.asked.cend(), [&](const QVariantMap& each) { return each.value(QStringLiteral("path")) == path; }); };
+	const auto about = [](Writer& p, const QString& path, const char* after) { return p.asksToWrite(after) && p.fact("path") == path; };
+	// Both are another one on the device by now: the plan is asked about, and the note waits.
+	const auto both = [&](Writer& p) {
+		(void)p.edits(plan, '#');
+		(void)p.edits(note, '#');
+		p.address.change(Who::Store, plan, '!');
+		p.address.change(Who::Store, note, '!');
+		CHECK(p.files.write(plan) && p.files.write(note) && about(p, plan, "") && p.answer(Files::Write) && about(p, note, "") && p.idle() && p.answer(Files::Write) && p.idle());
+		CHECK(about(p, plan, "changed") && await([&] { return p.troubles().size() == 2; }));
+	};
+	{
+		// The row of the one that waits is pressed, and its problem, and the one that is on the screen: each is asked about once.
+		Writer p;
+		CHECK(p.joins());
+		both(p);
+		const auto* rows = p.files.transfers();
+		for (int row = 0; row < rows->rowCount(); ++row)
+			if (rows->index(row).data(Transfers::UploadRole).toBool())
+				CHECK(p.files.writeAgain(rows->idAt(row)));
+		CHECK(p.files.write(note) && p.files.write(plan) && p.quiet());
+		CHECK(about(p, plan, "changed") && p.answer(Files::Cancel) && about(p, note, "changed") && p.answer(Files::Cancel) && p.quiet());
+		CHECK(p.files.question().isEmpty() && times(p, plan) == 2 && times(p, note) == 2 && p.address.written() == 0);
+	}
+	{
+		// The connection goes: what was not asked yet is not asked on another one, and both stay among the problems.
+		Writer p;
+		CHECK(p.joins());
+		both(p);
+		p.address.cut();
+		CHECK(await([&] { return !p.session.connected(); }) && p.files.question().isEmpty() && p.troubles().size() == 2);
+		CHECK(p.joins() && p.quiet(500) && p.files.question().isEmpty() && times(p, plan) == 2 && times(p, note) == 1 && p.troubles().size() == 2 && p.address.written() == 0);
+	}
+	{
+		// A third one of another kind, stopped part way: in turn, and each with its own way on.
+		Writer p;
+		CHECK(p.joins());
+		(void)p.edits(table, '#');
+		const auto old = bytesOf(Who::Store, table);
+		both(p);
+		p.address.goesWrong(Wrong::RefusesLater);
+		CHECK(p.files.write(table) && p.answer(Files::Cancel));
+		CHECK(about(p, note, "changed") && p.answer(Files::Cancel) && about(p, table, "") && p.answer(Files::Write) && p.idle() && about(p, table, "partial") && p.troubles().size() == 3);
+		CHECK(p.answer(Files::PutBack) && p.idle() && p.address.held(Who::Store, table) == old && p.troubles().size() == 2 && p.files.question().isEmpty());
+	}
+	// What happens to the window under a question: its tab is closed, the list is tidied, changes are locked for a while. The answer holds after each of them.
+	for (const int what : {0, 1, 2}) {
+		Writer p;
+		CHECK(p.joins());
+		const auto mine = p.edits(plan, '#');
+		p.address.change(Who::Store, plan, '!');
+		CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && about(p, plan, "changed"));
+		if (what == 0)
+			p.files.opened()->close(p.files.opened()->rowOf(p.copy(plan)));
+		if (what == 1)
+			p.files.transfers()->clearFinished();
+		if (what == 2) {
+			p.files.transfers()->setAllowChanges(false);
+			QTest::qWait(50);
+			CHECK(about(p, plan, "changed"));
+			p.files.transfers()->setAllowChanges(true);
+		}
+		QTest::qWait(50);
+		std::printf("  %s\n", what == 0 ? "its tab is closed" : what == 1 ? "the list is tidied" : "locked for a while");
+		CHECK(about(p, plan, "changed") && p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, plan) == mine && p.troubles().isEmpty() && times(p, plan) == 2);
+	}
+}
+
+// A way on pressed in a list, where nobody hears what a call answers, ends in a question, in something that begins, or in a sentence: refused().
+void writeRefused()
+{
+	QStringList said;
+	Writer p;
+	CHECK(p.joins());
+	QObject::connect(&p.files, &Files::refused, &p.files, [&](const QString& why) { said << why; });
+	// From its first line to its last, so that it is part old, part new.
+	const auto mine = p.edits(plan, '#').replace("20.5", "20.4");
+	CHECK(files::write(p.copy(plan), mine));
+	p.address.goesWrong(Wrong::LosesLater);
+	CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }) && p.troubles().size() == 1);
+	// Both ways of its problem, and the link of its row.
+	const auto presses = [&](const char* state, const QString& reason, int ways) {
+		const auto key = p.keys().value(0);
+		for (int way = 0; way < ways; ++way) {
+			said.clear();
+			if (way == 0)
+				p.problems()->fix(key);
+			else if (way == 1)
+				CHECK(!p.files.transfers()->retry(p.files.transfers()->rowOfId(key.section(QLatin1Char(':'), -1)), true));
+			else
+				p.problems()->also(key);
+			QTest::qWait(20);
+			std::printf("  %-14s %d: %s\n", state, way, qPrintable(said.join(QStringLiteral(" | "))));
+			CHECK(said.size() == 1 && said[0].contains(reason) && p.files.question().isEmpty() && p.files.transfers()->lookProgress() < 0);
+		}
+	};
+	presses("no connection", QStringLiteral("plan.csv was not written: the connection ended."), 2);
+	p.whom = Who::OtherStore;
+	p.address.turn(Who::OtherStore);
+	CHECK(p.joins());
+	presses("another one", QStringLiteral("this is Store, ID S-0002"), 2);
+	p.whom = Who::Store;
+	p.address.turn(Who::Store);
+	CHECK(p.closes() && p.joins() && files::sees(p.files, p.copy(plan), [&] { return p.troubles().value(0).contains(QStringLiteral("is part old, part new")); }));
+	p.files.transfers()->setAllowChanges(false);
+	presses("locked", QStringLiteral("changes to the device are locked"), 3);
+	p.files.transfers()->setAllowChanges(true);
+	said.clear();
+	p.presses();
+	CHECK(p.asksToWrite("partial") && said.isEmpty());
+}
+
 // Opened while what the device had is on its way back: the copy was the device's when that was decided, and is the only one of a person's when it is read.
 void writeRaced()
 {
@@ -1261,6 +1418,6 @@ void writeElsewhere()
 const std::vector<std::pair<const char*, void (*)()>>& files::writeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}, {"write-goodbye", writeGoodbye},
-	    {"write-moved", writeMoved}, {"copy-kept", copyKept}, {"folder-beside", folderBeside}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-back-again", backAgain}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
+	    {"write-settled", writeSettled}, {"write-waiting", writeWaiting}, {"write-refused", writeRefused}, {"write-moved", writeMoved}, {"copy-kept", copyKept}, {"folder-beside", folderBeside}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-back-again", backAgain}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
 	return all;
 }

@@ -2026,6 +2026,24 @@ void DeviceFileTransfers::clearFinished()
 	Q_EMIT summaryChanged();
 }
 
+void DeviceFileTransfers::forget(const QStringList& ids)
+{
+	const QPointer<DeviceFileTransfers> alive(this);
+	for (const auto& id : ids) {
+		const int row = rowOfId(id);
+		if (row < 0 || jobs_[static_cast<std::size_t>(row)]->active())
+			continue;
+		beginRemoveRows({}, row, row);
+		if (!alive)
+			return;
+		jobs_.erase(jobs_.begin() + row);
+		endRemoveRows();
+		if (!alive)
+			return;
+	}
+	Q_EMIT summaryChanged();
+}
+
 QString DeviceFileTransfers::figures(quint64 received, quint64 size, double rate,
                                      double secondsLeft, bool rateTrusted)
 {

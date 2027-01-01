@@ -299,6 +299,8 @@ public:
 	// Forgets the rows that have ended. Inside a publication callback, the
 	// clear waits until its whole outcome has been delivered.
 	Q_INVOKABLE void clearFinished();
+	// Takes these rows away, by their ids, those that have ended: a later one has taken their place. May still change.
+	void forget(const QStringList& ids);
 	// Whether a file read for the viewer (openIn, given its device's folder),
 	// and a copy written to the device and read back, leave the device's
 	// bytes there (DeviceBytes), for the device's layer and Restore; off by

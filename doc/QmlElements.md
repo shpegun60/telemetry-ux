@@ -632,6 +632,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `writeBlocked` | why this program does not write just now, in a few words of its own: `files.writeBlocked: pump.running ? "the pump is running" : ""`. It holds until the first byte has left, also after an answer |
 | `device` | who is connected, as a question names it: "Pump 3", and "Pump 3, ID L-0002" where there is another one of that name |
 | `writing` | the files that are on their way to the device now, or wait their turn, by their paths |
+| `refused(why)` | a way on that was pressed among the problems, or in a list of transfers, came to nothing: a sentence. The tabs say it, and the log of the session; a program that has neither on show says it itself |
 | `writeAgain(id)`, `writingChanged()` | one that did not end well, by its row in `transfers`, once more: asked about like the first; when to ask `whyNotWrite()` again |
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it. `yours`, for what a person wrote to a device that has another one now |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |

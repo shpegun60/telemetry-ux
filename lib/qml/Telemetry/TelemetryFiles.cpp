@@ -253,7 +253,7 @@ TelemetryFiles::TelemetryFiles(TelemetrySession& session, TelemetryLog& log, boo
 	connect(log_.problems(), &ProblemsModel::fixAsked, this, &TelemetryFiles::tryAgain);
 	connect(log_.problems(), &ProblemsModel::alsoAsked, this, [this](const QString& key) {
 		if (const auto ways = raised_.contains(key) ? troubleAt(idOf(key)).ways : QList<std::pair<QString, QString>>{}; ways.size() > 1)
-			(void)goOn(idOf(key), ways[1].first);
+			(void)pressed([this, id = idOf(key), way = ways[1].first] { return goOn(id, way); });
 	});
 	// After a break everything else has its turn first: who it is, its list. And a program that asks by itself every two seconds or more often has been seen by then.
 	checkSoon_.setSingleShot(true);
@@ -412,7 +412,7 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		transfers_->setMayOpen([this](const QString&, const QString& file) { return mayOpen(file); });
 		transfers_->setBeforeReplace([this](const QString& id, const QString& file) { return keepEarlier(id, file); });
 		transfers_->setBeforeWrite([this](const QString& id, const QString& file, const QString& path, const QByteArray& device) { return keepBefore(id, file, path, device); });
-		transfers_->setWriteAgain([this](const QString& id) { return writing_.contains(id) ? std::optional(writeAgain(id)) : std::nullopt; });
+		transfers_->setWriteAgain([this](const QString& id) { return writing_.contains(id) ? std::optional(pressed([this, id] { return writeAgain(id); })) : std::nullopt; });
 		connect(transfers_.get(), &DeviceFileTransfers::finished, this, &TelemetryFiles::ended);
 		connect(transfers_.get(), &DeviceFileTransfers::allowChangesChanged, this, [this] {
 			const QPointer<TelemetryFiles> alive(this);
@@ -502,6 +502,17 @@ bool TelemetryFiles::refuse(const QString& why)
 	return false;
 }
 
+// In a list of problems or of transfers, where nobody hears what a call answers: it asks, or begins, or says why not.
+bool TelemetryFiles::pressed(const std::function<bool()>& way)
+{
+	const QPointer<TelemetryFiles> alive(this);
+	(void)refuse({});
+	const bool begun = alive && way();
+	if (alive && !begun && !refusal_.isEmpty())
+		Q_EMIT refused(refusal_);
+	return begun;
+}
+
 void TelemetryFiles::giveUp(const Wanted& wanted, const QString& why)
 {
 	const auto words = notBegun(wanted, why);
@@ -583,6 +594,17 @@ bool TelemetryFiles::want(Wanted wanted)
 	const QPointer<TelemetryFiles> alive(this);
 	// What is said of a question that nobody was left to answer stays said.
 	const bool alone = !question_.isEmpty() && !asksHere();
+	// One file is asked about once: it is on the screen already, or it waits and comes next.
+	if (wanted.how == How::Write && !alone) {
+		const auto waits = std::find_if(waiting_.begin(), waiting_.end(), [&](const Wanted& each) { return each.how == How::Write && each.path() == wanted.path(); });
+		const bool asked = question_.value(QStringLiteral("what")) == QStringLiteral("write") && question_.value(QStringLiteral("path")) == wanted.path();
+		if (asked || (!question_.isEmpty() && waits != waiting_.end())) {
+			if (!asked)
+				waiting_.move(waits - waiting_.begin(), 0);
+			(void)refuse({});
+			return true;
+		}
+	}
 	if (alone)
 		leftAlone();
 	else
@@ -2032,6 +2054,13 @@ void TelemetryFiles::ran(const QString& id, int row, State state, const QString&
 		else
 			log_.problems()->withdraw(key);
 	}
+	// Nor does a row of Transfers go on saying it: this one has taken its place. Not in this turn, for its end is being told.
+	QStringList rows;
+	for (const auto& key : std::as_const(past))
+		if (const int row = alive ? transfers_->rowOfId(idOf(key)) : -1; row >= 0 && transfers_->stateAt(row) != int(State::Written))
+			rows.append(idOf(key));
+	if (!rows.isEmpty())
+		QMetaObject::invokeMethod(this, [this, rows] { transfers_->forget(rows); }, Qt::QueuedConnection);
 	if (whole) {
 		settleAll(writing);
 		const auto line = (writing.putBack ? tr("%1 on %2 has again what it had before: %3") : tr("%1 written to %2: %3")).arg(writing.path, whose(writing), result);
@@ -2481,13 +2510,16 @@ void TelemetryFiles::cleared()
 	}
 	if (!alive)
 		return;
-	// What is not settled is known as long as this session is.
-	writing_.removeIf([this](const auto& each) { return transfers_->rowOfId(each.key()) < 0 && (each->settled || (!each->touched && each->left.isEmpty())); });
+	// What is not settled is known as long as this session is; and what somebody is asked about, or will be, until he has answered.
+	const auto asks = [this](const QString& id) { return (!question_.isEmpty() && asked_.after == id) || std::any_of(waiting_.cbegin(), waiting_.cend(), [&](const Wanted& each) { return each.after == id; }); };
+	writing_.removeIf([&](const auto& each) { return transfers_->rowOfId(each.key()) < 0 && !asks(each.key()) && (each->settled || (!each->touched && each->left.isEmpty())); });
 	const auto gone = [this](const QString& key) { return transfers_->rowOfId(idOf(key)) < 0 && !writing_.contains(idOf(key)); };
 	mixed_.removeIf(gone);
 	left_.removeIf(gone);
 	reading_.removeIf([this](const auto& each) { return transfers_->rowOfId(each.key()) < 0; });
 	together_.removeIf([this](const auto& each) { return transfers_->rowOfId(each.key()) < 0; });
+	// Nor over the open file.
+	Q_EMIT troubleChanged();
 }
 
 void TelemetryFiles::tryAgain(const QString& key)
@@ -2496,7 +2528,7 @@ void TelemetryFiles::tryAgain(const QString& key)
 		return;
 	if (writing_.contains(idOf(key))) {
 		if (const auto ways = troubleAt(idOf(key)).ways; !ways.isEmpty())
-			(void)goOn(idOf(key), ways[0].first);
+			(void)pressed([this, id = idOf(key), way = ways[0].first] { return goOn(id, way); });
 		return;
 	}
 	const int row = transfers_->rowOfId(idOf(key));

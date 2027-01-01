@@ -510,7 +510,11 @@ void earlier()
 	CHECK(rows.size() == 3 && await([&] { return shown.item("fileNoteYours"); }) && shown.text("fileNoteYours", "words").startsWith(QStringLiteral("Your copy was this before you made another one of it.")));
 	shown.picture(QStringLiteral("earlier-copy"));
 	shown.click("fileNoteTakeBack");
-	CHECK(await([&] { return shown.fileShown() == content; }) && content->bytes().startsWith("WORK") && shown.text("fileTabsNotice", "said") == QStringLiteral("Your copy is what it was before. It is not saved yet."));
+	CHECK(await([&] { return shown.fileShown() == content; }) && content->bytes().startsWith("WORK") && shown.text("fileTabsNotice", "said") == QStringLiteral("Your copy is what it was before."));
+	// The disk has that one, so there is nothing to save; and Undo leads back all the same.
+	CHECK(!content->modified());
+	shown.click("noticeLink");
+	CHECK(content->bytes() == old && content->modified() && !shown.item("fileTabsNotice"));
 	// As narrow as it gets; and where the program does not change the device it is looked at.
 	shown.size(320, 480);
 	rows = list();

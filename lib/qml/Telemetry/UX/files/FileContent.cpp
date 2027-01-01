@@ -1157,8 +1157,10 @@ int OpenFiles::open(const QString& localFile, const QString& devicePath)
 			file->setCopyFromDisk(true);
 			file->setDevicePath(devicePath);
 		}
-		// Its edits are kept: a host asks before it reads the file again.
-		if (rowNow() >= 0 && !file->modified())
+		// Its edits are kept: a host asks before it reads the file again. So are its steps, where the disk has what it was read as.
+		const QFileInfo now(file->localFile());
+		const bool steps = (file->history()->canUndo() || file->history()->canRedo()) && now.exists() && now.lastModified() == file->savedAt() && now.size() == qint64(file->size());
+		if (rowNow() >= 0 && !file->modified() && !steps)
 			file->reload();
 		const int row = rowNow();
 		if (row < 0)
