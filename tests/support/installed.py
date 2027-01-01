@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import own_names
 
 ROOT = Path(__file__).resolve().parents[2]
 SUFFIX = '.exe' if os.name == 'nt' else ''

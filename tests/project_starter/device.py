@@ -13,6 +13,8 @@ import shutil
 import struct
 import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import own_names
 
 
 ROOT = Path(__file__).absolute().parents[2]

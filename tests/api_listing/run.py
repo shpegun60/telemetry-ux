@@ -8,7 +8,10 @@ import importlib.util
 import io
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
+import own_names
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('api_listing', ROOT / 'tools/api_listing/check.py')
