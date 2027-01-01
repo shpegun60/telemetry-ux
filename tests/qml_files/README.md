@@ -67,7 +67,7 @@ of a recording: what comes after is recorded as it is wanted then.
 | `place` | where the copies go, and that nothing is made before the device has said who it is |
 | `versions` | the device's file beside a changed copy: three readings with one change keep two; what is edited there, and what changes while it is read |
 | `questions`, `behind` | one question at a time, what waits behind it, answers that come too late or for something else, a device that goes meanwhile, and nobody there to ask |
-| `downloads` | one file and several, what is there already, never onto a copy whatever it is called, a file that is open, the lines in the log |
+| `downloads` | one file and several, what is there already, never onto a copy whatever it is called, a file that is open, the lines in the log, two files of one name |
 | `failures` | a failure is a problem with *Try again* until it went well or its row is cleared; on another connection it says so |
 | `lock` | the session's `allowChanges` reaches the writes in Transfers |
 | `turns` | what is opened goes before the downloads that wait, and says what it waits for |

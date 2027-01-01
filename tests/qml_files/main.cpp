@@ -365,6 +365,17 @@ void downloads()
 	auto* note = files.opened()->contentFor(to("note.csv"));
 	CHECK(note && note->text() == QStringLiteral("mine\n") && files.download(files::events, to("note.csv")) && program.idle());
 	CHECK(note->bytes() == files::bytesOf(Who::Pump, files::events));
+	// Two files of one name: by their paths, and a line of the log each, which counts.
+	Program kitchen(Who::Kitchen);
+	CHECK(kitchen.connects());
+	for (int each = 0; each < 4; ++each)
+		CHECK(!kitchen.files.downloadInto({each < 2 ? files::events : QStringLiteral("/config/events.csv")}, QStringLiteral("here")));
+	CHECK(kitchen.files.problem() == QStringLiteral("/config/events.csv not downloaded: \"here\" is not a whole path of a folder on this computer."));
+	const auto twice = [&](const char* path) {
+		const auto all = lines(kitchen.session.log());
+		return std::count_if(all.cbegin(), all.cend(), [&](const QString& each) { return each.startsWith(QStringLiteral("Files  ") + QLatin1String(path)) && each.contains(QStringLiteral(" 2 times")); }) == 1;
+	};
+	CHECK(await([&] { return twice("/logs/events.csv not downloaded") && twice("/config/events.csv not downloaded"); }, 3000));
 }
 
 // A failure is a problem with Try again, until it went well or its row is cleared.

@@ -429,7 +429,7 @@ private:
 	Stand standOf(const QString& file, const QString& path);
 	// It is not to be: said, and finished, but for the one its caller is told of by false.
 	void giveUp(const Wanted& wanted, const QString& why);
-	static QString notBegun(const Wanted& wanted, const QString& why);
+	QString notBegun(const Wanted& wanted, const QString& why) const;
 	QString absence() const;
 	// All that waits.
 	void drop(const QString& why);

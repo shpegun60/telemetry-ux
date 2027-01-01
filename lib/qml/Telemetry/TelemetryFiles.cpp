@@ -528,12 +528,15 @@ void TelemetryFiles::giveUp(const Wanted& wanted, const QString& why)
 		Q_EMIT refused(words, {});
 }
 
-QString TelemetryFiles::notBegun(const Wanted& wanted, const QString& why)
+QString TelemetryFiles::notBegun(const Wanted& wanted, const QString& why) const
 {
+	// Two files of one name are told apart, for a person and for the log, which counts the same words in one line.
+	const auto all = wanted.paths.size() == 1 ? connection_.discoveredPaths() : QStringList{};
+	const bool another = std::count_if(all.cbegin(), all.cend(), [name = nameOf(wanted.path())](const QString& each) { return nameOf(each) == name; }) > 1;
 	return (wanted.how == How::Into    ? tr("%1 not downloaded: %2.")
 	        : wanted.how == How::Write ? tr("%1 was not written: %2.")
 	                                   : tr("%1 was not opened: %2."))
-	    .arg(wanted.words(), why);
+	    .arg(another ? wanted.path() : wanted.words(), why);
 }
 
 // Why no file can be had at all, "" while they can.
