@@ -327,6 +327,30 @@ public:
 	int uploadBytes(const QString& path, int fileIndex, const QString& localFile, const QByteArray& bytes, const QString& deviceFolder, bool overwrite, QObject* viewer);
 	// The largest piece that a file is written in to the device that is connected, 0 without one: each is there whole or not at all. May still change.
 	int pieceSize() const;
+	// How long a reading of a file took, in milliseconds, and its largest piece; how large they are says the device. May still change.
+	struct Pace {
+		qint64 took = 0, piece = 0;
+	};
+	// Reads the device's file `path` into memory, beside the rows and after all of them, for a host that has to know what stands there and that nobody waits for. What else goes over the
+	// line is watched for a second, and a piece leaves only where it is back before the next round of polling, or makes every second one late and none is left out. Where there is no room
+	// for that it is not read; nor beside values that the device sends by itself, where a piece takes longer than a moment, for the device leaves those out that would have to wait. `before` is the pace of the same file on this line before. `pressed`, that a person waits for it: as a download then. `size` is how
+	// much it reckons with, and no more is read. A row that begins stops it. `done` hears once how it ended, and destroys nothing of this model. False where there is no such file now,
+	// or a row runs, or another is read so. May still change.
+	struct Look {
+		// `whole`: `bytes` is all of it. Else one of these: there is more than was reckoned with; its connection ended; a row, or stopLook(), was before it; the others leave
+		// it no room; or `why` it could not be read, in words.
+		bool whole = false, longer = false, lost = false, stopped = false, late = false;
+		QByteArray bytes{};
+		QString why{};
+	};
+	bool look(const QString& path, int fileIndex, qulonglong size, Pace before, bool pressed, std::function<void(const Look&)> done);
+	void stopLook();
+	// How far it is, 0 to 1; negative while there is none.
+	double lookProgress() const;
+	// How this row read the device's file before it wrote; none where it did not.
+	Pace readFirst(const QString& id) const;
+	// What became of a row is known better by now: its words are these from then on. `well`: it was written whole and stands there.
+	void judge(const QString& id, bool well, const QString& result);
 	// Whether a file may still be read to be shown at localFile, by the row's id: asked as its read begins, and again before
 	// it takes its place, which may be minutes later, or a retry() of an old row. A reason in words ends the row Failed with
 	// that, and nothing is written there. It destroys nothing of this model. May still change.
@@ -348,6 +372,8 @@ public:
 Q_SIGNALS:
 	void summaryChanged();
 	void allowChangesChanged();
+	// Another piece of what look() reads has come. May still change.
+	void lookProgressed();
 	// One row ended; state is Saved, Written, Cancelled or Failed.
 	void finished(int row, telemetry::ux::DeviceFileTransfers::State state, const QString& result);
 
@@ -366,6 +392,9 @@ private:
 	          OpenFiles* viewer, const QString& deviceFolder = {});
 	void schedulePoll();
 	void poll();
+	// Its next piece, where it is its turn; and its end.
+	void lookStep();
+	void looked(Look look);
 	// Starts live_ for the transfer that has just begun.
 	void keepLive();
 	void startNext();
@@ -402,6 +431,9 @@ private:
 	bool pollQueued_ = false;
 	quint64 sessionGeneration_ = 0;
 	unsigned notificationDepth_ = 0;
+	struct Looking;
+	std::unique_ptr<Looking> looking_;
+	QTimer lookTimer_;
 	bool clearQueued_ = false;
 };
 } // namespace telemetry::ux

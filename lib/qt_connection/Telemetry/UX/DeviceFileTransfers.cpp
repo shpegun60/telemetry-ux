@@ -40,6 +40,7 @@ struct DeviceFileTransfers::Job {
 		{
 			++job->pieces;
 			const auto bytes = static_cast<qint64>(piece.size());
+			job->largest = std::max(job->largest, bytes);
 			// An upload reads the device's file into memory, at most the
 			// copy's size: a longer one is not the file to write.
 			if (job->upload) {
@@ -97,6 +98,9 @@ struct DeviceFileTransfers::Job {
 	std::unique_ptr<Writer> writer;
 	quint64 sent = 0;
 	qint64 startedMs = 0, sampleMs = 0, publishedMs = -1000, dataMs = 0;
+	// Of what is read, the largest piece; and how the device's file was read before it was written.
+	qint64 largest = 0;
+	Pace first;
 	double rate = 0, shownLeft = -1;
 	unsigned pieces = 0;
 	int tries = 1;
@@ -123,6 +127,20 @@ struct DeviceFileTransfers::Job {
 	{
 		return (!reader || reader->finished()) && (!writer || writer->finished());
 	}
+};
+
+struct DeviceFileTransfers::Looking {
+	std::unique_ptr<Job> job = std::make_unique<Job>();
+	std::function<void(const Look&)> done;
+	bool pressed = false, begun = false;
+	Pace before;
+	// When it was asked for; when the piece on its way left, -1 for none; until when it rests.
+	qint64 askedMs = 0, sentMs = -1, restsMs = 0;
+	// What the others do meanwhile: how many rounds have ended, and how many when the last piece left; how long they took in all; when the last one began and ended; and by that, how often
+	// there is one and how long a piece takes, both once it is known, and that a piece takes longer than one leaves free.
+	bool busy = false, known = false, second = false;
+	int rounds = 0, atRound = -2;
+	qint64 busyMs = 0, seenMs = 0, beganMs = 0, idleMs = 0, everyMs = 0, pieceMs = 0;
 };
 
 class DeviceFileTransfers::Job::Orphan final : public QObject {
@@ -281,6 +299,8 @@ DeviceFileTransfers::DeviceFileTransfers(Session* session, QObject* parent)
 	// still. Twice a publication period, so a row is never more than
 	// publishEveryMs + 250 ms behind.
 	live_.setInterval(250);
+	lookTimer_.setSingleShot(true);
+	connect(&lookTimer_, &QTimer::timeout, this, &DeviceFileTransfers::lookStep);
 	connect(&live_, &QTimer::timeout, this, [this] {
 		if (std::any_of(jobs_.begin(), jobs_.end(), [](const auto& job) {
 			    return job->state == State::Reading || job->state == State::Writing;
@@ -303,6 +323,9 @@ DeviceFileTransfers::DeviceFileTransfers(Session* session, QObject* parent)
 
 DeviceFileTransfers::~DeviceFileTransfers()
 {
+	if (looking_)
+		looking_->done = {};
+	stopLook();
 	for (auto& job : jobs_) {
 		// An upload cut short past its check may have changed the device's
 		// file: its record would no longer be true.
@@ -913,6 +936,14 @@ void DeviceFileTransfers::startNext()
 		const int row = nextWaiting();
 		if (row < 0)
 			return;
+		// Whatever anybody wants goes before what nobody waits for.
+		if (looking_) {
+			const QPointer<DeviceFileTransfers> alive(this);
+			stopLook();
+			if (!alive)
+				return;
+			continue;
+		}
 		auto& job = *jobs_[static_cast<std::size_t>(row)];
 		if (job.upload) {
 			const bool started = session_ && beginUpload(job);
@@ -1136,6 +1167,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		const auto listed = static_cast<quint64>(job.reader->size());
 		job.reader.reset();
 		if (job.step == Step::Check) {
+			job.first = {std::max<qint64>(1, clock_.elapsed() - job.startedMs), job.largest};
 			const auto otherSize = [&](quint64 device) {
 				return ending(State::Failed, Outcome::SizeDiffers,
 				              tr("Not written: the device's file is %1; this copy is %2; the device cannot change "
@@ -1283,9 +1315,180 @@ void DeviceFileTransfers::schedulePoll()
 	});
 }
 
+bool DeviceFileTransfers::look(const QString& path, int fileIndex, qulonglong size, Pace before, bool pressed, std::function<void(const Look&)> done)
+{
+	if (looking_ || activeCount() > 0 || !session_ || !session_->filesSupported() || fileIndex < 0 || session_->discoveredPaths().value(fileIndex) != path)
+		return false;
+	looking_ = std::make_unique<Looking>();
+	auto& job = *looking_->job;
+	// As what is read before a write: into memory, and no more than that.
+	job.upload = true;
+	job.fileIndex = fileIndex;
+	job.size = size;
+	job.local = QByteArray(qsizetype(size), '\0');
+	job.reader = std::make_unique<Job::Reader>(*session_, Job::Sink{&job});
+	looking_->done = std::move(done);
+	looking_->pressed = pressed;
+	looking_->before = before;
+	looking_->askedMs = looking_->seenMs = looking_->idleMs = clock_.elapsed();
+	lookTimer_.start(0);
+	return true;
+}
+
+void DeviceFileTransfers::stopLook()
+{
+	if (looking_)
+		looked(Look{.stopped = true});
+}
+
+double DeviceFileTransfers::lookProgress() const
+{
+	return !looking_ ? -1 : looking_->job->size == 0 ? 0 : std::min(1.0, double(looking_->job->device.size()) / double(looking_->job->size));
+}
+
+void DeviceFileTransfers::looked(Look look)
+{
+	lookTimer_.stop();
+	const auto was = std::exchange(looking_, nullptr);
+	if (was->begun && !was->job->reader->finished()) {
+		// The piece on its way comes to its end, and nobody asks for the next.
+		was->job->reader->stopAfterCurrent();
+		if (!was->job->idle() && session_)
+			new Job::Orphan(std::move(was->job), session_);
+	}
+	if (was->done)
+		was->done(look);
+}
+
+void DeviceFileTransfers::lookStep()
+{
+	if (!looking_)
+		return;
+	auto& at = *looking_;
+	auto& job = *at.job;
+	const auto now = clock_.elapsed();
+	const bool over = !session_ || !session_->filesSupported();
+	if (at.begun && job.reader->finished()) {
+		const auto state = job.reader->state();
+		Look out;
+		out.whole = state == files::ReadState::Complete;
+		out.longer = state == files::ReadState::SinkStopped;
+		out.lost = !out.whole && !out.longer && (over || state == files::ReadState::Cancelled);
+		if (out.whole)
+			out.bytes = job.device;
+		else if (!out.longer && !out.lost)
+			out.why = readFailure(state, job.reader->clientStatus());
+		looked(std::move(out));
+		return;
+	}
+	if (job.reader->inFlight())
+		return;
+	if (over) {
+		looked(Look{.lost = true});
+		return;
+	}
+	if (at.sentMs >= 0) {
+		at.restsMs = now + (now - at.sentMs);
+		at.sentMs = -1;
+		const QPointer<DeviceFileTransfers> alive(this);
+		Q_EMIT lookProgressed();
+		if (!alive || !looking_)
+			return;
+	}
+	if (!at.pressed) {
+		constexpr qint64 mostMs = 30000, watchMs = 1000;
+		constexpr int stepMs = 3;
+		const bool busy = session_->busy();
+		at.busyMs += at.busy ? now - at.seenMs : 0;
+		if (busy && !at.busy)
+			at.beganMs = now;
+		if (at.busy && !busy) {
+			++at.rounds;
+			at.idleMs = now;
+		}
+		at.busy = busy;
+		at.seenMs = now;
+		if (now - at.askedMs > mostMs) {
+			looked(Look{.late = true});
+			return;
+		}
+		if (!at.known) {
+			if (now - at.askedMs < watchMs) {
+				lookTimer_.start(stepMs);
+				return;
+			}
+			at.known = true;
+			// The largest piece, by the time of the whole file, and somewhat more.
+			at.pieceMs = 5 + qint64(1.2 * double(at.before.took) * std::min(1.0, double(at.before.piece) / double(std::max<quint64>(job.size, 1))));
+			// What the device sends of its own accord is not seen here, and behind an answer that is still on the line it sends none of it.
+			constexpr qint64 momentMs = 30;
+			const auto watch = session_->watchState();
+			if ((watch == Session::WatchState::Running || watch == Session::WatchState::Starting) && at.pieceMs > momentMs) {
+				looked(Look{.late = true});
+				return;
+			}
+			if (at.rounds > 0) {
+				at.everyMs = (now - at.askedMs) / at.rounds;
+				// One that is longer than what a round leaves free makes the next one late; it is left out only where it has not ended when the one after it is due.
+				const auto free = at.everyMs - at.busyMs / at.rounds;
+				at.second = at.pieceMs > free * 8 / 10;
+				if (at.pieceMs > free * 17 / 10) {
+					looked(Look{.late = true});
+					return;
+				}
+			}
+		}
+		// Right after a round there is the most room. Where nobody has wanted anything for three of them there are none any more.
+		const bool none = at.everyMs == 0 || now - at.idleMs > 3 * at.everyMs;
+		const bool turn = none ? now >= at.restsMs : at.second ? at.rounds - at.atRound >= 2 && now - at.idleMs <= 2 * stepMs : now + at.pieceMs <= at.beganMs + at.everyMs;
+		if (busy || !turn) {
+			lookTimer_.start(stepMs);
+			return;
+		}
+		at.atRound = at.rounds;
+	}
+	at.sentMs = now;
+	if (std::exchange(at.begun, true))
+		(void)job.reader->poll();
+	else
+		(void)job.reader->start(static_cast<resource::FileIndex>(job.fileIndex));
+	// The queue was full, or it ended at once.
+	if (looking_ && !job.reader->inFlight())
+		lookTimer_.start(20);
+}
+
+DeviceFileTransfers::Pace DeviceFileTransfers::readFirst(const QString& id) const
+{
+	const int row = rowOfId(id);
+	return row < 0 ? Pace{} : jobs_[std::size_t(row)]->first;
+}
+
+void DeviceFileTransfers::judge(const QString& id, bool well, const QString& result)
+{
+	const int row = rowOfId(id);
+	if (row < 0 || jobs_[std::size_t(row)]->active())
+		return;
+	auto& job = *jobs_[std::size_t(row)];
+	if (!well && job.result == result)
+		return;
+	job.result = result;
+	if (well) {
+		job.state = State::Written;
+		job.outcome = Outcome::Checked;
+		job.kept = true;
+		job.unkept.clear();
+	}
+	const QPointer<DeviceFileTransfers> alive(this);
+	if (publish(row) && alive)
+		Q_EMIT summaryChanged();
+}
+
 void DeviceFileTransfers::poll()
 {
 	const QPointer<DeviceFileTransfers> aliveModel(this);
+	lookStep();
+	if (!aliveModel)
+		return;
 	for (std::size_t row = 0; row < jobs_.size(); ++row) {
 		auto& job = *jobs_[row];
 		if (job.state == State::Writing) {

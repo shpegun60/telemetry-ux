@@ -345,7 +345,9 @@ public:
 		// What offer() said: the words of the link that mends it, and whether it leads
 		// somewhere. May still change.
 		FixRole,
-		PlaceRole
+		PlaceRole,
+		// What offerAlso() said. May still change.
+		AlsoRole
 	};
 	Q_ENUM(Role)
 
@@ -375,6 +377,9 @@ public:
 	// fixAsked() or placeAsked() says so to him. Both stay when it is raised again.
 	// May still change.
 	Q_INVOKABLE void offer(const QString& key, const QString& fixText, bool place = false);
+	// A second way beside it, for the open row and its menu: "Put away", "" for none. A view that is pressed calls also(), and alsoAsked() says so. May still change.
+	Q_INVOKABLE void offerAlso(const QString& key, const QString& words);
+	Q_INVOKABLE void also(const QString& key);
 	// The words of that link, "" for none. May still change.
 	Q_INVOKABLE QString fixOf(const QString& key) const;
 	Q_INVOKABLE void fix(const QString& key);
@@ -413,6 +418,7 @@ Q_SIGNALS:
 	void changed();
 	void fixAsked(const QString& key);
 	void placeAsked(const QString& key);
+	void alsoAsked(const QString& key);
 
 private:
 	struct Problem {
@@ -420,7 +426,7 @@ private:
 		QStringList items;
 		int severity = Severity::Warning;
 		QDateTime since;
-		QString fix;
+		QString fix, also;
 		bool place = false;
 		quint64 line = 0;
 	};

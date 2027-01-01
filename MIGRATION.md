@@ -20,6 +20,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   `allowChanges: true` already has the button by itself.**
   - **When it does not end well** that is said with whose it is and where, and it stays among the problems until the file is written whole. After a cut in the middle: *Write again*, or *Put back what it had*. Where somebody changed the
     file on the device meanwhile: *Open the device's file*, *Write anyway*. Nothing goes again by itself.
+  - **After a cut the program looks what the device was left with**, once the same device is there again, known by its ID: it reads that one file by itself, after everything else, and says what it has: your copy, what it had before, part of each, or something else.
+    It writes nothing by that. [Its bounds](doc/QmlElements.md#what-a-cut-has-left-on-the-device). For a window of your own: `files.troubleOf(copy)` and `goOn(id, way)`; a problem can have a second way, `ProblemsModel.offerAlso()` and `also()`.
   - In C++ and QML: `files.write("/cfg/settings.csv")`, `whyNotWrite(path)`, `writeAgain(id)`, `writeBlocked` for a reason of the program's own, `writes`; `question.what` is `"write"`, and its answers are `TelemetryFiles.Write` and
     `PutBack`. A program that asks with a window of its own and does not know that kind yet writes nothing: any other answer is *Cancel*.
 - **A copy can be changed in its tab**, where the session allows changes: *Edit* and *Save* on its line, *Discard*, *Restore the device's version* and *Undo* in the menu, Ctrl+Z, and the letters `rws` in the list. Ctrl+S saves the edits, and downloads only a

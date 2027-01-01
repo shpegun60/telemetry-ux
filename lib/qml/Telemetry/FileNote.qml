@@ -9,7 +9,9 @@ Rectangle {
     property string words: ""
     // Each { text, name, run }.
     property var links: []
-    readonly property bool beside: width > said.implicitWidth + flow.wanted + 4 * Type.padding
+    // 1 is a warning, 2 an error: its sign stands before the words.
+    property int severity: 0
+    readonly property bool beside: width > said.implicitWidth + flow.wanted + 4 * Type.padding + (sign.visible ? sign.width + line.spacing : 0)
     color: Theme.surface
     implicitHeight: grid.implicitHeight + 2 * Type.tight
     GridLayout {
@@ -21,17 +23,33 @@ Rectangle {
         columns: note.beside ? 2 : 1
         columnSpacing: Type.padding
         rowSpacing: 0
-        Label {
-            id: said
-            objectName: "fileNoteWords"
+        RowLayout {
+            id: line
             Layout.fillWidth: !note.beside
-            Layout.minimumHeight: Type.rowHeight
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            font.pointSize: Type.caption
-            color: Theme.textSecondary
-            text: note.words
+            spacing: Type.tight
+            ToolIcon {
+                id: sign
+                objectName: "fileNoteSign"
+                visible: note.severity > 0
+                Layout.alignment: Qt.AlignTop
+                Layout.preferredWidth: Type.iconSize
+                Layout.preferredHeight: Type.rowHeight
+                name: note.severity >= 2 ? "error" : "warning"
+                color: note.severity >= 2 ? Theme.error : Theme.warning
+                Accessible.name: note.severity >= 2 ? qsTr("Error") : qsTr("Warning")
+            }
+            Label {
+                id: said
+                objectName: "fileNoteWords"
+                Layout.fillWidth: true
+                Layout.minimumHeight: Type.rowHeight
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                font.pointSize: Type.caption
+                color: note.severity > 0 ? Theme.textPrimary : Theme.textSecondary
+                text: note.words
+            }
         }
         Flow {
             id: flow

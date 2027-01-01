@@ -36,12 +36,14 @@
 #include <Telemetry/UX/SameDevice.hpp>
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QList>
 #include <QtCore/QObject>
 #include <QtCore/QSet>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtCore/QVariantList>
 #include <QtCore/QVariantMap>
@@ -178,6 +180,12 @@ public:
 	// Makes one of them the copy again: as an edit in the tab of the copy, which is opened for it, not saved, and Undo takes it back. Nothing goes to a device by it. False where that
 	// is not to be had, and `problem` says why.
 	Q_INVOKABLE bool takeBack(const QString& file);
+	// What stands of the copy `copy` that is not settled, a file on this computer: { id, words, error, ways }, empty where nothing does. `error`, that the device's file is part old, part
+	// new, or has to be taken for it; `ways`, what a person can do, each { way, text }, what ends the matter first. When a write was cut and the same device is there again, known by its
+	// ID, its file is read by itself, after everything else, and the words say what it has: at most twice, and only where that takes ten seconds or less. Nothing is written by that.
+	Q_INVOKABLE QVariantMap troubleOf(const QString& copy) const;
+	// One of these ways: "write" asks as ever, "check" reads the file, "open" opens it beside the copy, "putAway" takes the words out, "cancel" ends the reading.
+	Q_INVOKABLE bool goOn(const QString& id, const QString& way);
 	// The answer to the question of that number; false when it is no longer the one that waits. Where what it was asked about is
 	// another by now, Replace replaces nothing and the question is asked anew. One that is none of its answers is Cancel.
 	Q_INVOKABLE bool answer(int number, telemetry::ux::TelemetryFiles::Answer how);
@@ -211,6 +219,8 @@ Q_SIGNALS:
 	void saveFolderChanged();
 	void copiesChanged();
 	void writingChanged();
+	// troubleOf() is another by now.
+	void troubleChanged();
 	// A file is to be opened and `folder` is "": whoever handles this names one, and the file is opened then, or says
 	// cancelAwaiting(). Without a handler open() is false.
 	void folderWanted();
@@ -299,6 +309,9 @@ private:
 		// The last that was saved.
 		QString path, file;
 	};
+	// What a write has left there, read again: what was sent; that, and nobody knows whether it outlives a restart; what it had before; some of each; something else; it is not listed; it
+	// cannot be read.
+	enum class Found { Nothing, Sent, SentUnkept, Old, Part, Other, Unlisted, Unread };
 	// What one has sent, and in what pieces: each of them is there whole or not at all.
 	struct Sent {
 		QByteArray bytes;
@@ -330,11 +343,28 @@ private:
 		// How it ended, and in words; and why the device could not keep it.
 		DeviceFileTransfers::Outcome outcome = DeviceFileTransfers::Outcome::None;
 		QString result, unkept;
-		// What stands among the problems of it, after whose it is and when; and whether that is a warning.
-		QString words;
+		// Written whole, and something is not known of it: a warning, and no error.
 		bool warns = false;
 		// The device's file was written whole since: what this one says of it is past.
 		bool settled = false;
+		// How the device's file was read before this one; what was found there afterwards, when, and why not; how often it was tried by itself in vain; and that a person, or a busy line, was
+		// against it.
+		DeviceFileTransfers::Pace pace;
+		Found found = Found::Nothing;
+		QString foundWhy;
+		QDateTime foundAt;
+		int tries = 0;
+		bool byHand = false;
+		// Whether the copy is what was sent, as of when it was looked into.
+		mutable DeviceFileTransfers::Place copyWas;
+		mutable bool copySame = false;
+	};
+	struct Trouble {
+		QString words;
+		// On its row in Transfers, which has the file's name already; "" where that says how the write ended.
+		QString brief;
+		bool error = true;
+		QList<std::pair<QString, QString>> ways;
 	};
 	class Deciding;
 
@@ -369,6 +399,10 @@ private:
 	// Where that lies by now, and the folder of the device that it is in; empty where it is no more.
 	static QString beforeNow(const Writing& writing);
 	static QString homeNow(const Writing& writing);
+	// And its copy.
+	static QString copyNow(const Writing& writing);
+	// "What it had is kept as ...", and among how many; "" where nothing is.
+	QString keptWords(const Writing& writing) const;
 	// The device's file is what those that did not end well have left there.
 	static bool leftSo(const QByteArray& device, const QByteArray& base, const QList<Sent>& left);
 	// "Pump 3", with its ID where another one of that name has its copies here.
@@ -420,8 +454,20 @@ private:
 	void saySaved(const QString& id, const QString& path, const QString& file, bool saved);
 	// An error, or a warning where the file is whole and nobody knows more.
 	void raise(const QString& key, const QString& words, bool warning = false);
-	// Another device of the same name is there by now: each says so then.
-	void sayWhose();
+	// Each says how it stands by now: whose it is, for another device of the same name may be there; whether it was looked at, and what was found.
+	void sayTroubles();
+	void sayTrouble(const QString& id);
+	// And in the log: it was looked at, and this is what it has.
+	void sayFound(const QString& id);
+	Trouble troubleAt(const QString& id) const;
+	// The last one for each file that has touched it, and is not settled.
+	QString touchedLast(const QString& path, const DeviceSaid& device, int connection) const;
+	// The files that a cut has left, of the device that is there: the next one that is to be read by itself.
+	void lookAgain();
+	bool check(const QString& id, bool pressed);
+	void checked(const QString& id, bool pressed, const DeviceFileTransfers::Look& look);
+	// The device's file is whole and stands there: nothing is left of what is open.
+	void settleAll(const Writing& writing);
 	void offer(const QString& key);
 	void offerAll();
 	void cleared();
@@ -469,6 +515,13 @@ private:
 	QString looked_;
 	// The copies' folder whose descriptor was looked at on this connection.
 	QString checkedIn_;
+	// The one that is being read again, since when, and what of it was said last.
+	QString checking_;
+	QElapsedTimer checkTime_, checkSaid_;
+	int checkQuietMs_ = 1000;
+	// By itself no longer than this, by the time that the same file took on the same line before it was written.
+	static constexpr qint64 checkMostMs = 10000;
+	QTimer checkSoon_;
 	// The problems that are ours, by their keys; those of a write that stopped part way, which stay whoever gives up; and
 	// those tried again in vain.
 	QSet<QString> raised_, mixed_, left_;

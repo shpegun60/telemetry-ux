@@ -15,8 +15,9 @@ namespace files {
 // Who answers at the address: a pump; another pump of the same make, with the same files; the first with another
 // firmware; two that do not say who they are, and one of these with another firmware; a thermostat with a day's work of files, and
 // it as it leaves the works, with the connection's own files alone.
+// The first store with another firmware, which has no files but the connection's own.
 // And three whose files can be written: a store; another one of the same make, with the same files; and one that does not say who it is.
-enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare, Store, OtherStore, NamelessStore };
+enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare, EmptyStore, Store, OtherStore, NamelessStore };
 
 inline const QString settings = QStringLiteral("/cfg/settings.csv"); // 40 bytes
 inline const QString events = QStringLiteral("/logs/events.csv");    // 300 bytes
@@ -54,10 +55,12 @@ public:
 	// The next connection reaches this one. And the present one is cut without a word.
 	void turn(Who who);
 	void cut();
-	// Half of that file of the thermostat is all that can be read; "" mends all.
+	// Half of that file of the thermostat, or of the plan of the first store, is all that can be read; "" mends all.
 	void breaks(const QString& path);
 	// How long every answer of the devices is on its way, in milliseconds.
 	void slow(int milliseconds);
+	// Or a serial line of so many bits a second, ten to a byte, each way for itself; 0 is none.
+	void baud(int bitsPerSecond);
 	// Bytes that have come from the host.
 	qint64 received() const;
 	// Of a store: what goes wrong next; how many bytes of files anybody has written to any of them; what it holds; and that it starts anew.
@@ -105,5 +108,7 @@ const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
 const std::vector<std::pair<const char*, void (*)()>>& leavingScenarios();
 // A copy written back, and everything that can go wrong with that (writes.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& writeScenarios();
+// What a cut has left, read again by itself (looks.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& lookScenarios();
 } // namespace files
 #endif

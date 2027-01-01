@@ -1354,8 +1354,8 @@ void writes()
 	shown.click("filesQuestionCancel");
 	CHECK(await([&] { return !shown.item("filesQuestionCancel"); }));
 	// It says so still, over the file and in Transfers; and there a press asks, and sends nothing.
-	std::printf("  %s\n", qPrintable(shown.text("fileTabsNotice", "said")));
-	CHECK(shown.text("fileTabsNotice", "said").contains(QStringLiteral("part old, part new")) && shown.item("deviceFileTransferWriteAnyway"));
+	std::printf("  %s\n", qPrintable(shown.text("fileTrouble", "words")));
+	CHECK(shown.text("fileTrouble", "words").contains(QStringLiteral("part old, part new")) && !shown.item("fileTabsNotice") && shown.item("deviceFileTransferWriteAnyway"));
 	shown.picture(QStringLiteral("write-after"));
 	const auto sent = shown.address.written();
 	shown.click("deviceFileTransferWriteAnyway");
@@ -1375,7 +1375,7 @@ void writes()
 	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }));
 	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
 	shown.click("filesQuestionPutBack");
-	CHECK(await([&] { return !shown.item("filesQuestionPutBack"); }) && shown.idle() && shown.address.held(Who::Store, files::plan) == old && await([&] { return !shown.item("fileTabsNotice"); }));
+	CHECK(await([&] { return !shown.item("filesQuestionPutBack"); }) && shown.idle() && shown.address.held(Who::Store, files::plan) == old && await([&] { return !shown.item("fileTabsNotice") && !shown.item("fileTrouble"); }));
 	// A colleague's, there meanwhile: his file first, and mine beside it.
 	shown.address.change(Who::Store, files::plan, '!');
 	const auto his = shown.address.held(Who::Store, files::plan);
@@ -1413,6 +1413,108 @@ void writes()
 		CHECK(!at->property("truncated").toBool() && QRectF(0, 0, 320, 480).contains(place));
 	}
 	shown.picture(QStringLiteral("write-stopped-narrow"));
+	CHECK(shown.quiet());
+}
+
+// A cut, and the device there again: what it has is said in the line over the file, among the problems and on its row in Transfers, where the cut was told already. No tab comes to the front
+// for it, no question opens and the keys stay; each way on is on the line and on the open row, and in its menu.
+const QString withProblems = QStringLiteral("    ColumnLayout { anchors.fill: parent; spacing: 0; TelemetryProblemsPanel { objectName: \"problems\"; log: dev.log; Layout.fillWidth: true; Layout.preferredHeight: 130 } TelemetryFilesTabs { files: dev.files } }");
+void lookSeen()
+{
+	Shown shown(withProblems, {.width = 900, .height = 560, .who = Who::Store, .more = QStringLiteral("allowChanges: true;")});
+	const auto copy = shown.dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Store) + files::plan);
+	const auto cut = [&](files::Wrong how) {
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && (shown.files->opened()->contentFor(copy) || shown.files->open(files::plan)) && shown.idle());
+		shown.press(shown.tabs()[0]);
+		CHECK(await([&] { return shown.item("fileViewerWrite"); }) && files::write(copy, files::read(copy).replace("20.5", "20.4")));
+		ux::DeviceBytes::changed();
+		shown.files->opened()->contentFor(copy)->reload();
+		Q_EMIT shown.files->writingChanged();
+		calm(shown.window);
+		shown.address.goesWrong(how);
+		shown.click("fileViewerWrite");
+		CHECK(await([&] { return shown.item("filesQuestionWrite"); }));
+		QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+		shown.click("filesQuestionWrite");
+		CHECK(shown.idle() && await([&] { return !shown.session->connected(); }));
+		calm(shown.window);
+	};
+	const auto links = [&] {
+		QStringList out;
+		for (const char* each : {"fileTrouble_write", "fileTrouble_putBack", "fileTrouble_check", "fileTrouble_open", "fileTrouble_putAway", "fileTrouble_cancel"})
+			if (shown.item(each))
+				out << shown.text(each);
+		return out;
+	};
+	cut(files::Wrong::LosesLater);
+	std::printf("  %s\n", qPrintable(shown.text("fileTrouble", "words")));
+	CHECK(shown.text("fileTrouble", "words").startsWith(QStringLiteral("plan.csv: Writing stopped at ")) && shown.item("fileTrouble")->property("severity").toInt() == 2 && !shown.item("fileTabsNotice") && links() == QStringList{QStringLiteral("Write again\u2026")});
+	shown.picture(QStringLiteral("look-cut"));
+	// Another file is in front, and somebody types there.
+	shown.connects();
+	CHECK(shown.files->open(files::note) && shown.idle() && await([&] { return shown.tabs().size() == 2 && shown.fileShown()->devicePath() == files::note; }));
+	shown.viewer()->setProperty("mode", QStringLiteral("text"));
+	calm(shown.window);
+	auto* keys = shown.window->activeFocusItem();
+	const auto sent = shown.address.written();
+	CHECK(keys && await([&] { return shown.files->troubleOf(copy).value(QStringLiteral("words")).toString().startsWith(QStringLiteral("plan.csv is part old, part new.")); }, 8000));
+	calm(shown.window);
+	CHECK(shown.window->activeFocusItem() == keys && shown.fileShown()->devicePath() == files::note && shown.tabs().size() == 2 && !shown.item("filesQuestionCancel") && !shown.item("fileTrouble") && shown.address.written() == sent);
+	// The row: one way on it, and both once it is open; its menu has both.
+	const auto row = [&] { return shown.item("problemRow"); };
+	CHECK(row() && shown.items("problemRow").size() == 1 && shown.text("problemFix") == QStringLiteral("Write again\u2026") && !shown.item("problemAlso"));
+	shown.press(row());
+	CHECK(await([&] { return shown.item("problemAlso"); }) && shown.text("problemAlso") == QStringLiteral("Put back what it had\u2026") && shown.text("problemFix") == QStringLiteral("Write again\u2026"));
+	shown.picture(QStringLiteral("look-row"));
+	shown.press(row(), Qt::RightButton);
+	CHECK(shown.menuItems("problemsMenu").contains(QStringLiteral("Put back what it had\u2026")) && shown.menuItems("problemsMenu").contains(QStringLiteral("Write again\u2026")));
+	shown.key(Qt::Key_Escape);
+	CHECK(await([&] { return !shown.menu("problemsMenu"); }));
+	// Over the file itself.
+	shown.press(shown.tabs()[0]);
+	CHECK(await([&] { return shown.item("fileTrouble"); }) && links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Put back what it had\u2026")}) && shown.text("fileTrouble", "words") == shown.text("problemText"));
+	shown.picture(QStringLiteral("look-part"));
+	// Narrow: all of it is there, and each to be had.
+	shown.size(320, 560);
+	for (const char* each : {"fileTrouble_write", "fileTrouble_putBack", "problemFixUnder", "problemAlsoUnder"}) {
+		auto* at = shown.item(each);
+		CHECK(at && at->isVisible());
+		const auto place = at->mapRectToScene(QRectF(0, 0, at->width(), at->height()));
+		CHECK(QRectF(0, 0, 320, 560).contains(place) && at->width() >= at->implicitWidth() - 1);
+	}
+	CHECK(!shown.item("problemFix"));
+	shown.picture(QStringLiteral("look-part-narrow"));
+	shown.size(900, 560);
+	shown.click("fileTrouble_putBack");
+	CHECK(await([&] { return shown.item("filesQuestionPutBack"); }) && shown.address.written() == sent);
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+	shown.click("filesQuestionPutBack");
+	CHECK(shown.idle() && await([&] { return !shown.item("fileTrouble") && !shown.item("problemRow"); }) && shown.address.held(Who::Store, files::plan) == files::bytesOf(Who::Store, files::plan));
+	// It forgot it: amber, and it stays until it is put away, here on the row.
+	cut(files::Wrong::LosesLater);
+	shown.address.restart(Who::Store);
+	shown.connects();
+	CHECK(await([&] { return shown.text("fileTrouble", "words").startsWith(QStringLiteral("plan.csv is as it was before: nothing of your copy is there.")); }, 8000));
+	calm(shown.window);
+	CHECK(shown.item("fileTrouble")->property("severity").toInt() == 1 && links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Put away")}));
+	shown.picture(QStringLiteral("look-old"));
+	shown.press(row());
+	shown.click("problemAlso");
+	CHECK(await([&] { return !shown.item("fileTrouble") && !shown.item("problemRow"); }));
+	// Too busy a line: a button that reads it, how far that is, and Cancel.
+	cut(files::Wrong::LosesLater);
+	shown.connects();
+	shown.address.slow(400);
+	CHECK(await([&] { return shown.text("fileTrouble", "words").startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && links() == QStringList{QStringLiteral("Cancel")});
+	calm(shown.window);
+	shown.picture(QStringLiteral("look-checking"));
+	shown.click("fileTrouble_cancel");
+	CHECK(await([&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it (about 1 s)")}); }));
+	shown.picture(QStringLiteral("look-maybe"));
+	shown.address.slow(0);
+	QTest::qWait(500);
+	shown.click("fileTrouble_check");
+	CHECK(await([&] { return shown.text("fileTrouble", "words").startsWith(QStringLiteral("plan.csv is part old, part new.")); }, 8000));
 	CHECK(shown.quiet());
 }
 
@@ -2001,6 +2103,24 @@ void statesOf(const QString& name, int width, double body)
 		looks(shown, state("earlier-again"), texts);
 		CHECK(shown.quiet());
 	}
+	// A cut, and what was found after it.
+	for (const auto how : {files::Wrong::LosesLater, files::Wrong::LosesSave}) {
+		Shown shown(withProblems, {.width = width, .height = 440, .who = Who::Store, .more = QStringLiteral("allowChanges: true;"), .body = body});
+		const auto copy = shown.dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Store) + files::plan);
+		CHECK(await([&] { return shown.files->list()->fileCount() > 0 && !shown.files->list()->loading(); }) && shown.files->open(files::plan) && shown.idle() && files::write(copy, files::read(copy).replace("20.5", "20.4")));
+		ux::DeviceBytes::changed();
+		shown.address.goesWrong(how);
+		CHECK(shown.files->write(files::plan) && await([&] { return shown.item("filesQuestionWrite"); }));
+		QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+		shown.click("filesQuestionWrite");
+		CHECK(shown.idle() && await([&] { return !shown.session->connected(); }) && await([&] { return shown.item("fileTrouble"); }));
+		shown.connects();
+		CHECK(await([&] { return shown.files->troubleOf(copy).value(QStringLiteral("ways")).toList().size() == 2; }, 8000));
+		shown.press(shown.item("problemRow"));
+		shown.viewer()->setProperty("mode", QStringLiteral("text"));
+		looks(shown, state(how == files::Wrong::LosesLater ? "look-part" : "look-unkept"), texts);
+		CHECK(shown.quiet());
+	}
 	{
 		Shown shown(row, {.width = width, .height = 440, .who = Who::Bare, .body = body});
 		looks(shown, state("own"), texts);
@@ -2088,7 +2208,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-other-device", otherDevice}, {"panel-signs", signs}, {"panel-write", writes}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-saves", saves}, {"panel-closes", closes}, {"panel-unknown", unknown}, {"panel-yours", yours}, {"panel-other-device", otherDevice}, {"panel-signs", signs}, {"panel-write", writes}, {"panel-look", lookSeen}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-another-session", anotherSession}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

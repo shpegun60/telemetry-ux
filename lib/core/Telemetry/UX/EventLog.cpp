@@ -912,6 +912,24 @@ QString ProblemsModel::fixOf(const QString& key) const
 	return row < 0 ? QString{} : problems_[static_cast<std::size_t>(row)].fix;
 }
 
+void ProblemsModel::offerAlso(const QString& key, const QString& words)
+{
+	const int row = rowOf(key);
+	if (row < 0 || problems_[static_cast<std::size_t>(row)].also == words)
+		return;
+	problems_[static_cast<std::size_t>(row)].also = words;
+	const QPointer<ProblemsModel> alive(this);
+	Q_EMIT dataChanged(index(row), index(row));
+	if (alive)
+		Q_EMIT changed();
+}
+
+void ProblemsModel::also(const QString& key)
+{
+	if (has(key))
+		Q_EMIT alsoAsked(key);
+}
+
 void ProblemsModel::fix(const QString& key)
 {
 	if (has(key))
@@ -1022,7 +1040,7 @@ void ProblemsModel::put(const QString& key, int severity, const QString& source,
 	if (!alive)
 		return;
 	problems_.insert(problems_.begin() + at,
-	                 Problem{key, source, scope, text, items, level, QDateTime::currentDateTime(), {}, false, 0});
+	                 Problem{key, source, scope, text, items, level, QDateTime::currentDateTime(), {}, {}, false, 0});
 	endInsertRows();
 	if (!alive)
 		return;
@@ -1157,6 +1175,8 @@ QVariant ProblemsModel::data(const QModelIndex& index, int role) const
 			return LogModel::detailText(problem.items);
 		case FixRole:
 			return problem.fix;
+		case AlsoRole:
+			return problem.also;
 		case PlaceRole:
 			return problem.place;
 		default:
@@ -1168,7 +1188,7 @@ QHash<int, QByteArray> ProblemsModel::roleNames() const
 {
 	return {{KeyRole, "key"},   {SeverityRole, "severity"}, {SourceRole, "source"},       {ScopeRole, "scope"},
 	        {TextRole, "text"}, {SinceRole, "since"},       {SinceTextRole, "sinceText"}, {DetailRole, "detail"},
-	        {FixRole, "fix"},   {PlaceRole, "place"}};
+	        {FixRole, "fix"},   {PlaceRole, "place"}, {AlsoRole, "also"}};
 }
 
 } // namespace telemetry::ux

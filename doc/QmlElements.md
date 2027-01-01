@@ -708,13 +708,33 @@ Nobody but you takes them away.
 | written and read back | a line in the log, with where the old one is |
 | the device refused it, or its file is another | the device has what it had; the reason, and *Write again…* |
 | in the middle: refused, the line cut, a device that started anew | **the device's file may be part old, part new.** It stays among the problems, with the device's name and the time. *Write again*, or *Put back what it had*: also after a new connection, to that very device, and from where it was kept: when the device has another name since, or `files.folder` is another. Where that cannot be the window says why |
-| whole, and then the line was cut | it says "not checked": nobody knows whether the device keeps it. *Write again* looks |
+| whole, and then the line was cut | it says "not checked": nobody knows whether the device keeps it. Then as below |
 | the device says that it has taken it, and reads back something else | a warning: it may have made its own of it. After one that stopped part way an error, for it may be part old, part new still |
 
 Each of them stays among the problems until the file is written whole and has read back the same, also when Transfers is tidied, for as long as the program runs: started anew it knows nothing of it, and the old file is in `device versions`. It is there whoever has ended it: the line, the program or a person's *Cancel*. The way on goes on with what was ordered last: after *Put back what it had* that is *Put it back again*, and *Write your
 copy* only where it is chosen by that name. What goes there are the very bytes that were asked about.
 
 Nothing goes again by itself, and the copy for one device cannot go to another: each has [a folder of its own](#which-device-it-is), and `write()` takes the one of the device that is there. Of a device without an ID the question says so.
+
+### What a cut has left on the device
+
+When a write was cut and the same device is there again, known by its ID, the program reads that one file by itself and compares it with the bytes that it had sent. It writes nothing by that, opens nothing and asks nothing: the words change where the cut stands already, among the
+problems, on its row in Transfers and over the open file, and the log has one line.
+
+| The device has | It says | What one can do |
+| --- | --- | --- |
+| what was sent, and had kept it | a line in the log, with where the old one is; the problem goes | |
+| what was sent, and nobody heard whether it is kept | "has your copy, but may lose it when the device restarts" | *Write again…*, *Put away* |
+| what it had before | "is as it was before: nothing of your copy is there" | *Write again…*, *Put away* |
+| some of each | "is part old, part new" | *Write again…*, *Put back what it had…* |
+| something else | "is neither your copy nor what it had before" | *Open the device's file*, *Write again…* |
+| no such file, or one that cannot be read | that | *Check again* |
+
+- Whatever a person opens, saves or writes goes first, and so do the values that are polled: a piece of the file is asked for only where it fits between two rounds, so that no reading is left out. *Cancel* ends it.
+- By itself at most twice for one cut, only where the file took ten seconds or less when it was read before the write, and where polling, or values that the device sends by itself over a slow line, leave room for it. Else *Check it (about 40 s)* does it, as fast as a download.
+- A device without an ID is never read so by itself: a person who knows that it is the one presses *Check it*, and the answer names the place.
+
+For a window of your own: `files.troubleOf(copy)` has the words and the ways of one file, `{ id, words, error, checking, ways }`, `goOn(id, way)` does one of them, and `troubleChanged` says when to ask again. Of a problem that has a second way `ProblemsModel` has its words in the role `also`; `also(key)` is the press.
 
 ## TelemetryPlot
 

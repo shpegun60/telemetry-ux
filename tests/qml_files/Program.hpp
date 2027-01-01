@@ -3,10 +3,13 @@
 #define TELEMETRY_TESTS_FILES_PROGRAM_HPP
 #pragma once
 #include "Checks.hpp"
+#include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <QtCore/QDir>
+#include <QtCore/QDirIterator>
 #include <QtCore/QFileInfo>
 #include <QtCore/QTemporaryDir>
+#include <QtTest/QTest>
 
 namespace files {
 using Files = telemetry::ux::TelemetryFiles;
@@ -83,6 +86,100 @@ struct Program {
 	Files& files = *session.files();
 	QStringList ended, opened;
 	QList<QVariantMap> asked;
+};
+
+// The plan of a store is as long.
+constexpr auto everything = 5000;
+
+// Over a store, whose files can be written.
+struct Writer : Program {
+	explicit Writer(Who who = Who::Store, bool asks = true) : Program(who, asks), whom(who) { session.setAllowChanges(true); }
+
+	Who whom;
+	// What went there by an order, as this program counts it.
+	qint64 ordered = 0;
+
+	QString copy(const QString& path) const { return files.folder() + QLatin1Char('/') + folder() + path; }
+	QString folder() const
+	{
+		const auto named = files::folderOf(whom);
+		if (named.isEmpty())
+			return QStringLiteral("127.0.0.1_%1").arg(address.port());
+		// Whatever it was called when it was made.
+		const auto there = QDir(files.folder()).entryList({QStringLiteral("*") + named.mid(named.indexOf(QLatin1Char(' '))).replace(QLatin1Char('['), QStringLiteral("[[]"))}, QDir::Dirs);
+		return there.isEmpty() ? named : there[0];
+	}
+	bool joins()
+	{
+		const bool there = connects() && await([&] { return files.list()->fileCount() > 0 && !files.list()->loading(); });
+		if (!there)
+			std::printf("  not there: connected %d, connecting %d, identity %d, list %d of %d, loading %d; %s; %s\n", session.connected(), session.connecting(), int(session.connection()->identityState()), files.list()->fileCount(),
+			            int(session.connection()->discoveredPaths().size()), files.list()->loading(), qPrintable(session.connection()->lastError()), qPrintable(lines(session.log()).value(0)));
+		return there;
+	}
+	bool turns(Who who)
+	{
+		whom = who;
+		address.turn(who);
+		return closes() && joins();
+	}
+	// Read, and one byte in the middle of it another one, by another program.
+	QByteArray edits(const QString& path, char to)
+	{
+		CHECK(files.open(path) && idle());
+		auto bytes = files::read(copy(path));
+		bytes[bytes.size() / 2] = to;
+		CHECK(files::write(copy(path), bytes));
+		telemetry::ux::DeviceBytes::changed();
+		return bytes;
+	}
+	QVariant fact(const char* name) const { return files.question().value(QLatin1String(name)); }
+	bool asksToWrite(const char* after = nullptr)
+	{
+		return await([&] { return fact("what") == QStringLiteral("write") && !asked.isEmpty() && asked.last().value(QStringLiteral("number")) == fact("number"); }) &&
+		       fact("after").toString() == QLatin1String(after ? after : "");
+	}
+	QStringList kept() const
+	{
+		QStringList out;
+		for (QDirIterator each(files.folder() + QLatin1Char('/') + folder() + QStringLiteral("/device versions"), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
+			out << each.next();
+		out.sort();
+		return out;
+	}
+	telemetry::ux::ProblemsModel* problems() { return session.log()->problems(); }
+	QStringList troubles()
+	{
+		QStringList out;
+		for (const auto& key : keys())
+			out << problems()->index(rowOf(key), 0).data(telemetry::ux::ProblemsModel::TextRole).toString();
+		return out;
+	}
+	// Of the files: a line that is cut is a problem of the connection as well.
+	QStringList keys()
+	{
+		QStringList out;
+		for (int row = 0; row < problems()->rowCount(); ++row)
+			if (problems()->index(row, 0).data(telemetry::ux::ProblemsModel::SourceRole).toString() == QStringLiteral("Files"))
+				out << problems()->index(row, 0).data(telemetry::ux::ProblemsModel::KeyRole).toString();
+		return out;
+	}
+	int rowOf(const QString& key)
+	{
+		int row = 0;
+		while (row < problems()->rowCount() && problems()->index(row, 0).data(telemetry::ux::ProblemsModel::KeyRole).toString() != key)
+			++row;
+		return row;
+	}
+	// The link of the one, as a press on it.
+	void presses() { problems()->fix(keys().value(0)); }
+	// For as long as something could still come of it.
+	bool quiet(int milliseconds = 150)
+	{
+		const auto now = address.written();
+		QTest::qWait(milliseconds);
+		return address.written() == now;
+	}
 };
 } // namespace files
 #endif

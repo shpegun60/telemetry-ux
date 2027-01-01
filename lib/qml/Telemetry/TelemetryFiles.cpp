@@ -259,6 +259,15 @@ TelemetryFiles::TelemetryFiles(TelemetrySession& session, TelemetryLog& log, boo
 			Q_EMIT writingChanged();
 	});
 	connect(log_.problems(), &ProblemsModel::fixAsked, this, &TelemetryFiles::tryAgain);
+	connect(log_.problems(), &ProblemsModel::alsoAsked, this, [this](const QString& key) {
+		if (const auto ways = raised_.contains(key) ? troubleAt(idOf(key)).ways : QList<std::pair<QString, QString>>{}; ways.size() > 1)
+			(void)goOn(idOf(key), ways[1].first);
+	});
+	// After a break everything else has its turn first: who it is, its list, the values that are waited for, a round of polling.
+	checkSoon_.setSingleShot(true);
+	checkSoon_.setInterval(600);
+	connect(&checkSoon_, &QTimer::timeout, this, &TelemetryFiles::lookAgain);
+	connect(this, &TelemetryFiles::questionChanged, &checkSoon_, qOverload<>(&QTimer::start));
 }
 
 TelemetryFiles::~TelemetryFiles()
@@ -385,6 +394,8 @@ DeviceFilesModel* TelemetryFiles::list()
 			// A write waits for the list: what the device lets be written stands there.
 			if (alive)
 				next();
+			if (alive)
+				checkSoon_.start();
 		});
 		// In a turn of its own: a panel that asks for the list is in the middle of being made.
 		QTimer::singleShot(0, this, [this] {
@@ -413,6 +424,13 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		connect(transfers_.get(), &DeviceFileTransfers::dataChanged, this, &TelemetryFiles::offerAll);
 		connect(transfers_.get(), &DeviceFileTransfers::rowsRemoved, this, &TelemetryFiles::cleared);
 		connect(transfers_.get(), &DeviceFileTransfers::summaryChanged, this, &TelemetryFiles::lookOnTheWay);
+		connect(transfers_.get(), &DeviceFileTransfers::lookProgressed, this, [this] {
+			// Under a second nobody is told; and then twice a second at most.
+			if (checking_.isEmpty() || checkTime_.elapsed() < checkQuietMs_ || (checkSaid_.isValid() && checkSaid_.elapsed() < 500))
+				return;
+			checkSaid_.start();
+			sayTrouble(checking_);
+		});
 	}
 	return transfers_.get();
 }
@@ -881,6 +899,12 @@ bool TelemetryFiles::asksHere() const
 
 void TelemetryFiles::ask(Wanted wanted, const Stand& stand, QVariantMap facts)
 {
+	// Somebody is at it: what is read by itself has its turn again after the answer.
+	const QPointer<TelemetryFiles> alive(this);
+	if (transfers_)
+		transfers_->stopLook();
+	if (!alive)
+		return;
 	facts.insert(QStringLiteral("number"), ++numbers_);
 	question_ = std::move(facts);
 	asked_ = std::move(wanted);
@@ -1229,7 +1253,7 @@ void TelemetryFiles::connectionChanged()
 	if (alive)
 		look();
 	if (alive && known())
-		sayWhose();
+		sayTroubles();
 	if (alive)
 		next();
 }
@@ -1248,7 +1272,7 @@ void TelemetryFiles::moved()
 	if (alive)
 		look();
 	if (alive && known())
-		sayWhose();
+		sayTroubles();
 	if (alive)
 		next();
 }
@@ -1374,16 +1398,18 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 		mixed_.insert(key);
 	if (const auto at = writing_.find(id); ours && at != writing_.end()) {
 		auto& it = *at;
-		it.words = still ? tr("%1: %2. The device's file may be part old, part new still.").arg(nameOf(path), result) : tr("%1: %2").arg(nameOf(path), result);
+		it.touched = state == State::Written || outcome == DeviceFileTransfers::Outcome::Partial;
+		it.outcome = outcome;
+		it.result = result;
+		it.unkept = transfers_->unkeptAt(row);
+		it.pace = transfers_->readFirst(id);
 		it.warns = !still && state == State::Written;
 	}
-	if (state == State::Failed || (state == State::Cancelled && mixed && (ours || problems->has(key))))
+	// Failed, stopped part way, or nobody has heard whether it was kept, and what stands there; or the device could not keep it, or made something else of it.
+	if (ours && (state == State::Failed || (state == State::Cancelled && mixed) || (state == State::Written && !well)))
+		sayTrouble(id);
+	else if (state == State::Failed || (state == State::Cancelled && mixed && problems->has(key)))
 		raise(key, says_ && tries > 1 ? tr("%1: %2, tried %L3 times").arg(name, result).arg(tries) : tr("%1: %2").arg(name, result));
-	else if (still)
-		raise(key, tr("%1: %2. The device's file may be part old, part new still.").arg(name, result));
-	// Nobody has heard whether it was kept, and what stands there; or the device could not keep it, or made something else of it.
-	else if (ours && state == State::Written && !well)
-		raise(key, tr("%1: %2").arg(name, result), true);
 	else if (state == State::Saved || state == State::Written)
 		problems->resolve(key);
 	else if (state == State::Cancelled && !wasMixed)
@@ -1430,7 +1456,7 @@ QString TelemetryFiles::unsettled(const QString& path, const DeviceSaid& device,
 
 bool TelemetryFiles::goesBack(const Writing& writing)
 {
-	return (writing.touched || writing.putBack || !writing.left.isEmpty()) && !beforeNow(writing).isEmpty();
+	return (writing.touched || writing.putBack || !writing.left.isEmpty()) && writing.found != Found::Old && !beforeNow(writing).isEmpty();
 }
 
 QString TelemetryFiles::beforeNow(const Writing& writing)
@@ -1443,6 +1469,22 @@ QString TelemetryFiles::homeNow(const Writing& writing)
 {
 	const auto now = beforeNow(writing);
 	return now.isEmpty() ? QString{} : now.chopped(writing.before.size() - writing.home.size());
+}
+
+QString TelemetryFiles::copyNow(const Writing& writing)
+{
+	return placeNow(writing.device, DeviceFileTransfers::localPathFor(writing.folder, writing.path));
+}
+
+QString TelemetryFiles::keptWords(const Writing& writing) const
+{
+	const auto had = placeNow(writing.device, writing.before.isEmpty() ? writing.earlier : writing.before);
+	if (writing.putBack || !QFileInfo::exists(had))
+		return {};
+	const auto kept = keptFiles();
+	const int count = kept.value(QStringLiteral("count")).toInt();
+	return count > 1 ? tr("What it had is kept as %1, one of %2 earlier files of this device, %3 together").arg(nativeOf(had), QLocale().toString(count), DeviceFilesModel::sizeText(kept.value(QStringLiteral("size")).toULongLong()))
+	                 : tr("What it had is kept as %1").arg(nativeOf(had));
 }
 
 QString TelemetryFiles::named(const DeviceSaid& device, const QString& folder) const
@@ -1516,7 +1558,7 @@ bool TelemetryFiles::writeAgain(const QString& id)
 	const auto last = writing_.constFind(unsettled(writing.path, writing.device, writing.connection));
 	// That very copy: of a device without an ID another one may be there, and the program may keep its copies elsewhere by now.
 	if (!writing.path.isEmpty())
-		wanted.copy = placeNow(writing.device, DeviceFileTransfers::localPathFor(writing.folder, writing.path));
+		wanted.copy = copyNow(writing);
 	wanted.after = writing.settled ? QString{} : last != writing_.cend() && (last->putBack || last->touched) ? last.key() : id;
 	// It is that device's file: another one has its own copy, and its own write.
 	const auto now = here();
@@ -1530,6 +1572,8 @@ bool TelemetryFiles::writeAgain(const QString& id)
 
 void TelemetryFiles::lookOnTheWay()
 {
+	if (transfers_->activeCount() == 0)
+		checkSoon_.start();
 	QStringList now;
 	if (transfers_->activeCount() > 0)
 		for (int row = 0; row < transfers_->rowCount(); ++row)
@@ -1594,7 +1638,7 @@ QString TelemetryFiles::whyNotWrite(const QString& path, bool putBack, const QSt
 		return {};
 	// The device has it, and could not keep it: once more is another try.
 	for (auto each = writing_.cbegin(); each != writing_.cend(); ++each)
-		if (each->path == path && raised_.contains(keyOf(each.key())) && !each->unkept.isEmpty() && sameDevice(each->device, here(), each->connection == number_) != SameDevice::No)
+		if (each->path == path && raised_.contains(keyOf(each.key())) && (!each->unkept.isEmpty() || each->found == Found::SentUnkept) && sameDevice(each->device, here(), each->connection == number_) != SameDevice::No)
 			return {};
 	return tr("your copy is the same as the device's file");
 }
@@ -1608,7 +1652,7 @@ void TelemetryFiles::decideWrite(Wanted wanted)
 	// What went there and was not heard of may be the same as the copy: to write it again is a person's to say. What had been there before goes back whatever the copy is.
 	const bool can = goesBack(last), back = can && (wanted.putBack || last.putBack);
 	const auto why = whyNotWrite(path, false, wanted.copy);
-	const auto whyBack = can ? whyNotWrite(path, true) : wanted.putBack && !last.before.isEmpty() ? tr("what the device had before is no longer on this computer: %1").arg(nativeOf(last.before)) : why;
+	const auto whyBack = can ? whyNotWrite(path, true) : wanted.putBack && last.settled ? tr("it is settled by now") : wanted.putBack && !last.before.isEmpty() ? tr("what the device had before is no longer on this computer: %1").arg(nativeOf(last.before)) : why;
 	// Asked where either of the two can go; the window has the other one grey.
 	if (const bool goes = wanted.putBack ? can && whyBack.isEmpty() : why.isEmpty() || (!wanted.answered && can && whyBack.isEmpty()); !goes)
 		return giveUp(wanted, wanted.putBack ? whyBack : back && !whyBack.isEmpty() ? whyBack : why);
@@ -1655,14 +1699,18 @@ void TelemetryFiles::decideWrite(Wanted wanted)
 	if (!last.path.isEmpty() && last.outcome != DeviceFileTransfers::Outcome::None) {
 		using Outcome = DeviceFileTransfers::Outcome;
 		const auto outcome = last.outcome;
-		facts.insert(QStringLiteral("after"), outcome == Outcome::Changed      ? QStringLiteral("changed")
+		facts.insert(QStringLiteral("after"), last.found == Found::Other       ? QStringLiteral("changed")
+		                                      : last.found == Found::Part      ? QStringLiteral("partial")
+		                                      : last.found == Found::Old       ? QStringLiteral("failed")
+		                                      : last.found == Found::SentUnkept ? QStringLiteral("unkept")
+		                                      : outcome == Outcome::Changed    ? QStringLiteral("changed")
 		                                      : outcome == Outcome::NotKnown   ? QStringLiteral("unknown")
 		                                      : outcome == Outcome::Partial    ? QStringLiteral("partial")
 		                                      : outcome == Outcome::NotChecked ? QStringLiteral("unchecked")
 		                                      : outcome == Outcome::ReadBackDiffers ? QStringLiteral("differs")
 		                                      : !last.unkept.isEmpty()         ? QStringLiteral("unkept")
 		                                                                       : QStringLiteral("failed"));
-		facts.insert(QStringLiteral("why"), last.result);
+		facts.insert(QStringLiteral("why"), last.found == Found::Nothing ? last.result : troubleAt(wanted.after).words);
 		facts.insert(QStringLiteral("before"), can ? beforeNow(last) : QString{});
 		facts.insert(QStringLiteral("back"), back);
 		facts.insert(QStringLiteral("other"), !last.putBack && last.touched && !apart && (stand.edited || !stand.sum.isEmpty()) && (stand.edited ? QCryptographicHash::hash(stand.bytes, QCryptographicHash::Sha256) : stand.sum) != QCryptographicHash::hash(last.sent.bytes, QCryptographicHash::Sha256));
@@ -1805,7 +1853,7 @@ DeviceFileTransfers::Stop TelemetryFiles::keepBefore(const QString& id, const QS
 	};
 	// What was read back after the last one is known of the copy that went then.
 	const auto last = ours ? writing_.value(writing->after) : Writing{};
-	const auto known = [&] { return DeviceBytes::matches(copy, path, device) || (!last.path.isEmpty() && DeviceBytes::matches(placeNow(last.device, DeviceFileTransfers::localPathFor(last.folder, path)), path, device)); };
+	const auto known = [&] { return DeviceBytes::matches(copy, path, device) || (!last.path.isEmpty() && DeviceBytes::matches(copyNow(last), path, device)); };
 	const bool made = ours && !writing->base.isEmpty() && leftSo(device, writing->base, writing->left);
 	// It was left part old, part new, and stands there otherwise now; or what goes there is not the copy, and something else stands there than a person knows of. But what was read back is
 	// known, whatever the device had made of it.
@@ -1846,14 +1894,8 @@ void TelemetryFiles::ran(const QString& id, int row, State state, const QString&
 	const QPointer<TelemetryFiles> alive(this);
 	const auto outcome = Outcome(transfers_->outcomeAt(row));
 	const bool whole = state == State::Written && outcome == Outcome::Checked && transfers_->unkeptAt(row).isEmpty();
-	const bool touched = state == State::Written || outcome == Outcome::Partial;
-	if (const auto at = writing_.find(id); at != writing_.end()) {
-		at->touched = touched;
-		at->outcome = outcome;
-		at->result = result;
-		at->unkept = transfers_->unkeptAt(row);
-	}
 	const auto writing = writing_.value(id);
+	const bool touched = writing.touched;
 	if (writing.putBack) {
 		// It is no copy that anybody goes on with; the copy is told what the device has now, or that nobody knows it.
 		DeviceBytes::forget(writing.file);
@@ -1896,30 +1938,18 @@ void TelemetryFiles::ran(const QString& id, int row, State state, const QString&
 			log_.problems()->withdraw(key);
 	}
 	if (whole) {
-		// Settled: nobody goes on from what was sent.
-		for (auto each = writing_.begin(); each != writing_.end(); ++each)
-			if (each->path == writing.path && sameDevice(each->device, writing.device, each->connection == writing.connection) == SameDevice::Yes) {
-				each->sent = {};
-				each->base.clear();
-				each->left.clear();
-				each->touched = false;
-				each->settled = true;
-			}
-		const auto kept = keptFiles();
-		const int count = kept.value(QStringLiteral("count")).toInt();
-		const auto size = DeviceFilesModel::sizeText(kept.value(QStringLiteral("size")).toULongLong());
+		settleAll(writing);
 		const auto line = (writing.putBack ? tr("%1 on %2 has again what it had before: %3") : tr("%1 written to %2: %3")).arg(writing.path, whose(writing), result);
-		const auto had = placeNow(writing.device, writing.before.isEmpty() ? writing.earlier : writing.before);
+		const auto kept = keptWords(writing);
 		if (alive && says_)
-			log_.add(writing.putBack || !QFileInfo::exists(had) ? line
-			         : count > 1 ? tr("%1. What it had is kept as %2, one of %3 earlier files of this device, %4 together").arg(line, nativeOf(had), QLocale().toString(count), size)
-			                     : tr("%1. What it had is kept as %2").arg(line, nativeOf(had)),
-			         tr("Files"));
+			log_.add(kept.isEmpty() ? line : tr("%1. %2").arg(line, kept), tr("Files"));
 	}
 	if (alive)
 		Q_EMIT copiesChanged();
 	if (alive)
 		Q_EMIT writingChanged();
+	if (alive)
+		Q_EMIT troubleChanged();
 	if (alive)
 		Q_EMIT finished(writing.path, whole ? QString{} : result);
 	// What a person has to say yet, he is asked at once, while the device is there.
@@ -1956,16 +1986,335 @@ void TelemetryFiles::saySaved(const QString& id, const QString& path, const QStr
 	         tr("Files"));
 }
 
-void TelemetryFiles::sayWhose()
+void TelemetryFiles::sayTroubles()
 {
 	const QPointer<TelemetryFiles> alive(this);
 	const auto keys = raised_;
-	for (const auto& key : keys) {
-		if (!alive)
-			return;
-		if (const auto each = writing_.constFind(idOf(key)); each != writing_.cend() && !each->words.isEmpty())
-			raise(key, tr("%1, %2: %3").arg(whose(*each), timeOf(each->at), each->words), each->warns);
+	for (const auto& key : keys)
+		if (alive && writing_.contains(idOf(key)))
+			sayTrouble(idOf(key));
+}
+
+void TelemetryFiles::sayTrouble(const QString& id)
+{
+	const auto trouble = troubleAt(id);
+	if (trouble.words.isEmpty())
+		return;
+	const QPointer<TelemetryFiles> alive(this);
+	const auto it = writing_.value(id);
+	raise(keyOf(id), trouble.words, !trouble.error);
+	// Its row says the same; and how it ended where nothing more is known of it.
+	if (alive && transfers_)
+		transfers_->judge(id, false, trouble.brief.isEmpty() ? it.result : trouble.brief);
+	if (alive)
+		Q_EMIT troubleChanged();
+}
+
+void TelemetryFiles::sayFound(const QString& id)
+{
+	const QPointer<TelemetryFiles> alive(this);
+	const auto trouble = troubleAt(id);
+	if (says_)
+		trouble.error ? log_.error(trouble.words, tr("Files")) : log_.warning(trouble.words, tr("Files"));
+	if (alive)
+		sayTrouble(id);
+}
+
+TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
+{
+	using Outcome = DeviceFileTransfers::Outcome;
+	const auto at = writing_.constFind(id);
+	if (at == writing_.cend() || at->settled || at->outcome == Outcome::None)
+		return {};
+	const auto& it = *at;
+	const auto name = nameOf(it.path), who = whose(it), sentAt = timeOf(it.at);
+	const bool back = it.putBack;
+	const auto sentence = [](const QString& words) { return words.endsWith(QLatin1Char('.')) ? words : words + QLatin1Char('.'); };
+	const std::pair again(QStringLiteral("write"), back ? tr("Put it back again\u2026") : tr("Write again\u2026")), away(QStringLiteral("putAway"), tr("Put away"));
+	const int seconds = int((it.pace.took + 999) / 1000);
+	const std::pair look(QStringLiteral("check"), it.found != Found::Nothing || seconds < 1 ? tr("Check again") : seconds < 100 ? tr("Check it (about %1 s)").arg(seconds) : tr("Check it (about %1 min)").arg((seconds + 59) / 60));
+	Trouble out;
+	out.error = !it.warns;
+	// It is being read now, and takes long enough to be told of.
+	if (checking_ == id && checkTime_.elapsed() >= checkQuietMs_) {
+		const int percent = int(100 * std::max(0.0, transfers_->lookProgress()));
+		out.words = tr("Checking %1, %2 %").arg(name).arg(percent);
+		out.brief = tr("Checking, %1 %").arg(percent);
+		out.ways = {{QStringLiteral("cancel"), tr("Cancel")}};
+		return out;
 	}
+	if (it.found != Found::Nothing) {
+		// Somebody may have gone on with the copy since.
+		if (const auto place = copyNow(it); DeviceFileTransfers::Place::of(place) != it.copyWas) {
+			QFile copy(place);
+			it.copyWas = DeviceFileTransfers::Place::of(place);
+			it.copySame = copy.size() == it.sent.bytes.size() && copy.open(QIODevice::ReadOnly) && copy.readAll() == it.sent.bytes;
+		}
+		const auto mine = it.copySame ? tr("your copy") : tr("what you sent at %1").arg(sentAt);
+		const auto checked = [&](const QString& words) { return tr("%1 %2, checked at %3.").arg(words, who, timeOf(it.foundAt)); };
+		const auto brief = [&](const QString& words) { return tr("%1 \u00b7 checked at %2").arg(words, timeOf(it.foundAt)); };
+		switch (it.found) {
+			case Found::Sent:
+				return {};
+			case Found::SentUnkept:
+				out.words = checked(back ? tr("%1 has again what it had before, but may lose it when the device restarts.").arg(name) : tr("%1 has %2, but may lose it when the device restarts.").arg(name, mine));
+				out.brief = brief(back ? tr("Put back, and may be lost when the device restarts") : tr("Written, and may be lost when the device restarts"));
+				out.error = false;
+				out.ways = {again, away};
+				break;
+			case Found::Old:
+				out.words = checked(back ? tr("%1 was not put back: it is as it was.").arg(name) : tr("%1 is as it was before: nothing of %2 is there.").arg(name, mine));
+				out.brief = brief(back ? tr("Not put back: the device's file is as it was") : tr("Not written: the device's file is as it was before"));
+				out.error = false;
+				out.ways = {again, away};
+				break;
+			case Found::Part:
+				out.words = checked(tr("%1 is part old, part new.").arg(name));
+				out.brief = brief(tr("Part old, part new"));
+				out.error = true;
+				out.ways = {again};
+				if (!back && goesBack(it))
+					out.ways.append({QStringLiteral("putBack"), tr("Put back what it had\u2026")});
+				break;
+			case Found::Unlisted:
+				out.words = checked(tr("%1 is not on the device now.").arg(name));
+				out.brief = brief(tr("Not on the device now"));
+				out.error = true;
+				out.ways = {look};
+				break;
+			case Found::Unread:
+				out.words = checked(tr("%1 cannot be read now: %2.").arg(name, it.foundWhy));
+				out.brief = brief(tr("Cannot be read now: %1").arg(it.foundWhy));
+				out.error = true;
+				out.ways = {look};
+				break;
+			default:
+				out.words = checked(back ? tr("%1 is not what it had before, nor what stood there then.").arg(name) : tr("%1 is neither %2 nor what it had before.").arg(name, mine));
+				out.brief = brief(back ? tr("Neither what it had before, nor what stood there then") : tr("Neither %1 nor what it had before").arg(mine));
+				out.error = true;
+				out.ways = {{QStringLiteral("open"), tr("Open the device's file")}, again};
+		}
+	} else {
+		const bool still = !it.warns && it.outcome == Outcome::ReadBackDiffers;
+		out.words = tr("%1: %2 %3, %4.").arg(name, still ? sentence(it.result) + QLatin1Char(' ') + tr("The device's file may be part old, part new still.") : sentence(it.result), who, sentAt);
+		out.ways = {again};
+		// The same device is there again, and it is not looked at by itself: why, and the way to it.
+		const auto same = it.touched && it.connection != number_ && there() && known() ? sameDevice(it.device, here()) : SameDevice::No;
+		const auto why = same == SameDevice::NotSaid ? tr(" This device does not say which one it is, so it was not checked.")
+		                 : it.tries >= 2             ? tr(" The connection went twice while it was checked.")
+		                                             : QString{};
+		if (same != SameDevice::No && (!why.isEmpty() || it.byHand || it.pace.took > checkMostMs)) {
+			out.words = tr("%1%2 %3, %4.").arg(it.outcome == Outcome::Partial || still ? tr("%1 may be part old, part new.").arg(name)
+			                                   : back                              ? tr("%1 was put back and not checked.").arg(name)
+			                                                                       : tr("%1 was written and not checked.").arg(name),
+			                                   why, who, sentAt);
+			out.ways.append(look);
+		}
+	}
+	// Nothing is offered that this program does not do.
+	if (!session_.allowChanges())
+		out.ways.removeIf([](const std::pair<QString, QString>& way) { return way.first == QStringLiteral("write") || way.first == QStringLiteral("putBack"); });
+	return out;
+}
+
+QVariantMap TelemetryFiles::troubleOf(const QString& copy) const
+{
+	// The later word of two; but one that was refused at once does not hide what the one before it has left there.
+	qulonglong last = 0;
+	bool touched = false;
+	for (auto each = writing_.cbegin(); each != writing_.cend(); ++each)
+		if (!each->settled && raised_.contains(keyOf(each.key())) && each->touched >= touched && samePlace(copyNow(*each), copy)) {
+			last = each->touched == touched ? std::max(last, each.key().toULongLong()) : each.key().toULongLong();
+			touched = each->touched;
+		}
+	const auto id = QString::number(last);
+	const auto trouble = last == 0 ? Trouble{} : troubleAt(id);
+	if (trouble.words.isEmpty())
+		return {};
+	QVariantList ways;
+	for (const auto& [way, text] : trouble.ways)
+		ways.append(QVariantMap{{QStringLiteral("way"), way}, {QStringLiteral("text"), text}});
+	return {{QStringLiteral("id"), id}, {QStringLiteral("words"), trouble.words}, {QStringLiteral("error"), trouble.error}, {QStringLiteral("checking"), checking_ == id}, {QStringLiteral("ways"), ways}};
+}
+
+bool TelemetryFiles::goOn(const QString& id, const QString& way)
+{
+	const auto at = writing_.find(id);
+	if (at == writing_.end())
+		return false;
+	const QPointer<TelemetryFiles> alive(this);
+	if (way == QStringLiteral("write") || way == QStringLiteral("putBack"))
+		return writeAgain(id);
+	if (way == QStringLiteral("check"))
+		return check(id, true);
+	if (way == QStringLiteral("open")) {
+		if (there() && known() && sameDevice(at->device, here(), at->connection == number_) == SameDevice::No)
+			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(nameOf(at->path), whose(*at)));
+		return openBeside(at->path);
+	}
+	if (way == QStringLiteral("cancel") && checking_ == id) {
+		at->byHand = true;
+		transfers_->stopLook();
+		return true;
+	}
+	if (way != QStringLiteral("putAway"))
+		return false;
+	// A person knows it, and wants no more of it.
+	const auto writing = *at;
+	settleAll(writing);
+	mixed_.remove(keyOf(id));
+	if (raised_.remove(keyOf(id)))
+		log_.problems()->withdraw(keyOf(id));
+	if (alive)
+		Q_EMIT troubleChanged();
+	return true;
+}
+
+void TelemetryFiles::settleAll(const Writing& writing)
+{
+	for (auto each = writing_.begin(); each != writing_.end(); ++each)
+		if (each->path == writing.path && sameDevice(each->device, writing.device, each->connection == writing.connection) == SameDevice::Yes) {
+			each->sent = {};
+			each->base.clear();
+			each->left.clear();
+			each->touched = false;
+			each->settled = true;
+		}
+}
+
+QString TelemetryFiles::touchedLast(const QString& path, const DeviceSaid& device, int connection) const
+{
+	qulonglong last = 0;
+	for (auto each = writing_.cbegin(); each != writing_.cend(); ++each)
+		if (each->path == path && each->touched && !each->settled && sameDevice(each->device, device, each->connection == connection) == SameDevice::Yes)
+			last = std::max(last, each.key().toULongLong());
+	return last == 0 ? QString{} : QString::number(last);
+}
+
+void TelemetryFiles::lookAgain()
+{
+	if (writing_.isEmpty() || !checking_.isEmpty() || !there() || !known() || !list_ || list_->loading() || !list_->available() || !transfers_ || transfers_->activeCount() > 0 || !question_.isEmpty())
+		return;
+	QList<qulonglong> ids;
+	for (auto each = writing_.cbegin(); each != writing_.cend(); ++each)
+		// By its ID it is that very device, on another connection than the one that was cut. Not where it takes long, nor for ever.
+		if (each->touched && !each->settled && each->found == Found::Nothing && !each->byHand && each->tries < 2 && each->connection != number_ && !each->device.id.isEmpty() &&
+		    sameDevice(each->device, here()) == SameDevice::Yes && each->pace.took > 0 && each->pace.took <= checkMostMs && raised_.contains(keyOf(each.key())) &&
+		    each.key() == touchedLast(each->path, each->device, each->connection))
+			ids.append(each.key().toULongLong());
+	std::sort(ids.begin(), ids.end());
+	const QPointer<TelemetryFiles> alive(this);
+	for (const auto id : std::as_const(ids))
+		if (alive && check(QString::number(id), false))
+			return;
+}
+
+bool TelemetryFiles::check(const QString& id, bool pressed)
+{
+	const auto at = writing_.find(id);
+	if (at == writing_.end() || at->settled || at->sent.bytes.isEmpty() || !checking_.isEmpty())
+		return false;
+	const auto no = [&](const QString& why) { return pressed && refuse(tr("%1 was not checked: %2").arg(nameOf(at->path), why)); };
+	if (const auto why = absence(); !why.isEmpty())
+		return no(why);
+	if (!known() || !list_ || list_->loading())
+		return no(tr("the list of files is being read"));
+	if (!question_.isEmpty())
+		return no(tr("a question waits for its answer"));
+	if (sameDevice(at->device, here(), at->connection == number_) == SameDevice::No)
+		return no(tr("it was written to %1, and this is another device").arg(whose(*at)));
+	const auto listed = find(at->path);
+	if (listed.index < 0) {
+		at->foundAt = QDateTime::currentDateTime();
+		at->found = Found::Unlisted;
+		sayFound(id);
+		return pressed;
+	}
+	const QPointer<TelemetryFiles> alive(this);
+	if (!transfers()->look(at->path, listed.index, qulonglong(at->sent.bytes.size()), at->pace, pressed, [this, id, pressed](const DeviceFileTransfers::Look& look) { checked(id, pressed, look); }))
+		return alive && no(tr("another file is on its way"));
+	checking_ = id;
+	checkTime_.start();
+	checkSaid_.invalidate();
+	// By itself it has watched the line for a second before it reads.
+	checkQuietMs_ = pressed ? 1000 : 2000;
+	// One piece may take longer than that.
+	QTimer::singleShot(checkQuietMs_ + 20, this, [this, id] {
+		if (checking_ == id && checkTime_.elapsed() >= checkQuietMs_)
+			sayTrouble(id);
+	});
+	return true;
+}
+
+void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTransfers::Look& look)
+{
+	checking_.clear();
+	const auto at = writing_.find(id);
+	if (at == writing_.end() || at->settled)
+		return;
+	const QPointer<TelemetryFiles> alive(this);
+	const auto copy = copyNow(*at);
+	if (look.stopped) {
+		// Whatever somebody wanted went before it; it has its turn after that.
+		checkSoon_.start();
+	} else if (look.lost) {
+		at->tries += pressed ? 0 : 1;
+	} else if (look.late) {
+		at->byHand = true;
+	} else if (!look.why.isEmpty()) {
+		++at->tries;
+		at->foundAt = QDateTime::currentDateTime();
+		at->found = Found::Unread;
+		at->foundWhy = look.why;
+	} else {
+		// By what was sent, and not by the copy, which may be another by now. That it stands there says nothing of a restart: that takes the device's own word, and it had given it only where it
+		// was whole and kept before the line went.
+		at->foundAt = QDateTime::currentDateTime();
+		auto left = at->left;
+		left.append(at->sent);
+		const bool kept = at->outcome != DeviceFileTransfers::Outcome::Partial && at->unkept.isEmpty();
+		at->found = !look.whole                       ? Found::Other
+		            : look.bytes == at->sent.bytes    ? (kept ? Found::Sent : Found::SentUnkept)
+		            : look.bytes == at->base          ? Found::Old
+		            : leftSo(look.bytes, at->base, left) ? Found::Part
+		                                              : Found::Other;
+		// The next write has something to compare with. The copy, its tab and its edits stay as they are.
+		if (look.whole && QFileInfo::exists(copy)) {
+			(void)DeviceBytes::keepBytes(copy.chopped(DeviceFileTransfers::localPathFor(at->folder, at->path).size() - at->folder.size()), copy, at->path, look.bytes, QDateTime::currentDateTime(), !at->putBack && look.bytes == at->sent.bytes);
+			if (auto* content = opened()->contentFor(copy))
+				content->refreshReference();
+			if (alive && list_)
+				list_->refreshCopies();
+			if (alive)
+				Q_EMIT copiesChanged();
+		}
+	}
+	if (!alive)
+		return;
+	const auto it = writing_.value(id);
+	const auto key = keyOf(id), name = nameOf(it.path);
+	if (it.found == Found::Sent) {
+		const auto words = tr("%1 %2, checked at %3.").arg(it.putBack ? tr("%1 has again what it had before.").arg(name) : tr("%1 has what you sent at %2.").arg(name, timeOf(it.at)), whose(it), timeOf(it.foundAt));
+		const auto kept = keptWords(it);
+		settleAll(it);
+		mixed_.remove(key);
+		if (raised_.remove(key))
+			log_.problems()->resolveWith(key, kept.isEmpty() ? words : tr("%1 %2").arg(words, kept));
+		if (alive)
+			transfers_->judge(id, true, tr("Written \u00b7 checked at %1").arg(timeOf(it.foundAt)));
+	} else {
+		if (it.found == Found::Part)
+			mixed_.insert(key);
+		else if (it.found == Found::Old || it.found == Found::Other || it.found == Found::SentUnkept)
+			mixed_.remove(key);
+		look.stopped || look.lost || look.late ? sayTrouble(id) : sayFound(id);
+	}
+	if (alive)
+		Q_EMIT writingChanged();
+	if (alive)
+		Q_EMIT troubleChanged();
+	if (alive && !look.stopped)
+		checkSoon_.start();
 }
 
 void TelemetryFiles::raise(const QString& key, const QString& words, bool warning)
@@ -1984,7 +2333,13 @@ void TelemetryFiles::offer(const QString& key)
 	const bool writes = row >= 0 && transfers_->outcomeAt(row) != int(DeviceFileTransfers::Outcome::None), ours = writing_.contains(idOf(key));
 	// A write that was ordered here is asked about anew, on another connection too.
 	const bool can = (row >= 0 || ours) && (ours || (transfers_->stateAt(row) == int(State::Failed) && !left_.contains(key))) && (transfers_->allowChanges() || !(writes || ours));
-	log_.problems()->offer(key, !can ? QString{} : ours ? tr("Write again\u2026") : tr("Try again"));
+	if (!ours)
+		return log_.problems()->offer(key, can ? tr("Try again") : QString{});
+	const auto ways = troubleAt(idOf(key)).ways;
+	const QPointer<TelemetryFiles> alive(this);
+	log_.problems()->offer(key, ways.isEmpty() ? QString{} : ways[0].second);
+	if (alive)
+		log_.problems()->offerAlso(key, ways.size() > 1 ? ways[1].second : QString{});
 }
 
 void TelemetryFiles::offerAll()
@@ -2028,7 +2383,8 @@ void TelemetryFiles::tryAgain(const QString& key)
 	if (!raised_.contains(key))
 		return;
 	if (writing_.contains(idOf(key))) {
-		(void)writeAgain(idOf(key));
+		if (const auto ways = troubleAt(idOf(key)).ways; !ways.isEmpty())
+			(void)goOn(idOf(key), ways[0].first);
 		return;
 	}
 	const int row = transfers_->rowOfId(idOf(key));

@@ -15,12 +15,15 @@ ItemDelegate {
     // One of the rows has a list: the arrow's room is there on every row, and the columns stay in line.
     property bool lists: false
     property string fix: ""
+    // A second way, on the open row alone.
+    property string also: ""
     property bool place: false
     // What the scroll bar takes.
     property real edge: 0
     property real sourceWidth: 0
     property real sinceWidth: 0
     signal mended()
+    signal otherwise()
     signal went()
     signal menuAsked(real x, real y)
 
@@ -30,6 +33,8 @@ ItemDelegate {
     readonly property string words: model.text ?? ""
     readonly property string detail: model.detail ?? ""
     readonly property bool grouped: detail.length > 0
+    // With little room both stand under the words.
+    readonly property bool under: isCurrent && narrow && also.length > 0
     readonly property color ink: highlighted && focusedList ? Theme.selectedForeground : Theme.textPrimary
     readonly property color quiet: highlighted ? ink : Theme.textMuted
     readonly property string severityWord: model.severity >= 2 ? qsTr("Error") : qsTr("Warning")
@@ -59,6 +64,13 @@ ItemDelegate {
     ToolTip.text: from
 
     FontMetrics { id: metrics; font.pointSize: Type.body }
+    component Way: LinkButton {
+        // By Tab only from its own row: the arrows choose the row.
+        focusPolicy: row.isCurrent || activeFocus ? Qt.StrongFocus : Qt.NoFocus
+        font.pointSize: Type.caption
+        tint: row.ink
+        Accessible.name: qsTr("%1: %2").arg(text).arg(row.words)
+    }
 
     contentItem: RowLayout {
         id: content
@@ -102,6 +114,14 @@ ItemDelegate {
                 elide: Text.ElideRight
                 text: row.from
             }
+            Flow {
+                visible: row.under
+                Layout.fillWidth: true
+                Layout.leftMargin: -Type.tight
+                spacing: Type.padding
+                Way { objectName: "problemFixUnder"; text: row.fix; onClicked: row.mended() }
+                Way { objectName: "problemAlsoUnder"; text: row.also; onClicked: row.otherwise() }
+            }
         }
         LinkButton {
             objectName: "problemGoTo"
@@ -116,16 +136,19 @@ ItemDelegate {
             Accessible.name: qsTr("Go to: %1").arg(row.words)
             onClicked: row.went()
         }
-        LinkButton {
+        Way {
             objectName: "problemFix"
-            visible: row.fix.length > 0
+            visible: row.fix.length > 0 && !row.under
             Layout.alignment: Qt.AlignTop
-            focusPolicy: row.isCurrent || activeFocus ? Qt.StrongFocus : Qt.NoFocus
-            font.pointSize: Type.caption
-            tint: row.ink
             text: row.fix
-            Accessible.name: qsTr("%1: %2").arg(row.fix).arg(row.words)
             onClicked: row.mended()
+        }
+        Way {
+            objectName: "problemAlso"
+            visible: row.isCurrent && row.also.length > 0 && !row.under
+            Layout.alignment: Qt.AlignTop
+            text: row.also
+            onClicked: row.otherwise()
         }
         Label {
             objectName: "problemSource"

@@ -448,7 +448,8 @@ member Telemetry Telemetry/LogModel 1.0 signal clearedChanged()
 member Telemetry Telemetry/LogModel 1.0 signal countChanged()
 member Telemetry Telemetry/LogModel 1.0 signal deviceChanged()
 member Telemetry Telemetry/LogModel 1.0 signal lastChanged()
-member Telemetry Telemetry/ProblemsModel 1.0 enum Role: KeyRole, SeverityRole, SourceRole, ScopeRole, TextRole, SinceRole, SinceTextRole, DetailRole, FixRole, PlaceRole
+member Telemetry Telemetry/ProblemsModel 1.0 enum Role: KeyRole, SeverityRole, SourceRole, ScopeRole, TextRole, SinceRole, SinceTextRole, DetailRole, FixRole, PlaceRole, AlsoRole
+member Telemetry Telemetry/ProblemsModel 1.0 method also(key: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 method fix(key: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 method fixOf(key: QString) -> QString
 member Telemetry Telemetry/ProblemsModel 1.0 method goTo(key: QString)
@@ -458,6 +459,7 @@ member Telemetry Telemetry/ProblemsModel 1.0 method keys(prefix: QString) -> QSt
 member Telemetry Telemetry/ProblemsModel 1.0 method lineOf(key: QString) -> qulonglong
 member Telemetry Telemetry/ProblemsModel 1.0 method offer(key: QString, fixText: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 method offer(key: QString, fixText: QString, place: bool)
+member Telemetry Telemetry/ProblemsModel 1.0 method offerAlso(key: QString, words: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 method raise(key: QString, severity: int, source: QString, text: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 method raise(key: QString, severity: int, source: QString, text: QString, scope: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 method raise(key: QString, severity: int, source: QString, text: QString, scope: QString, items: QStringList)
@@ -478,6 +480,7 @@ member Telemetry Telemetry/ProblemsModel 1.0 property first: QVariantMap readonl
 member Telemetry Telemetry/ProblemsModel 1.0 property lists: bool readonly
 member Telemetry Telemetry/ProblemsModel 1.0 property offers: bool readonly
 member Telemetry Telemetry/ProblemsModel 1.0 property warningCount: int readonly
+member Telemetry Telemetry/ProblemsModel 1.0 signal alsoAsked(key: QString)
 member Telemetry Telemetry/ProblemsModel 1.0 signal changed()
 member Telemetry Telemetry/ProblemsModel 1.0 signal countsChanged()
 member Telemetry Telemetry/ProblemsModel 1.0 signal fixAsked(key: QString)
@@ -605,12 +608,14 @@ member Telemetry Telemetry/TelemetryFiles 1.0 method difference(file: QString) -
 member Telemetry Telemetry/TelemetryFiles 1.0 method download(path: QString, file: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method downloadInto(paths: QStringList, folder: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method factsOf(file: QString) -> QVariantMap
+member Telemetry Telemetry/TelemetryFiles 1.0 method goOn(id: QString, way: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method keptFiles() -> QVariantMap
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString, view: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method openBeside(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method takeBack(file: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method troubleOf(copy: QString) -> QVariantMap
 member Telemetry Telemetry/TelemetryFiles 1.0 method versionsOf(file: QString) -> QVariantList
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString) -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method whyNotWrite(path: QString, putBack: bool) -> QString
@@ -646,6 +651,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 signal otherFirmware(facts: QVaria
 member Telemetry Telemetry/TelemetryFiles 1.0 signal questionChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal saveFolderChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal stateChanged()
+member Telemetry Telemetry/TelemetryFiles 1.0 signal troubleChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal usedChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal versionKept(path: QString, file: QString)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal writingChanged()

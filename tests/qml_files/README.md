@@ -40,7 +40,11 @@ holds, the copy, and what was kept of the device's.
 | `write-elsewhere` | stopped part way, and the device's folder is another one: another name, another `files.folder`, another port of one without an ID. What it had goes back from where it was kept, and where it cannot it is said why |
 | `write-back`, `write-anew`, `write-colleague` | what goes on after a put back that did not end well, after a new order, and after a colleague was at it: what goes back is what the last write replaced |
 | `write-back-again`, `panel-earlier` | what is kept is the copy again, by its values, and not sent; Undo; over edits; of another device; each reason why not. The line after the device has forgotten a write, the list from both menus, narrow |
-| `write-orders` | 40 runs of 30 events, two devices of one kind at one address, which get other names, and folders elsewhere: no byte without an answer, what was replaced is on this computer, a file that is part old, part new is among the problems, what ended well is what was asked about, and what is put back is what the last write had replaced. `TELEMETRY_SEEDS`, `TELEMETRY_SEED` as for `orders` |
+| `write-orders` | 40 runs of 30 events, two devices of one kind at one address, which get other names, and folders elsewhere: no byte without an answer, what was replaced is on this computer, a file that is part old, part new is among the problems, what ended well is what was asked about, and what is put back is what the last write had replaced. `TELEMETRY_SEEDS`, `TELEMETRY_SEED` as for `orders`; `TELEMETRY_LOOKS=3` waits after every third trouble for what is read by itself |
+| `look`, `panel-look` | cut, and the same device there again: its file is read by itself, and each of the answers, with its ways on; nothing is written, asked or opened by that, and the keys stay |
+| `look-not` | not without an ID, not of another device, not a third time, not where it takes more than ten seconds; stopped by whatever a person opens, and by *Cancel* |
+| `look-goodbye` | the session taken away by whoever hears of it, while the file is read and as it is judged |
+| `look-beside` | beside a poll of two values over a line of 115,200 and of 921,600 baud: no reading is left out, and where there is no room it is not read |
 | `write-other` | another device at that address, and one that says no ID |
 | `write-goodbye` | the session taken away by whoever hears of a write, at each step |
 

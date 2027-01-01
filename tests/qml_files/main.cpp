@@ -663,7 +663,7 @@ void goodbye()
 	const auto of = [](auto signal) -> Heard { return [signal](Files* files, const std::function<void()>& go) { QObject::connect(files, signal, files, [go] { go(); }); }; };
 	const std::vector<Heard> heard{of(&Files::folderChanged), of(&Files::stateChanged), of(&Files::questionChanged), of(&Files::deviceLabelChanged),
 	                               of(&Files::asked), of(&Files::opening), of(&Files::finished), of(&Files::otherFirmware),
-	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept), of(&Files::usedChanged), of(&Files::writingChanged)};
+	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept), of(&Files::usedChanged), of(&Files::writingChanged), of(&Files::troubleChanged)};
 	int signals_ = 0, acted = 0;
 	for (int at = Files::staticMetaObject.methodOffset(); at < Files::staticMetaObject.methodCount(); ++at)
 		signals_ += Files::staticMetaObject.method(at).methodType() == QMetaMethod::Signal;
@@ -737,7 +737,8 @@ void goodbye()
 					step();
 		}
 	std::printf("  %d signals, %d handlers acted\n", signals_, acted);
-	CHECK(acted >= 4 * int(heard.size()) - 10);
+	// Nobody writes here: troubleChanged() is heard in write-goodbye.
+	CHECK(acted >= 4 * int(heard.size() - 1) - 10);
 }
 } // namespace
 
@@ -766,6 +767,8 @@ int main(int argc, char** argv)
 	for (const auto& each : files::edgeScenarios())
 		all.push_back(each);
 	for (const auto& each : files::writeScenarios())
+		all.push_back(each);
+	for (const auto& each : files::lookScenarios())
 		all.push_back(each);
 	for (const auto& each : files::panelScenarios())
 		all.push_back(each);

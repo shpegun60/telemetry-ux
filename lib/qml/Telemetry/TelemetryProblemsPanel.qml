@@ -7,7 +7,7 @@
 //   tab or a dock says the name already. By itself it is as high as what is in it, one row to eight.
 // - What can be done stands on the problem's row, always: the session's own "Connect again", what a
 //   TelemetryProblem says (fixText), or what `fixFor` says of a key. "Go to" stands there where it leads somewhere.
-// - An opened row says all of its words and its list.
+// - An opened row says all of its words and its list, and has the second way on where there is one: "Put away".
 //
 // May still change. MIT.
 import QtQuick
@@ -192,7 +192,9 @@ ThemedPane {
                 edge: bar.visible && bar.size < 1 ? bar.width : 0
                 sourceWidth: Math.ceil(sourceMetrics.advanceWidth) + 4
                 sinceWidth: Math.ceil(sinceMetrics.advanceWidth) + 4
+                also: model.also ?? ""
                 onMended: own.mend(model.key)
+                onOtherwise: own.problems.also(model.key)
                 onWent: own.go(model)
                 onMenuAsked: (x, y) => menu.popupFor(problem, x, y)
             }
@@ -215,12 +217,14 @@ ThemedPane {
         objectName: "problemsMenu"
         property string key
         property string fix
+        property string also
         property bool place
         property bool ownPlace
         property string openText
         function popupFor(row, x, y) {
             key = row.model.key
             fix = row.fix
+            also = row.also
             place = row.place
             ownPlace = row.model.place
             openText = own.problems.text([row.index])
@@ -244,6 +248,14 @@ ThemedPane {
             height: visible ? implicitHeight : 0
             text: menu.fix
             onTriggered: own.mend(menu.key)
+        }
+        MenuItem {
+            objectName: "problemMenuAlso"
+            visible: menu.also.length > 0
+            enabled: visible
+            height: visible ? implicitHeight : 0
+            text: menu.also
+            onTriggered: own.problems.also(menu.key)
         }
         MenuSeparator {
             visible: menu.place || menu.fix.length > 0

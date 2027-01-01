@@ -10,6 +10,7 @@
 #include <telemetry/descriptor/Descriptor.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QHash>
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <utility>
@@ -228,9 +230,9 @@ struct Kitchen final : Served {
 };
 
 struct Bare final : Served {
-	Bare() : Served(Who::Bare)
+	explicit Bare(Who who) : Served(who)
 	{
-		good = identity.set("T-0001", "Thermostat, kitchen", "Training device", "1.0") && listener.listen(0);
+		good = (who == Who::Bare ? identity.set("T-0001", "Thermostat, kitchen", "Training device", "1.0") : identity.set("S-0001", "Store", "S1", "2.0")) && listener.listen(0);
 		port = quint16(listener.port());
 	}
 	bool good = false;
@@ -256,13 +258,15 @@ struct Held {
 	QByteArray bytes, kept;
 	Trouble* trouble = nullptr;
 	int piece = 0;
-	bool whole = false, deaf = false;
+	bool whole = false, deaf = false, broken = false;
 
 	resource::FileSize size() const noexcept { return resource::FileSize(bytes.size()); }
 	resource::ReadResult read(resource::Cursor cursor, resource::Output out) const noexcept
 	{
 		if (cursor > resource::Cursor(bytes.size()))
 			return {resource::Status::InvalidCursor, cursor};
+		if (broken && cursor >= resource::Cursor(bytes.size()) / 3)
+			return {resource::Status::InternalError, cursor};
 		const auto n = std::min<std::size_t>(out.size(), std::size_t(bytes.size()) - std::size_t(cursor));
 		std::memcpy(out.data(), bytes.constData() + cursor, n);
 		if (whole && trouble->is(Wrong::LosesReadBack))
@@ -322,13 +326,14 @@ struct Store final : Served {
 		good = (who == Who::NamelessStore || identity.set(who == Who::Store ? "S-0001" : "S-0002", "Store", "S1", "1.0")) && listener.listen(0);
 		port = quint16(listener.port());
 	}
+	void breaks(const QString& path) override { plan.broken = path == files::plan; }
 	void change(const QString& path, char to) override { (path == files::plan ? static_cast<Held&>(plan) : note).bytes[0] = to; }
 	bool good = false;
 	Kept plan;
 	Held note;
 	Ram fixed;
 	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<room, {.rxBytes = 1100, .txBytes = 2048, .files = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
+	tcp::DeviceServer<room, {.rxBytes = 1100, .txBytes = 2048, .files = 4, .pushFields = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
 	                                                                                                      resource::file("/cfg/note.txt", note), resource::file("/cfg/fixed.txt", fixed)};
 	qt::DeviceListener listener{server};
 };
@@ -342,7 +347,16 @@ struct files::Address::Impl {
 	std::unique_ptr<QTcpServer> line;
 	quint16 port = 0;
 	std::atomic<qint64> received = 0;
-	std::atomic<int> delay = 0;
+	std::atomic<int> delay = 0, bitsPerSecond = 0;
+	// A serial line: until when each way of it has something to carry.
+	QElapsedTimer clock;
+	double free[2] = {0, 0};
+	int carries(int way, qsizetype bytes)
+	{
+		const double now = double(clock.nsecsElapsed()) / 1e6;
+		free[way] = std::max(free[way], now) + double(bytes) * 10000.0 / bitsPerSecond;
+		return int(std::ceil(free[way] - now));
+	}
 
 	Served& of(Who who)
 	{
@@ -350,7 +364,7 @@ struct files::Address::Impl {
 		if (!device)
 			device = who == Who::Newer || who == Who::NewerNameless ? std::unique_ptr<Served>(std::make_unique<ServedOf<newer>>(who))
 			         : who == Who::Kitchen ? std::make_unique<Kitchen>()
-			         : who == Who::Bare    ? std::unique_ptr<Served>(std::make_unique<Bare>())
+			         : who == Who::Bare || who == Who::EmptyStore ? std::unique_ptr<Served>(std::make_unique<Bare>(who))
 			         : who >= Who::Store   ? std::unique_ptr<Served>(std::make_unique<Store>(who, trouble))
 			                               : std::make_unique<ServedOf<model>>(who);
 		return *device;
@@ -368,7 +382,10 @@ struct files::Address::Impl {
 					return;
 				const auto bytes = host->readAll();
 				received += bytes.size();
-				device->write(bytes);
+				if (bitsPerSecond > 0)
+					QTimer::singleShot(carries(0, bytes.size()), Qt::PreciseTimer, device, [device, bytes] { device->write(bytes); });
+				else
+					device->write(bytes);
 			};
 			QObject::connect(device, &QTcpSocket::connected, host, [device, pass] {
 				device->setSocketOption(QAbstractSocket::LowDelayOption, 1);
@@ -382,7 +399,7 @@ struct files::Address::Impl {
 			};
 			QObject::connect(device, &QTcpSocket::readyRead, host, [device, host, back, this] {
 				const auto bytes = device->readAll();
-				if (const int late = delay)
+				if (const int late = bitsPerSecond > 0 ? carries(1, bytes.size()) : int(delay))
 					QTimer::singleShot(late, Qt::PreciseTimer, host, [back, bytes] { back(bytes); });
 				else
 					back(bytes);
@@ -399,6 +416,7 @@ struct files::Address::Impl {
 
 files::Address::Address(Who who) : impl_(std::make_unique<Impl>())
 {
+	impl_->clock.start();
 	impl_->there.moveToThread(&impl_->thread);
 	impl_->thread.start();
 	bool good = false;
@@ -448,7 +466,7 @@ void files::Address::change(Who who, const QString& path, char to)
 
 void files::Address::breaks(const QString& path)
 {
-	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->of(Who::Kitchen).breaks(path); }, Qt::BlockingQueuedConnection);
+	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->of(path == plan || impl_->target == impl_->of(Who::Store).port ? Who::Store : Who::Kitchen).breaks(path); }, Qt::BlockingQueuedConnection);
 }
 
 void files::Address::cut()
@@ -504,6 +522,11 @@ void files::Address::slow(int milliseconds)
 	impl_->delay = milliseconds;
 }
 
+void files::Address::baud(int bitsPerSecond)
+{
+	impl_->bitsPerSecond = bitsPerSecond;
+}
+
 qint64 files::Address::received() const
 {
 	return impl_->received;
@@ -524,7 +547,7 @@ QString files::folderOf(Who who)
 {
 	return who == Who::Pump || who == Who::Newer ? QStringLiteral("Pump [L-0001]") : who == Who::Other ? QStringLiteral("Pump [L-0002]")
 	       : who == Who::Kitchen || who == Who::Bare ? QStringLiteral("Thermostat, kitchen [T-0001]")
-	       : who == Who::Store ? QStringLiteral("Store [S-0001]") : who == Who::OtherStore ? QStringLiteral("Store [S-0002]")
+	       : who == Who::Store || who == Who::EmptyStore ? QStringLiteral("Store [S-0001]") : who == Who::OtherStore ? QStringLiteral("Store [S-0002]")
 	                                                 : QString();
 }
 

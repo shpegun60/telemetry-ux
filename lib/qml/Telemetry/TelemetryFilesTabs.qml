@@ -186,6 +186,7 @@ ThemedPane {
         readonly property bool offers: !writes && !!panel.files && panel.files.writes
         // The file that was ordered last, and on which connection: the next one may have another device's of the same path. And that its reason may be another by now.
         property string ordered: ""
+        property string orderedCopy: ""
         property int orderedOn: 0
         property int asked: 0
         // Of this very copy: another device may be there, with a copy of its own at the same path.
@@ -193,8 +194,15 @@ ThemedPane {
         function write(content) {
             notice.close()
             ordered = content.devicePath
+            orderedCopy = content.localFile
             orderedOn = files.connectionNumber
             say(files.write(content.devicePath, content.localFile))
+        }
+        // What stands of a write that did not end well is another by now.
+        property int troubled: 0
+        function goOn(trouble, way) {
+            notice.close()
+            say(files.goOn(trouble.id, way))
         }
         function refused(words) { notice.say(words, "", null, { failed: true }) }
         property bool programs: false
@@ -621,14 +629,15 @@ ThemedPane {
                 own.replaced = ""
             if (path !== own.ordered || panel.files.connectionNumber !== 0 && panel.files.connectionNumber !== own.orderedOn)
                 return
-            // A question that was put away is no news.
-            if (problem.length === 0)
+            // A question that was put away is no news; and what a line over the file says is said.
+            if (problem.length === 0 || own.pageAt(own.opened ? own.opened.rowOf(own.orderedCopy) : -1)?.trouble.id)
                 notice.pass()
             else if (problem !== qsTranslate("telemetry::ux::TelemetryFiles", "Cancelled"))
                 notice.say(problem, "", null, { failed: true })
         }
         function onWritingChanged() { ++own.asked }
         function onStateChanged() { ++own.asked }
+        function onTroubleChanged() { ++own.troubled }
         // Read again, and the device has forgotten what was written to it: the copy is the device's now, and that one lies apart.
         function onVersionKept(path, file) {
             if (own.opened && panel.files.factsOf(file).yours)
@@ -963,6 +972,18 @@ ThemedPane {
                         words: (page.facts.downloaded ? qsTr("The device's file was saved over this one.") : qsTr("Another program changed this copy.")) + " "
                                + (edited ? qsTr("Your edits are not saved.") : qsTr("What is shown is from before."))
                         links: edited ? [] : [{ text: qsTr("Show it as it is now"), name: "fileChangedOutsideShow", run: () => own.showAsItIs(page.content) }]
+                    }
+                    // A write of it that did not end well, and what was found there since. Said once, when it is another; how far a reading is, never.
+                    readonly property var trouble: { void own.troubled; return content && panel.files ? panel.files.troubleOf(content.localFile) : ({}) }
+                    readonly property string verdict: trouble.words && !trouble.checking ? trouble.words : ""
+                    onVerdictChanged: if (visible && own.seen && verdict.length > 0) panel.Accessible.announce(verdict)
+                    FileNote {
+                        objectName: "fileTrouble"
+                        visible: !!page.trouble.id
+                        Layout.fillWidth: true
+                        severity: page.trouble.error ? 2 : 1
+                        words: page.trouble.words ?? ""
+                        links: (page.trouble.ways ?? []).map(each => ({ text: each.text, name: "fileTrouble_" + each.way, run: () => own.goOn(page.trouble, each.way) }))
                     }
                     // A save that found another program's there: the line over the file says so from then on.
                     Connections {

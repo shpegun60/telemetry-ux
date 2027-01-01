@@ -17,98 +17,7 @@ namespace ux = telemetry::ux;
 using namespace files;
 
 namespace {
-constexpr auto everything = 5000;
 const char* const wrongNames[] = {"nothing", "first piece, no answer", "third piece, no answer", "last piece, no answer", "kept, no answer", "read back, no answer", "refuses the first", "refuses the third", "cannot keep it", "starts anew"};
-
-struct Writer : Program {
-	explicit Writer(Who who = Who::Store, bool asks = true) : Program(who, asks), whom(who) { session.setAllowChanges(true); }
-
-	Who whom;
-	// What went there by an order, as this program counts it.
-	qint64 ordered = 0;
-
-	QString copy(const QString& path) const { return files.folder() + QLatin1Char('/') + folder() + path; }
-	QString folder() const
-	{
-		const auto named = files::folderOf(whom);
-		if (named.isEmpty())
-			return QStringLiteral("127.0.0.1_%1").arg(address.port());
-		// Whatever it was called when it was made.
-		const auto there = QDir(files.folder()).entryList({QStringLiteral("*") + named.mid(named.indexOf(QLatin1Char(' '))).replace(QLatin1Char('['), QStringLiteral("[[]"))}, QDir::Dirs);
-		return there.isEmpty() ? named : there[0];
-	}
-	bool joins()
-	{
-		const bool there = connects() && await([&] { return files.list()->fileCount() > 0 && !files.list()->loading(); });
-		if (!there)
-			std::printf("  not there: connected %d, connecting %d, identity %d, list %d of %d, loading %d; %s; %s\n", session.connected(), session.connecting(), int(session.connection()->identityState()), files.list()->fileCount(),
-			            int(session.connection()->discoveredPaths().size()), files.list()->loading(), qPrintable(session.connection()->lastError()), qPrintable(lines(session.log()).value(0)));
-		return there;
-	}
-	bool turns(Who who)
-	{
-		whom = who;
-		address.turn(who);
-		return closes() && joins();
-	}
-	// Read, and one byte in the middle of it another one, by another program.
-	QByteArray edits(const QString& path, char to)
-	{
-		CHECK(files.open(path) && idle());
-		auto bytes = files::read(copy(path));
-		bytes[bytes.size() / 2] = to;
-		CHECK(files::write(copy(path), bytes));
-		ux::DeviceBytes::changed();
-		return bytes;
-	}
-	QVariant fact(const char* name) const { return files.question().value(QLatin1String(name)); }
-	bool asksToWrite(const char* after = nullptr)
-	{
-		return await([&] { return fact("what") == QStringLiteral("write") && !asked.isEmpty() && asked.last().value(QStringLiteral("number")) == fact("number"); }) &&
-		       fact("after").toString() == QLatin1String(after ? after : "");
-	}
-	QStringList kept() const
-	{
-		QStringList out;
-		for (QDirIterator each(files.folder() + QLatin1Char('/') + folder() + QStringLiteral("/device versions"), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
-			out << each.next();
-		out.sort();
-		return out;
-	}
-	ux::ProblemsModel* problems() { return session.log()->problems(); }
-	QStringList troubles()
-	{
-		QStringList out;
-		for (const auto& key : keys())
-			out << problems()->index(rowOf(key), 0).data(ux::ProblemsModel::TextRole).toString();
-		return out;
-	}
-	// Of the files: a line that is cut is a problem of the connection as well.
-	QStringList keys()
-	{
-		QStringList out;
-		for (int row = 0; row < problems()->rowCount(); ++row)
-			if (problems()->index(row, 0).data(ux::ProblemsModel::SourceRole).toString() == QStringLiteral("Files"))
-				out << problems()->index(row, 0).data(ux::ProblemsModel::KeyRole).toString();
-		return out;
-	}
-	int rowOf(const QString& key)
-	{
-		int row = 0;
-		while (row < problems()->rowCount() && problems()->index(row, 0).data(ux::ProblemsModel::KeyRole).toString() != key)
-			++row;
-		return row;
-	}
-	// The link of the one, as a press on it.
-	void presses() { problems()->fix(keys().value(0)); }
-	// For as long as something could still come of it.
-	bool quiet(int milliseconds = 150)
-	{
-		const auto now = address.written();
-		QTest::qWait(milliseconds);
-		return address.written() == now;
-	}
-};
 
 // Asked, each time and with what is to be known of it; not written where that is not the answer, where nobody asks, where the program does not
 // change the device or has a reason of its own, and where the device does not let it.
@@ -271,15 +180,15 @@ void writeCut()
 			// Said, with whose it is and where it was, and it stays while nobody does anything.
 			const char* const after = refusedAtOnce ? "failed" : how == Wrong::LosesSave || how == Wrong::LosesReadBack ? "unchecked" : how == Wrong::Full ? "unkept" : "partial";
 			{
-				CHECK(p.troubles().size() == 1 && said.startsWith(QStringLiteral("Store (127.0.0.1:%1), ").arg(p.address.port())) && said.contains(QStringLiteral(": plan.csv: ")));
+				CHECK(p.troubles().size() == 1 && said.startsWith(QStringLiteral("plan.csv: ")) && said.contains(QStringLiteral(". Store (127.0.0.1:%1), ").arg(p.address.port())));
 				CHECK(how == Wrong::LosesSave || how == Wrong::LosesReadBack ? said.contains(QStringLiteral("not checked")) : refusedAtOnce ? said.contains(QStringLiteral("Not written")) : how == Wrong::Full ? said.contains(QStringLiteral("may be lost when the device restarts")) : said.contains(QStringLiteral("part old, part new")));
 			}
 			// Whoever waits for the end of it hears that it was none.
 			CHECK(p.ended.size() > 0 && p.ended.last().startsWith(plan + QStringLiteral(": ")) && p.ended.last().size() > plan.size() + 10);
-			// Nothing goes again by itself: not while it is asked, not after a break, not when it is there again.
+			// Nothing goes again by itself: not while it is asked, not after a break, not when it is there again. What is read then by itself has looks.cpp: here a person is quicker.
 			const auto sent = p.address.written();
 			if (cut) {
-				CHECK(p.files.question().isEmpty() && p.joins() && p.quiet(300) && p.address.written() == sent && p.troubles().value(0) == said);
+				CHECK(p.files.question().isEmpty() && p.joins() && p.address.written() == sent && p.troubles().value(0) == said);
 				p.presses();
 			}
 			if (!cut && !std::strcmp(after, "partial"))
@@ -319,6 +228,7 @@ void writeCut()
 	CHECK(p.answer(Files::Write) && p.idle());
 	std::printf("  %s\n", qPrintable(p.troubles().join(QStringLiteral("\n  "))));
 	CHECK(p.troubles().size() == 2 && p.troubles().filter(QStringLiteral("part old, part new")).size() == 1 && p.troubles().filter(QStringLiteral("Not written")).size() == 1);
+	CHECK(p.files.troubleOf(p.copy(plan)).value(QStringLiteral("words")).toString().contains(QStringLiteral("part old, part new")));
 	CHECK(p.files.write(plan) && p.asksToWrite() && p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, plan) == mine && p.troubles().isEmpty());
 }
 
@@ -374,7 +284,7 @@ void writeGoodbye()
 {
 	using Hears = std::function<void(ux::TelemetrySession&, const std::function<void()>&)>;
 	const auto of = [](auto signal) -> Hears { return [signal](ux::TelemetrySession& session, const std::function<void()>& go) { QObject::connect(session.files(), signal, session.files(), [go] { go(); }); }; };
-	const std::vector<Hears> heard{of(&Files::questionChanged), of(&Files::asked), of(&Files::finished), of(&Files::copiesChanged), of(&Files::writingChanged), of(&Files::stateChanged),
+	const std::vector<Hears> heard{of(&Files::questionChanged), of(&Files::asked), of(&Files::finished), of(&Files::copiesChanged), of(&Files::writingChanged), of(&Files::stateChanged), of(&Files::troubleChanged),
 	                               [](ux::TelemetrySession& session, const std::function<void()>& go) { QObject::connect(session.files()->transfers(), &Transfers::finished, session.files(), [go] { go(); }); },
 	                               [](ux::TelemetrySession& session, const std::function<void()>& go) { QObject::connect(session.files()->transfers(), &Transfers::summaryChanged, session.files(), [go] { go(); }); }};
 	int acted = 0;
@@ -901,7 +811,8 @@ void writeRaced()
 void writeOrders()
 {
 	const int seeds = qEnvironmentVariableIntValue("TELEMETRY_SEEDS") > 0 ? qEnvironmentVariableIntValue("TELEMETRY_SEEDS") : 40, first = qEnvironmentVariableIntValue("TELEMETRY_SEED");
-	int answers = 0, touched = 0, mixtures = 0, good = 0, backs = 0;
+	const int often = qEnvironmentVariableIntValue("TELEMETRY_LOOKS") > 0 ? qEnvironmentVariableIntValue("TELEMETRY_LOOKS") : 40;
+	int answers = 0, touched = 0, mixtures = 0, good = 0, backs = 0, looked = 0;
 	for (int seed = first; seed < first + seeds; ++seed) {
 		QRandomGenerator chance(static_cast<quint32>(seed + 1));
 		const auto one = [&](int of) { return int(chance.bounded(of)); };
@@ -1102,8 +1013,22 @@ void writeOrders()
 			}
 			if (!p.session.connected())
 				CHECK(p.joins());
+			// Nobody does anything for a while, and the device's file is read by itself: nothing is written by that, and a file that is part of each stays a trouble.
+			if (!p.troubles().isEmpty() && one(often) == 0) {
+				const auto said = p.troubles();
+				const auto was = p.address.written();
+				(void)await([&] { return p.troubles() != said; }, 2500);
+				QTest::qWait(20);
+				if (p.address.written() != was || held() != now)
+					fails("written by looking");
+				if (!wholes[int(p.whom)].contains(now) && p.troubles().isEmpty())
+					fails("looked at: part of each, and nobody says so");
+				looked += p.troubles() != said;
+				told << QStringLiteral("looks");
+			}
 		}
 	}
+	std::printf("  %d times looked at what a cut had left\n", looked);
 	std::printf("  %d answers, %d writes that touched a file, %d ended well, %d of them put back, %d times part of each\n", answers, touched, good, backs, mixtures);
 	CHECK(first != 0 || (touched > 40 && mixtures > 20 && good > 20));
 }
