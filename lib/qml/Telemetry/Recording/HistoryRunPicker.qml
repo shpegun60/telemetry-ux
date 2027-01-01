@@ -1,7 +1,9 @@
 // Which run of a recording is shown, "Today 22:26", and in its popup every run of it,
 // newest first - its span, or "now · Recording" while it is written - with the file's
 // path, Copy path and Show in folder at its foot. Above the runs, once there are two,
-// All runs shows every run one after another on the time of day (TR-4). The Telemetry
+// All runs shows every run one after another on the time of day (TR-4). Where they are of
+// more than one device, each device has its name over its runs, the one recorded last first,
+// and beside them stands the newest run of each recording that lies beside this file. The Telemetry
 // Client's Trend has had it since TR-2; the names of its objects are from there. MIT.
 pragma ComponentBehavior: Bound
 import QtQuick
@@ -26,16 +28,20 @@ Button {
     property string sizeWords: ""
     signal showInFolderRequested(string localPath)
     readonly property var current: history.run
+    readonly property bool ofSeveral: history.ofSeveral === true
+    // Whose the shown run is, where that is a question.
+    readonly property string whose: ofSeveral && !history.allRuns && current && current.whose ? current.whose : ""
     readonly property string tooltip: current && current.tooltip
-                                      ? current.tooltip + (history.writing && recordingDetail.length > 0 ? "\n" + recordingDetail : "")
+                                      ? [whose, current.tooltip, history.writing ? recordingDetail : ""].filter(each => each.length > 0).join("\n")
                                       : ""
     Layout.fillWidth: true
     Layout.minimumWidth: Math.min(6 * Type.bodyPixels, implicitWidth)
-    Layout.maximumWidth: Math.min(implicitWidth, 20 * Type.bodyPixels)
+    Layout.maximumWidth: Math.min(implicitWidth, (whose.length > 0 ? 28 : 20) * Type.bodyPixels)
     flat: true
     focusPolicy: Qt.TabFocus
-    text: !current || !current.label ? qsTr("No run") : dayInView.length === 0 ? current.label
+    readonly property string when: !current || !current.label ? qsTr("No run") : dayInView.length === 0 ? current.label
           : qsTr("%1, %2").arg(brief && current.startUtcMs ? Words.dayName(current.startUtcMs) : current.label).arg(dayInView)
+    text: whose.length > 0 && !brief ? qsTr("%1 · %2", "Today 14:20 · Pump 3").arg(when).arg(whose) : when
     contentItem: RowLayout {
         spacing: Type.tight
         Text {
@@ -43,7 +49,8 @@ Button {
             text: picker.text
             font: picker.font
             color: Theme.textPrimary
-            elide: Text.ElideRight
+            // The end of whose it is stays: of two boards of one kind it is what tells.
+            elide: picker.whose.length > 0 ? Text.ElideMiddle : Text.ElideRight
             verticalAlignment: Text.AlignVCenter
             Accessible.ignored: true
         }
@@ -73,13 +80,33 @@ Button {
 
     HistoryRows {
         id: runRows
-        // amber: it was cut short, or something went wrong within it.
-        entries: picker.history.runs.map(run => ({ key: run.key, title: run.title, detail: run.detail, tooltip: run.tooltip,
-                                                   amber: run.unclean === true || run.wrongs > 0 }))
-        words: ["title", "detail", "tooltip", "amber"]
+        entries: picker.rowsOf(picker.history.runs, picker.history.beside ?? [])
+        words: ["title", "detail", "tooltip", "amber", "whose"]
         view: list
         active: runs.visible
     }
+    // A heading is made once, with its first row: another name begins the list anew.
+    readonly property string headings: (runRows.entries ?? []).map(row => row.whose).join("\n")
+    // The run that is marked in the list: the view moves its index a moment after its rows have moved.
+    property string marked: ""
+    onHeadingsChanged: {
+        const key = marked
+        runRows.begin()
+        list.currentIndex = key.length > 0 ? runRows.rowOf(key) : -1
+        runRows.show()
+    }
+    // amber: it was cut short, or something went wrong within it. By device where they are of several.
+    function rowsOf(runs, beside) {
+        const row = (run, key) => ({ key: key, title: run.title, detail: run.detail, tooltip: run.tooltip ?? "", at: run.startUtcMs ?? 0,
+                                     amber: run.unclean === true || run.wrongs > 0, whose: picker.ofSeveral ? run.whose ?? "" : "" })
+        const all = runs.map(run => row(run, run.key)).concat(beside.map(run => row(run, besides + run.key)))
+        if (beside.length === 0 && !picker.ofSeveral)
+            return all
+        all.sort((one, other) => other.at - one.at)
+        const devices = [...new Set(all.map(each => each.whose))]
+        return devices.reduce((rows, whose) => rows.concat(all.filter(each => each.whose === whose)), [])
+    }
+    readonly property string besides: "beside:" // untranslated: a key
     function closeList() { runs.close() }
     // The run's index in history.runs now; -1 when it is there no more.
     function indexOf(key) { return history.runs.findIndex(function(run) { return run.key === key }) }
@@ -171,6 +198,7 @@ Button {
                 clip: true
                 model: runRows.model
                 keyNavigationEnabled: true
+                onCurrentIndexChanged: picker.marked = currentIndex >= 0 ? runRows.keyAt(currentIndex) : ""
                 // Every row is there, or their height would be a guess and the bar one too.
                 cacheBuffer: 4000
                 boundsBehavior: Flickable.StopAtBounds
@@ -189,9 +217,29 @@ Button {
                     }
                 }
                 function choose(index) {
-                    if (index >= 0)
-                        picker.history.selectRun(picker.indexOf(runRows.keyAt(index)))
+                    const key = index >= 0 ? runRows.keyAt(index) : ""
+                    if (key.startsWith(picker.besides))
+                        picker.history.openBeside(key.slice(picker.besides.length))
+                    else if (key.length > 0)
+                        picker.history.selectRun(picker.indexOf(key))
                     runs.close()
+                }
+                section.property: picker.ofSeveral ? "whose" : "" // untranslated: a role
+                section.delegate: Label {
+                    required property string section
+                    objectName: "trendRunsOf"
+                    width: list.width
+                    leftPadding: Type.padding
+                    rightPadding: Type.groupSpacing + Type.tight
+                    topPadding: Type.spacing
+                    text: section
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pointSize: Type.caption
+                    font.weight: Type.headingWeight
+                    color: Theme.textSecondary
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: section
                 }
                 delegate: ItemDelegate {
                     id: row
@@ -234,7 +282,8 @@ Button {
                             Accessible.ignored: true
                         }
                     }
-                    Accessible.name: row.detail.length > 0 ? row.title + ", " + row.detail : row.title
+                    required property string whose
+                    Accessible.name: [row.whose, row.title, row.detail].filter(each => each.length > 0).join(", ")
                     Accessible.description: row.tooltip
                     ToolTip.visible: hovered
                     ToolTip.delay: 700

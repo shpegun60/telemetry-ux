@@ -4,10 +4,13 @@
 #include "Bench.hpp"
 #include <Telemetry/Recording/RecordingHistory.hpp>
 #include <Telemetry/Recording/TelemetryHistory.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/TraceView.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QScopeGuard>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QTimeZone>
 #include <QtGui/QAccessible>
 #include <QtGui/QFocusEvent>
@@ -1232,6 +1235,124 @@ TelemetryWindow {
 )", {{QStringLiteral("own"), QVariant::fromValue(&own)}});
 	shown.press("trendRunPicker");
 	SOON(shown.open("trendRunPopup") && shown.seen("trendRun_1") && !shown.seen("historyRunsTitle"));
+}
+
+// Runs of several devices: each device has its name over its runs, the one recorded last first, as it is called now; and
+// beside them the newest run of each recording that the host has beside this file. Of one device alone nothing is said.
+void panelDevices(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath();
+	QTemporaryDir own;
+	auto& names = ux::DeviceNames::instance();
+	names.setFile(own.filePath(QStringLiteral("device-names.json")));
+	const auto done = qScopeGuard([&] { names.setFile({}); });
+	const auto pump = QStringLiteral("1D003F001251333239353333"), other = QStringLiteral("2A004B001251333239353333"), third = QStringLiteral("3B005C001251333239353333");
+	const auto file = [&](const char* name, const std::vector<std::pair<int, QString>>& runs) {
+		for (const auto& [hour, id] : runs) {
+			Writer run(folder, QLatin1String(name), hour, 2, QStringLiteral("Run"));
+			if (!id.isEmpty()) {
+				run.context.sourceId = id;
+				run.context.sourceConfidence = QStringLiteral("device");
+			}
+			CHECK(run.starts() && run.reads(30) && run.ends());
+		}
+	};
+	file("bench.sqlite", {{0, pump}, {5, other}, {10, pump}, {12, {}}, {14, pump}});
+	file("one.sqlite", {{0, pump}, {5, pump}});
+	file("beside.sqlite", {{3, third}, {20, third}});
+	struct Host : ux::RecordedTraces {
+		Host() { setWholeRuns(); }
+		using ux::RecordedTraces::setBeside;
+		using ux::RecordedTraces::setKnownDevices;
+	} host;
+	host.setFolder(folder);
+	CHECK(names.setName(pump, QStringLiteral("Pump %1 3")).isEmpty());
+	CHECK(host.open(QStringLiteral("bench.sqlite")) && await([&] { return !host.busy() && host.runs().size() == 5; }));
+	Shown shown(R"(
+TelemetryWindow {
+    id: window
+    width: 880; height: 620; visible: true
+    property var own
+    TelemetryHistoryPanel { objectName: "panel"; anchors.fill: parent; traces: window.own }
+}
+)", {{QStringLiteral("own"), QVariant::fromValue(&host)}});
+	state = {};
+	const auto opens = [&](bool there) {
+		// The button has another width with other words: pressed as that changes, it is not let go on it.
+		QTest::qWait(60);
+		if (shown.open("trendRunPopup") != there)
+			shown.press("trendRunPicker");
+		SOON(shown.open("trendRunPopup") == there);
+		QTest::qWait(60);
+	};
+	// From the top: a heading, and how many runs under it: "Pump 3: 3".
+	const auto listed = [&] {
+		auto* list = qobject_cast<QQuickItem*>(shown.object("trendRuns"));
+		QList<std::pair<double, QString>> all;
+		for (auto* heading : shown.all("trendRunsOf", list))
+			all.append({shown.box(heading).y(), heading->property("text").toString()});
+		for (int at = 0; at < 12; ++at)
+			if (auto* row = shown.seen(qPrintable(QStringLiteral("trendRun_%1").arg(at)), list))
+				all.append({shown.box(row).y(), QString()});
+		std::sort(all.begin(), all.end());
+		QStringList out;
+		int under = 0;
+		for (const auto& [y, text] : std::as_const(all)) {
+			if (!text.isEmpty()) {
+				out << text + QStringLiteral(": 0");
+				under = 0;
+			} else if (!out.isEmpty()) {
+				out.last().replace(QStringLiteral(": %1").arg(under), QStringLiteral(": %1").arg(under + 1));
+				++under;
+			} else {
+				out << QStringLiteral("a run without a heading");
+			}
+		}
+		return out;
+	};
+	const auto is = [&](const QStringList& wanted) {
+		const bool good = await([&] { return listed() == wanted; }, 3000);
+		if (!good)
+			std::printf("  listed: %s\n", qPrintable(listed().join(QStringLiteral(" | "))));
+		return good;
+	};
+	opens(true);
+	shown.picture("devices");
+	CHECK(is({QStringLiteral("Pump %1 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("2A004B0012\u20263333: 1")}));
+	// Called otherwise while the list is open; and one that has said its own name.
+	CHECK(names.setName(pump, QStringLiteral("Pump 3")).isEmpty() && is({QStringLiteral("Pump 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("2A004B0012\u20263333: 1")}));
+	host.setKnownDevices({QVariantMap{{QStringLiteral("id"), other}, {QStringLiteral("name"), QStringLiteral("Inverter 2")}, {QStringLiteral("keeps"), true}}});
+	CHECK(is({QStringLiteral("Pump 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("Inverter 2: 1")}));
+	// A row is that row: the last one, by the keys, is the inverter's; and its button says whose it is, with the time first.
+	auto* list = qobject_cast<QQuickItem*>(shown.object("trendRuns"));
+	QTest::keyClick(shown.window, Qt::Key_End);
+	while (list->property("currentIndex").toInt() < 4)
+		QTest::keyClick(shown.window, Qt::Key_Down);
+	QTest::keyClick(shown.window, Qt::Key_Return);
+	SOON(host.run().value(QStringLiteral("device")) == other && !shown.open("trendRunPopup"));
+	std::printf("  %s\n", qPrintable(shown.text("trendRunPicker")));
+	SOON(shown.text("trendRunPicker").endsWith(QStringLiteral(" \u00b7 Inverter 2")) && shown.find("trendRunPicker")->property("tooltip").toString().startsWith(QStringLiteral("Inverter 2\n")));
+	shown.picture("devices-chosen");
+	// What lies beside this file: its newest run, under the name of its device, and a press shows it.
+	host.setBeside({QVariantMap{{QStringLiteral("key"), QStringLiteral("beside.sqlite")}, {QStringLiteral("device"), third}, {QStringLiteral("runs"), 2},
+	                            {QStringLiteral("startUtcMs"), 1'763'200'000'000 + 20 * 3'600'000LL}, {QStringLiteral("endUtcMs"), 1'763'200'003'000 + 20 * 3'600'000LL}}});
+	opens(true);
+	CHECK(is({QStringLiteral("3B005C0012\u20263333: 1"), QStringLiteral("Pump 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("Inverter 2: 1")}));
+	shown.picture("devices-beside");
+	// The mark is where it was, on the run that is shown, though a heading has come over it.
+	auto* again = qobject_cast<QQuickItem*>(shown.object("trendRuns"));
+	if (again->property("currentIndex").toInt() != 5)
+		std::printf("  the mark is on row %d\n", again->property("currentIndex").toInt());
+	CHECK(again->property("currentIndex").toInt() == 5);
+	CHECK(shown.saysIn("trendRun_0", QStringLiteral("The newest of 2 runs")));
+	shown.press("trendRun_0");
+	SOON(host.databasePath().endsWith(QStringLiteral("beside.sqlite")) && !host.busy() && host.runs().size() == 2 && host.run().value(QStringLiteral("device")) == third && !shown.open("trendRunPopup"));
+	// One device alone: nothing is said of it.
+	host.setBeside({});
+	CHECK(host.open(QStringLiteral("one.sqlite")) && await([&] { return !host.busy() && host.runs().size() == 2; }) && !host.ofSeveral());
+	opens(true);
+	SOON(shown.seen("trendRun_1") && !shown.seen("trendRunsOf") && !shown.text("trendRunPicker").contains(QStringLiteral("Pump")));
+	opens(false);
 }
 
 // In a window of another style, as Qt's wizard makes it, every word of the panel and of its lists is read: its colour and

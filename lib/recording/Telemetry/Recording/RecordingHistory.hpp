@@ -101,6 +101,8 @@ struct HistoryRun {
     // request that comes back without a value, half a minute later or a whole night. An answer that refuses each single
     // value is one. May still change.
     qint64 firstValueNs = 0, lastValueNs = 0;
+    // The device it is of, by its ID; "" of one that said none. May still change.
+    QString sourceId{};
     bool operator==(const HistoryRun&) const = default;
 };
 struct HistoryPoint {

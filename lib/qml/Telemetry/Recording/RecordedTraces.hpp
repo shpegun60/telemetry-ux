@@ -4,6 +4,7 @@
 #pragma once
 #include <Telemetry/Recording/RecordingHistory.hpp>
 #include <Telemetry/Recording/TableSaver.hpp>
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -81,10 +82,17 @@ class RecordedTraces : public QObject {
     // recording, unclean, startUtcMs, endUtcMs}. With whole runs also breaks, each {fromUtcMs,
     // toUtcMs, why, wrong}, wrongs, how many of them were no matter of the connection, elsewhere:
     // another program is writing it, and waits: this one goes on with it when the device is back.
-    // These five may still change.
+    // These five may still change. And whose it is: device, its ID, "" of one that said none, and
+    // whose, what that is called now, "A device without an ID" too. May still change.
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)
     Q_PROPERTY(int runIndex READ runIndex NOTIFY runsChanged)
     Q_PROPERTY(QVariantMap run READ run NOTIFY runsChanged)
+    // The newest run of each recording that the host has beside this file, one of another device as
+    // a rule: {key, device, whose, title, detail, startUtcMs, endUtcMs}; openBeside(key) shows it. May still change.
+    Q_PROPERTY(QVariantList beside READ beside NOTIFY runsChanged)
+    // The runs here, and those beside them, are of more than one device: a list of them says whose
+    // each is. May still change.
+    Q_PROPERTY(bool ofSeveral READ ofSeveral NOTIFY runsChanged)
     // Whether runs has an entry for each run, or one for each of its sessions. May still change.
     Q_PROPERTY(bool wholeRuns READ wholeRuns CONSTANT)
     // Every run of the file is shown on one axis (selectAllRuns); run is then
@@ -148,6 +156,8 @@ public:
     QVariantList runs() const { return runsCache_; }
     int runIndex() const;
     QVariantMap run() const;
+    QVariantList beside() const { return besideCache_; }
+    bool ofSeveral() const { return ofSeveral_; }
     bool wholeRuns() const { return wholeRuns_; }
     bool allRuns() const { return byParts_ && only_.isEmpty(); }
     QVariantMap allRunsEntry() const { return allRunsCache_; }
@@ -196,6 +206,8 @@ public:
     // calls it when it wants to see it grow, and again once busy is over: a call takes the place of
     // the one before whose answer has not come.
     Q_INVOKABLE void refresh();
+    // The recording of that row of beside, at its newest run. May still change.
+    Q_INVOKABLE bool openBeside(const QString& key) { return open(key); }
     Q_INVOKABLE bool selectRun(int index);
     // Every run of the file on one time axis; selectRun goes back to one.
     Q_INVOKABLE bool selectAllRuns();
@@ -233,6 +245,16 @@ protected:
     // goesOn: what it waits for in the host's own words, "Goes on once you connect to the device
     // again": who looks for the device is another matter in each program.
     void setOpenRun(const QString& runId, const QString& stopped = {}, const QString& goesOn = {});
+    // The devices that this program has met, {id, name, keeps} each as TelemetrySession::calledAll()
+    // has them: a file has only the ID of each. May still change.
+    void setKnownDevices(const QVariantList& devices);
+    // One of them, as it says itself now.
+    void meet(const DeviceSaid& device);
+    // The recordings beside this one, the newest run of each: {key, the file as open() takes it;
+    // device, its ID; runs, how many there are; startUtcMs, endUtcMs}. May still change.
+    void setBeside(const QVariantList& recordings);
+    // The list of runs is looked at: the moment to look for what lies beside. May still change.
+    virtual void lookBeside() {}
     // The run another program is writing now, "" without one. May still change.
     QString runElsewhere() const { return elsewhere_; }
     // Reads through another's reader from now on, kept for as long as this does.
@@ -276,6 +298,7 @@ private:
         qint64 sessionFirstNs = 0, sessionLastNs = 0; // the session's own, 0 without one
         qint64 valueFirstNs = 0, valueLastNs = 0;     // of those the ones that brought values: a break is between two of them
         QString reason; // why the session began, as the file has it
+        QString device; // the ID, "" of one that said none
         bool maybeAnother = false; // as HistoryRun has it
         qint64 goesOnFrom = 0; // as HistoryRun has it
         bool any = false;
@@ -383,6 +406,9 @@ private:
     // Where mergedOf() has buckets or changes and not every reading.
     static std::vector<WatchTraces::Thinned> thinnedOf(const Curve& curve);
     QVariantMap listAllRuns() const;
+    // What each device of these lists is called, by its ID.
+    QHash<QString, QString> whoseAll() const;
+    QVariantList listBeside(const QHash<QString, QString>& whose) const;
     bool hasRun(const QString& runId) const;
     // A run's readings moved onto the axis's clock (the oldest run's) by its time of day.
     qint64 runShift(const RunRow& row) const;
@@ -428,9 +454,9 @@ private:
     void nameState(const QString& path);
     // The runs' and values' lists afresh; runsChanged() when they differ.
     void refreshLists();
-    QVariantList listRuns() const;
+    QVariantList listRuns(const QHash<QString, QString>& whose) const;
     // Whole runs: an entry each, with its breaks and why.
-    QVariantList listWhole() const;
+    QVariantList listWhole(const QHash<QString, QString>& whose) const;
     // Why nothing was recorded before a session that began so, for inside a sentence; wrong: it was
     // not the connection, nor somebody's wish.
     static QString whyOf(const QString& reason, bool* wrong = nullptr);
@@ -524,6 +550,8 @@ private:
     std::vector<RunRow> runs_;
     QHash<QString, int> rowOf_; // by key
     int slots_ = 0;
+    QVariantList met_, beside_, besideCache_; // as the host said them, and the list of them
+    bool ofSeveral_ = false;
     QVariantList runsCache_, valuesCache_;
     QVariantMap allRunsCache_;
     QVariantList savings_;

@@ -5,7 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryHistory.hpp"
+#include <Telemetry/TelemetrySession.hpp>
 #include <Telemetry/Telling.hpp>
+#include <Telemetry/UX/DeviceHere.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QMetaMethod>
@@ -342,6 +344,9 @@ void TelemetryHistoryTraces::later()
 	    this,
 	    [this] {
 		    queued_ = false;
+		    // The file has only the ID of a run's device; the one that is there says its name too.
+		    if (const auto* recorder = history_ ? history_->recorder() : nullptr; recorder && recorder->session())
+			    meet(deviceHere(*recorder->session()->connection()));
 		    look();
 	    },
 	    Qt::QueuedConnection);

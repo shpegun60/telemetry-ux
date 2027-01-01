@@ -360,7 +360,8 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         "(SELECT min(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),"
         "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),r.confidence='connection-local',s.native,"
         "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns LIMIT 1),"
-        "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns DESC LIMIT 1) "
+        "(SELECT %1 FROM batches b WHERE b.run=s.run AND b.session=s.key ORDER BY b.end_ns DESC LIMIT 1),"
+        "CASE r.confidence WHEN 'device' THEN r.source ELSE '' END "
         "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?").arg(detail::answeredBatch()), {request.maximumSessions + 1});
     // One look at all of them: a file from before the index has it looked for among its events once.
     QHash<QPair<qint64, qint64>, QString> reasons;
@@ -387,6 +388,7 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
             run.lastValueNs = !run.firstValueNs ? 0 : rows.value(13).toBool() ? run.lastSampleNs : valueFrom(db, key, run, true);
         }
         run.reason = reasons.value({rows.value(7).toLongLong(), run.session});
+        run.sourceId = rows.value(14).toString().left(256);
         const auto own = rows.value(11).toString();
         if (!keys.isEmpty() && keys.back() == rows.value(7).toLongLong())
             result.runs.back().maybeAnother = rows.value(10).toBool() && own != connections.back();

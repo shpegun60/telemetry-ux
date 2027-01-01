@@ -2,6 +2,7 @@
 #include "RecordedTraces.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
 #include <Telemetry/Telling.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/TraceView.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <QtCore/QDateTime>
@@ -213,6 +214,8 @@ RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
     saver_.setReader(reader_);
     saver_.setSource([this](qint64 fromNs, qint64 throughNs) { return tableOf(fromNs, throughNs); });
     traces_.setSaver(&saver_);
+    // A device of these runs is called otherwise now.
+    QObject::connect(&DeviceNames::instance(), &DeviceNames::changed, this, &RecordedTraces::refreshLists);
     followTimer_.setInterval(followMs);
     QObject::connect(&followTimer_, &QTimer::timeout, this, [this] { follow(); });
     // A view moved: what it needs read in full is asked for at most every
@@ -439,6 +442,7 @@ bool RecordedTraces::open(const QString& database, const QString& preferredRun)
 
 void RecordedTraces::refresh()
 {
+    lookBeside();
     if (hasDatabase())
         readCatalog();
 }
@@ -686,6 +690,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         RunRow row;
         row.key = sessionKey(run.runId, run.session);
         row.runId = run.runId;
+        row.device = run.sourceId;
         row.session = run.session;
         row.state = run.state;
         row.reason = run.reason;
@@ -1176,7 +1181,74 @@ QString RecordedTraces::doubted(const QString& why)
     return why.isEmpty() ? says : tr("%1; %2").arg(why, says);
 }
 
-QVariantList RecordedTraces::listWhole() const
+void RecordedTraces::setKnownDevices(const QVariantList& devices)
+{
+    if (met_ == devices)
+        return;
+    met_ = devices;
+    refreshLists();
+}
+
+void RecordedTraces::meet(const DeviceSaid& device)
+{
+    if (device.id.isEmpty() || device.reading)
+        return;
+    auto devices = met_;
+    devices.removeIf([&device](const QVariant& each) { return each.toMap().value(QStringLiteral("id")).toString() == device.id; });
+    devices.prepend(QVariantMap{{QStringLiteral("id"), device.id}, {QStringLiteral("name"), device.name}, {QStringLiteral("keeps"), device.keeps}});
+    setKnownDevices(devices);
+}
+
+void RecordedTraces::setBeside(const QVariantList& recordings)
+{
+    if (beside_ == recordings)
+        return;
+    beside_ = recordings;
+    refreshLists();
+}
+
+QHash<QString, QString> RecordedTraces::whoseAll() const
+{
+    QVariantList devices;
+    QSet<QString> seen;
+    const auto add = [&](const QString& id) {
+        if (id.isEmpty() || seen.contains(id))
+            return;
+        seen.insert(id);
+        const auto known = std::find_if(met_.cbegin(), met_.cend(), [&id](const QVariant& each) { return each.toMap().value(QStringLiteral("id")).toString() == id; });
+        devices.append(known == met_.cend() ? QVariant(QVariantMap{{QStringLiteral("id"), id}}) : *known);
+    };
+    for (const auto& row : runs_)
+        add(row.device);
+    for (const auto& each : beside_)
+        add(each.toMap().value(QStringLiteral("device")).toString());
+    const auto called = DeviceNames::instance().calledAll(devices);
+    QHash<QString, QString> out{{QString(), tr("A device without an ID")}};
+    for (qsizetype at = 0; at < devices.size(); ++at)
+        out.insert(devices[at].toMap().value(QStringLiteral("id")).toString(), called[at]);
+    return out;
+}
+
+QVariantList RecordedTraces::listBeside(const QHash<QString, QString>& whose) const
+{
+    QVariantList out;
+    for (const auto& each : beside_) {
+        const auto it = each.toMap();
+        const auto device = it.value(QStringLiteral("device")).toString();
+        const auto from = it.value(QStringLiteral("startUtcMs")).toLongLong(), to = it.value(QStringLiteral("endUtcMs")).toLongLong();
+        const int runs = it.value(QStringLiteral("runs")).toInt();
+        out.append(QVariantMap{{QStringLiteral("key"), it.value(QStringLiteral("key"))},
+                               {QStringLiteral("device"), device},
+                               {QStringLiteral("whose"), whose.value(device)},
+                               {QStringLiteral("title"), tr("%1, %2").arg(spanWords(from, to), longDurationWords(to - from))},
+                               {QStringLiteral("detail"), runs > 1 ? tr("The newest of %L1 runs").arg(runs) : QString()},
+                               {QStringLiteral("startUtcMs"), double(from)},
+                               {QStringLiteral("endUtcMs"), double(to)}});
+    }
+    return out;
+}
+
+QVariantList RecordedTraces::listWhole(const QHash<QString, QString>& whose) const
 {
     QVariantList out;
     for (int index = 0, at = rowAt(0); at >= 0; at = rowAt(++index)) {
@@ -1249,6 +1321,8 @@ QVariantList RecordedTraces::listWhole() const
         if (breaks.size() > told.size())
             tooltip += u'\n' + tr("and %1 more").arg(breaks.size() - told.size());
         out.push_back(QVariantMap{{QStringLiteral("key"), row.runId},
+                                  {QStringLiteral("device"), row.device},
+                                  {QStringLiteral("whose"), whose.value(row.device)},
                                   {QStringLiteral("runId"), row.runId},
                                   {QStringLiteral("session"), row.session},
                                   {QStringLiteral("sessions"), row.sessions},
@@ -1270,10 +1344,10 @@ QVariantList RecordedTraces::listWhole() const
     return out;
 }
 
-QVariantList RecordedTraces::listRuns() const
+QVariantList RecordedTraces::listRuns(const QHash<QString, QString>& whose) const
 {
     if (wholeRuns_)
-        return listWhole();
+        return listWhole(whose);
     QVariantList out;
     for (const auto& row : runs_) {
         const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs);
@@ -1303,6 +1377,8 @@ QVariantList RecordedTraces::listRuns() const
             tooltip += tr("; it ended unexpectedly");
         tooltip += tr("\nFile: %1").arg(database_);
         out.push_back(QVariantMap{{QStringLiteral("key"), row.key},
+                                  {QStringLiteral("device"), row.device},
+                                  {QStringLiteral("whose"), whose.value(row.device)},
                                   {QStringLiteral("runId"), row.runId},
                                   {QStringLiteral("session"), row.session},
                                   {QStringLiteral("sessions"), row.sessions},
@@ -1327,12 +1403,14 @@ QVariantMap RecordedTraces::run() const
 
 void RecordedTraces::refreshLists()
 {
-    auto runs = listRuns();
+    const auto whose = whoseAll();
+    auto runs = listRuns(whose);
+    auto beside = listBeside(whose);
     auto values = listValues();
     auto all = listAllRuns();
     const bool limited = cut_ || (allRuns() && !whole_) || (byParts_ && partsCut_);
     // run and runIndex hang on runsChanged too: the chosen index is part of what it says.
-    if (runs == runsCache_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
+    if (runs == runsCache_ && beside == besideCache_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
         allRuns() == shownAllRuns_ && limited == catalogLimited_)
         return;
     catalogLimited_ = limited;
@@ -1340,6 +1418,13 @@ void RecordedTraces::refreshLists()
     shownAllRuns_ = allRuns();
     allRunsCache_ = std::move(all);
     runsCache_ = std::move(runs);
+    besideCache_ = std::move(beside);
+    QSet<QString> devices;
+    for (const auto& row : runs_)
+        devices.insert(row.device);
+    for (const auto& each : std::as_const(besideCache_))
+        devices.insert(each.toMap().value(QStringLiteral("device")).toString());
+    ofSeveral_ = devices.size() > 1;
     valuesCache_ = std::move(values);
     tell(Runs);
 }

@@ -4336,6 +4336,7 @@ int main(int argc, char** argv)
 	    {"panel-changes", inFolder(panelChanges)},
 	    {"panel-folds", inFolder(panelFolds)},
 	    {"panel-sessions", inFolder(panelSessions)},
+	    {"panel-devices", inFolder(panelDevices)},
 	    {"panel-basic", inFolder(panelStyles)},
 	    {"panel-fusion", inFolder(panelStyles)},
 	    {"slowfile", inFolder(slowFile)},
