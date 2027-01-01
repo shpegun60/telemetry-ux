@@ -26,7 +26,15 @@
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
 #include <QtGui/QGuiApplication>
+#include <chrono>
 #include <cstdio>
+#include <thread>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -185,18 +193,25 @@ void refused()
 	CHECK(says(names().setName(Nucleo, QStringLiteral(" Pump")), "starts or ends with a space"));
 	CHECK(says(names().setName(Nucleo, QString(65, u'x')), "65 of at most 64 bytes"));
 	CHECK(says(names().setName(Nucleo, QStringLiteral("a\tb")), "control character"));
+	// A space of no width, a blank sign of Braille, a letter of Korean that draws nothing, marks for the layout and for how an emoji is drawn.
+	for (const auto* blank : {u"\u200B", u"\u2800", u"\u3164", u"\u2060\u00AD", u"\uFE0F", u"\u200E\u2800\u200B"})
+		CHECK(names().setName(Nucleo, QString::fromUtf16(blank)) == QStringLiteral("nothing of it can be seen"));
+	for (const auto* seen : {u"3", u"\u041D\u0430\u0441\u043E\u0441 3", u"\U0001F6B0", u"\u2708\uFE0F", u"a\u200Bb", u"\u30DD\u30F3\u30D7", u"%1"})
+		CHECK(ux::DeviceNames::problemOf(QString::fromUtf16(seen)).isEmpty());
 	CHECK(!QFileInfo::exists(list.path) && names().setName(Nucleo, QString(32, QChar(0x0416))).isEmpty());
-	// Files that this program does not understand, or that it may not write: read as no names, and left as they are.
+	// Files that this program does not understand, or that it may not write: left as they are, and what was known stays known.
 	for (const auto& [bytes, why] : {std::pair<const char*, const char*>{"{\"format\":2,\"names\":{\"1D003F001251333239353333\":{\"name\":\"Pump 3\"}}}", "newer version"},
 	                                 {"{\"format\":1,\"names\":{", "no list of names"}, {"", "no list of names"}, {"[]", "no list of names"},
 	                                 {"{\"names\":{}}", "no list of names"}, {"{\"format\":1,\"names\":[]}", "no list of names"}}) {
 		CHECK(put(list.path, bytes));
 		names().reload();
-		CHECK(says(names().problem(), why) && names().name(Nucleo).isEmpty());
+		CHECK(says(names().problem(), why) && names().name(Nucleo) == QString(32, QChar(0x0416)));
 		CHECK(says(names().setName(Nucleo, QStringLiteral("Pump 4")), why) && bytesOf(list.path) == bytes);
 	}
 	const QByteArray good("{\"format\":1,\"names\":{}}");
 	CHECK(put(list.path, good) && QFile::setPermissions(list.path, QFile::ReadOwner | QFile::ReadUser));
+	names().reload();
+	CHECK(names().problem().isEmpty() && names().name(Nucleo).isEmpty());
 	// Whoever may do anything on Linux may write that too.
 	if (!QFileInfo(list.path).isWritable())
 		CHECK(says(names().setName(Nucleo, QStringLiteral("Pump 4")), "cannot be written") && bytesOf(list.path) == good && names().name(Nucleo).isEmpty());
@@ -212,12 +227,52 @@ void refused()
 		CHECK(clock.elapsed() < 3000);
 	}
 	CHECK(names().setName(Nucleo, QStringLiteral("Pump 4")).isEmpty() && names().name(Nucleo) == QStringLiteral("Pump 4"));
+	// Another list that is none has none of the names of the one before.
+	const auto broken = list.folder.filePath(QStringLiteral("other.json"));
+	CHECK(put(broken, "[]"));
+	names().setFile(broken);
+	CHECK(says(names().problem(), "no list of names") && names().name(Nucleo).isEmpty());
 	// A program without a list.
 	names().setFile({});
 	CHECK(names().name(Nucleo).isEmpty() && says(names().setName(Nucleo, QStringLiteral("Pump 4")), "keeps no names"));
 }
 
-// Two programs write names of different devices at the same time, and one of them is ended in the middle: none is lost.
+// Somebody else has the file in the moment that it is read: no name goes for that, and it is read again by itself.
+void notNow()
+{
+	List list;
+	CHECK(names().setName(Nucleo, QStringLiteral("Pump 3")).isEmpty());
+	QStringList heard;
+	QObject here;
+	QObject::connect(&names(), &ux::DeviceNames::changed, &here, [&](const QString& id) { heard << id; });
+#ifdef Q_OS_WIN
+	// As the one that puts a new one in its place has it there, for a moment.
+	const auto path = QDir::toNativeSeparators(list.path).toStdWString();
+	const auto held = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+	CHECK(held != INVALID_HANDLE_VALUE && !QFile(list.path).open(QIODevice::ReadOnly));
+	std::thread lets([&] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(15));
+		CloseHandle(held);
+	});
+	names().reload();
+	lets.join();
+	CHECK(names().problem().isEmpty() && names().name(Nucleo) == QStringLiteral("Pump 3") && heard.isEmpty());
+#endif
+	// For longer: a folder stands there.
+	CHECK(QFile::remove(list.path) && QDir().mkdir(list.path));
+	names().reload();
+	std::printf("  \"%s\"\n", qPrintable(names().problem()));
+	CHECK(names().problem().contains(QStringLiteral("cannot be read")) && names().name(Nucleo) == QStringLiteral("Pump 3") && heard.isEmpty());
+	CHECK(QDir().rmdir(list.path) && put(list.path, QStringLiteral("{\"format\":1,\"names\":{\"%1\":{\"name\":\"Pump 7\"}}}").arg(Nucleo).toUtf8()));
+	CHECK(await([&] { return names().name(Nucleo) == QStringLiteral("Pump 7"); }, 5000) && names().problem().isEmpty() && heard == QStringList{Nucleo});
+	// And one that is taken away is away.
+	CHECK(QFile::remove(list.path));
+	names().reload();
+	CHECK(names().name(Nucleo).isEmpty() && names().problem().isEmpty());
+}
+
+// Two programs write names of different devices at the same time, and one of them is ended in the middle: none is lost. A
+// third one reads meanwhile, as fast as it can, and has each name that it had.
 constexpr int each = 500;
 int writes(const QString& who)
 {
@@ -251,7 +306,22 @@ void twoWriters()
 	CHECK(one.waitForStarted() && other.waitForStarted());
 	// What it has said is written is written.
 	QByteArray said;
-	CHECK(await([&] { said += other.readAllStandardOutput(); return said.count('\n') > each / 2 || other.state() == QProcess::NotRunning; }, 120000));
+	int reads = 0, gone = 0, unread = 0;
+	qsizetype known = 0;
+	const auto reader = [&] {
+		for (int times = 0; times < 10; ++times, ++reads) {
+			names().reload();
+			unread += names().problem().isEmpty() ? 0 : 1;
+			qsizetype now = 0;
+			for (int at = 0; at < each && !names().name(QStringLiteral("ONE-%1").arg(at)).isEmpty(); ++at)
+				++now;
+			gone += now < known ? 1 : 0;
+			known = std::max(known, now);
+		}
+	};
+	CHECK(await([&] { reader(); said += other.readAllStandardOutput(); return said.count('\n') > each / 2 || other.state() == QProcess::NotRunning; }, 120000));
+	std::printf("  read %d times, not to be read %d, names gone %d\n", reads, unread, gone);
+	CHECK(gone == 0 && known > 0);
 	if (other.state() == QProcess::NotRunning)
 		std::printf("  ended by itself after %lld ms, %d %d: %s %s\n", static_cast<long long>(clock.elapsed()), int(other.exitStatus()), other.exitCode(), said.right(200).constData(),
 		            other.readAllStandardError().right(300).constData());
@@ -357,6 +427,6 @@ int main(int argc, char** argv)
 	if (arguments.value(1) == QStringLiteral("--writes"))
 		return writes(arguments.value(2));
 	return run("Device names", arguments.value(1), {
-	    {"not-mine", notMine}, {"sign", theSign}, {"one-list", oneList}, {"refused", refused}, {"two-writers", twoWriters},
+	    {"not-mine", notMine}, {"sign", theSign}, {"one-list", oneList}, {"refused", refused}, {"not-now", notNow}, {"two-writers", twoWriters},
 	    {"called-here", calledHere}, {"its-own", itsOwn}, {"never-the-device", neverTheDevice}});
 }
