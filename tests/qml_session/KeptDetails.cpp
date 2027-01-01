@@ -1073,6 +1073,14 @@ void outdatedByOthers()
 		calm(bench.window);
 		check("an edit cancelled", bench.text("gain") == QStringLiteral("1.5") && !bench.provider->editing() && !bench.at("gain", Unsent).toBool(), bench);
 	}
+	// An edit that was begun and in which nothing was typed is none.
+	{
+		Bench bench;
+		bench.pick("device/Config");
+		CHECK(bench.provider->beginEdit());
+		batch(bench);
+		check("nothing typed", says(bench.status(), "Read # \u00b7 the device may have changed since") && !bench.provider->editing() && bench.text("gain") == QStringLiteral("1.5"), bench);
+	}
 	// Over a break with the same device the arguments are back as they were typed.
 	{
 		Bench bench;

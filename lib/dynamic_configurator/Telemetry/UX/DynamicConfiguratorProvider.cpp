@@ -854,7 +854,7 @@ struct DynamicConfiguratorProvider::Impl {
 			waiting.typed = values.unsentTexts();
 			waiting.shown = only(values.shownTexts(), waiting.typed);
 			waiting.sentAt.clear();
-			waiting.outdated = true;
+			waiting.outdated = !waiting.isEmpty();
 			applyRefused = false;
 			return;
 		}
