@@ -31,6 +31,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 
 // Calls a function at each emission of a signal named at run time: the
 // TableView's layoutChanged(), whose class is private to Qt Quick.
@@ -1686,12 +1687,16 @@ __attribute__((noinline))
 #endif
 static void injectedApplicationLeak()
 {
-	void* memory = std::malloc(123);
-	CHECK(memory);
-	std::memset(memory, 0x42, 123);
+	// In a thread that has ended: what is left of the address in a register or on the stack would count as
+	// holding it still, and the leak was missed once in eight runs.
+	std::thread([] {
+		void* memory = std::malloc(123);
+		CHECK(memory);
+		std::memset(memory, 0x42, 123);
 #if defined(__GNUC__)
-	asm volatile("" : : "r"(memory) : "memory");
+		asm volatile("" : : "r"(memory) : "memory");
 #endif
+	}).join();
 }
 
 // A host whose owner runs only when it has work learns of each request a
