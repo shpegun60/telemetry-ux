@@ -451,9 +451,11 @@ void window(const QString& path)
 	// The device stopped and started again: said meanwhile, then everything goes on by itself.
 	program.kill();
 	CHECK(program.waitForFinished(10000) && await([&] { return !session.connected() && !limit.writable(); }) && !slider->isEnabled());
-	CHECK(await([&] { return open->item("connectionProblem") != nullptr; }, 30000) && open->saying(QStringLiteral("Trying again\u2026")));
+	// It was there, so the bar says which one is looked for, and where; and the button ends that.
+	const auto looks = QStringLiteral("Looking for Thermostat on 127.0.0.1:%1\u2026").arg(port);
+	CHECK(await([&] { return open->item("connectionProblem") != nullptr; }, 30000) && open->saying(looks) && open->saying(QStringLiteral("Stop looking")));
 	CHECK(start(program, path, port) == port);
-	CHECK(await([&] { return temperature.available() && limit.text() == QStringLiteral("21.5"); }, 30000) && !open->item("connectionProblem"));
+	CHECK(await([&] { return temperature.available() && limit.text() == QStringLiteral("21.5"); }, 30000) && !open->item("connectionProblem") && !open->saying(looks));
 
 	// Another program has the device: said in words, over and over the same.
 	{

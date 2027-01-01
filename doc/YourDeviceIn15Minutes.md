@@ -449,6 +449,7 @@ Afterwards a line says what is missing, until you put it away.
 | | The bar says | The values |
 | --- | --- | --- |
 | nobody answers | why, "Connection refused" for one, and "Trying again…" until it does | the last ones stay, and nothing can be changed |
+| the device was there and is gone | why, and "Looking for Thermostat on COM6…" until it is back, with *Stop looking* | the same |
 | another program has the device | "Another program is using this device, it seems", and what to do | the same: a device talks with one program at a time |
 | the port is gone | "The computer does not list this port now" | the same |
 | connected | "Connected to Thermostat" | as they are read |
