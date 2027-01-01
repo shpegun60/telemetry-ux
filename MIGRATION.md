@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## Not released yet
+## 1.16.0, with SDK 1.6.0 (January 2027)
 
 **Look at this if your program makes a path of `question.name`, or of the `NameRole` of `DeviceFileTransfers`, or compares them with a file's name:** of a device that has two files of one name they are the whole path now, "/cfg/plan.csv", for they are
 what a sentence calls the file. Take `path` or `PathRole` for the file itself, and the last part of that for a name on this computer.
