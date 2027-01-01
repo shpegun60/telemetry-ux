@@ -757,6 +757,8 @@ int main(int argc, char** argv)
 		ux::useTelemetryStyle();
 	if (application.arguments().value(1) == QStringLiteral("child"))
 		return files::reads(application.arguments());
+	if (application.arguments().value(1) == QStringLiteral("keeps"))
+		return files::keepsAndEnds(application.arguments());
 	std::vector<std::pair<const char*, void (*)()>> all{{"asleep", asleep}, {"nothing-kept", nothingKept}, {"place", place}, {"versions", versions}, {"questions", questions},
 	                                                    {"behind", behind}, {"downloads", downloads}, {"failures", failures}, {"lock", lock}, {"turns", turns},
 	                                                    {"firmware", firmware}, {"programs", programs}, {"written", written}, {"page", page}, {"goodbye", goodbye}};
@@ -767,6 +769,8 @@ int main(int argc, char** argv)
 	for (const auto& each : files::edgeScenarios())
 		all.push_back(each);
 	for (const auto& each : files::writeScenarios())
+		all.push_back(each);
+	for (const auto& each : files::diskScenarios())
 		all.push_back(each);
 	for (const auto& each : files::lookScenarios())
 		all.push_back(each);

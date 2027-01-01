@@ -1457,7 +1457,7 @@ void lookSeen()
 	calm(shown.window);
 	auto* keys = shown.window->activeFocusItem();
 	const auto sent = shown.address.written();
-	CHECK(keys && await([&] { return shown.files->troubleOf(copy).value(QStringLiteral("words")).toString().startsWith(QStringLiteral("plan.csv is part old, part new.")); }, 8000));
+	CHECK(keys && files::sees(*shown.files, copy, [&] { return shown.files->troubleOf(copy).value(QStringLiteral("words")).toString().startsWith(QStringLiteral("plan.csv is part old, part new.")); }));
 	calm(shown.window);
 	CHECK(shown.window->activeFocusItem() == keys && shown.fileShown()->devicePath() == files::note && shown.tabs().size() == 2 && !shown.item("filesQuestionCancel") && !shown.item("fileTrouble") && shown.address.written() == sent);
 	// The row: one way on it, and both once it is open; its menu has both.
@@ -1494,23 +1494,28 @@ void lookSeen()
 	cut(files::Wrong::LosesLater);
 	shown.address.restart(Who::Store);
 	shown.connects();
-	CHECK(await([&] { return shown.text("fileTrouble", "words").startsWith(QStringLiteral("plan.csv is as it was before: nothing of your copy is there.")); }, 8000));
+	CHECK(files::sees(*shown.files, copy, [&] { return shown.text("fileTrouble", "words").startsWith(QStringLiteral("plan.csv is as it was before: nothing of your copy is there.")); }));
 	calm(shown.window);
 	CHECK(shown.item("fileTrouble")->property("severity").toInt() == 1 && links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Put away")}));
 	shown.picture(QStringLiteral("look-old"));
 	shown.press(row());
 	shown.click("problemAlso");
 	CHECK(await([&] { return !shown.item("fileTrouble") && !shown.item("problemRow"); }));
-	// Too busy a line: a button that reads it, how far that is, and Cancel.
+	// Too slow a line for one that nobody waits for: a button that reads it, how far that is, and Cancel.
 	cut(files::Wrong::LosesLater);
 	shown.connects();
 	shown.address.slow(400);
+	const auto button = [&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it (about 1 s)")}); };
+	CHECK(await(button, 8000));
+	calm(shown.window);
+	shown.picture(QStringLiteral("look-maybe"));
+	shown.click("fileTrouble_check");
 	CHECK(await([&] { return shown.text("fileTrouble", "words").startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && links() == QStringList{QStringLiteral("Cancel")});
 	calm(shown.window);
 	shown.picture(QStringLiteral("look-checking"));
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
 	shown.click("fileTrouble_cancel");
-	CHECK(await([&] { return links() == QStringList({QStringLiteral("Write again\u2026"), QStringLiteral("Check it (about 1 s)")}); }));
-	shown.picture(QStringLiteral("look-maybe"));
+	CHECK(await(button));
 	shown.address.slow(0);
 	QTest::qWait(500);
 	shown.click("fileTrouble_check");
@@ -2115,7 +2120,7 @@ void statesOf(const QString& name, int width, double body)
 		shown.click("filesQuestionWrite");
 		CHECK(shown.idle() && await([&] { return !shown.session->connected(); }) && await([&] { return shown.item("fileTrouble"); }));
 		shown.connects();
-		CHECK(await([&] { return shown.files->troubleOf(copy).value(QStringLiteral("ways")).toList().size() == 2; }, 8000));
+		CHECK(files::sees(*shown.files, copy, [&] { return shown.files->troubleOf(copy).value(QStringLiteral("words")).toString().startsWith(how == files::Wrong::LosesLater ? QStringLiteral("plan.csv is part old") : QStringLiteral("plan.csv has your copy")); }));
 		shown.press(shown.item("problemRow"));
 		shown.viewer()->setProperty("mode", QStringLiteral("text"));
 		looks(shown, state(how == files::Wrong::LosesLater ? "look-part" : "look-unkept"), texts);

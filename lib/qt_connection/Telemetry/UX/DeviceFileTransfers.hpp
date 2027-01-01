@@ -316,11 +316,14 @@ public:
 	// gone with the first piece. A host that wants to keep it does so here. A reason in words, `why`, ends the row Failed with that, and nothing is
 	// written; `changed`, that it is another file there than the host reckoned with, ends it as Outcome::Changed. It destroys nothing of this model. May still change.
 	struct Stop {
-		QString why;
+		QString why{};
 		bool changed = false;
+		// Not yet: it is asked again after goOnWriting(), and nothing goes before that.
+		bool waits = false;
 	};
 	using BeforeWrite = std::function<Stop(const QString& id, const QString& localFile, const QString& path, const QByteArray& device)>;
 	void setBeforeWrite(BeforeWrite before) { beforeWrite_ = std::move(before); }
+	void goOnWriting(const QString& id);
 	// A host that asks a person before each write has retry() of its uploads, by the row's id, from whatever panel that comes: what it answers is retry()'s answer, and nothing is
 	// written here. Without a value it is no upload of the host's, and is tried again as any. May still change.
 	using WriteAgain = std::function<std::optional<bool>(const QString& id)>;
@@ -333,26 +336,25 @@ public:
 	struct Pace {
 		qint64 took = 0, piece = 0;
 	};
-	// Reads the device's file `path` into memory, beside the rows and after all of them, for a host that has to know what stands there and that nobody waits for. Before each piece everybody who polls is
-	// asked when he does next, and the device's own values when they come: a piece that would not be back by then, as quick as the line has just been, does not leave, and a small one
-	// shows first how quick that is. So whoever begins to poll meanwhile waits for the piece that is on its way, and for no other. Requests of somebody who does not say when
-	// he asks next have to have been away for a second. Where there is no room between one round and the
-	// next, where values are sent to somebody who does not say how often, and after lookMostMs, it ends as `late`. `before` is the pace of the same file before. `pressed`, that a person
-	// waits for it: as a download then. `size` is how much it reckons with, and no more is read. A row that begins stops it. `done` hears once how it ended, and destroys nothing of
-	// this model. False where there is no such file now, or a row runs, or another is read so. May still change.
+	// Reads the device's file `path` into memory, beside the rows, for a host that has to know what stands there. `free` is for one that nobody waits for: it is asked before each piece, and
+	// the first `false` ends it as `late`, for somebody else has the line now. So does lookMostMs, and a piece that would take longer than lookPieceMs, by the pace of the last one, `before`
+	// being the pace of the same file before: whoever begins meanwhile waits for the piece that is on its way. How large that is says the device. Without `free` a person waits for it: as
+	// a download then. `size` is how much it reckons with, and no more is read. A row that begins stops it. `done` hears once how it ended, and destroys nothing of this model. False where
+	// there is no such file now, or a row runs, or another is read so. May still change.
+	static constexpr qint64 lookPieceMs = 300;
 	static constexpr qint64 lookMostMs = 10000;
 	struct Look {
-		// `whole`: `bytes` is all of it. Else one of these: there is more than was reckoned with; its connection ended; a row, or stopLook(), was before it; the others leave
-		// it no room, or its time is over; or `why` it could not be read, in words.
+		// `whole`: `bytes` is all of it. Else one of these: there is more than was reckoned with; its connection ended; a row, or stopLook(), was before it; it was not
+		// free, or its time is over; or `why` it could not be read, in words.
 		bool whole = false, longer = false, lost = false, stopped = false, late = false;
-		// Something was asked of the device.
-		bool asked = false;
 		// How long all of it would take on this line, in milliseconds, 0 where that is not known.
 		qint64 takesMs = 0;
 		QByteArray bytes{};
 		QString why{};
 	};
-	bool look(const QString& path, int fileIndex, qulonglong size, Pace before, bool pressed, std::function<void(const Look&)> done);
+	bool look(const QString& path, int fileIndex, qulonglong size, Pace before, std::function<bool()> free, std::function<void(const Look&)> done);
+	// How many requests of it are on their way: one or none.
+	int lookPending() const;
 	void stopLook();
 	// How far it is, 0 to 1; negative while there is none.
 	double lookProgress() const;

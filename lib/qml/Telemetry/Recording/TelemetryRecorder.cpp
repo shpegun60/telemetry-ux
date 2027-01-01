@@ -245,12 +245,17 @@ public:
 	{
 		return session_;
 	}
+	// What was due by another pace is not any more.
+	void paceIsNew()
+	{
+		due_.clear();
+		asked_ = WatchTimestamp::now().monotonicNs;
+	}
 	// Until the reader says what the device has.
 	void forget()
 	{
 		types_.clear();
-		due_.clear();
-		asked_ = WatchTimestamp::now().monotonicNs;
+		paceIsNew();
 		fields_.clear();
 		held_.clear();
 		begun_ = false;
@@ -593,6 +598,7 @@ void TelemetryRecorder::setInterval(int milliseconds)
 	if (interval_ == milliseconds)
 		return;
 	interval_ = milliseconds;
+	client_->paceIsNew();
 	if (reader_)
 		reader_->later();
 	Q_EMIT intervalChanged();

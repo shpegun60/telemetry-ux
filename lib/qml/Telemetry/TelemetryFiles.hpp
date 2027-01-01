@@ -49,6 +49,7 @@
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
 #include <memory>
+#include <functional>
 #include <optional>
 
 namespace telemetry::ux {
@@ -182,7 +183,7 @@ public:
 	Q_INVOKABLE bool takeBack(const QString& file);
 	// What stands of the copy `copy` that is not settled, a file on this computer: { id, words, error, ways }, empty where nothing does. `error`, that the device's file is part old, part
 	// new, or has to be taken for it; `ways`, what a person can do, each { way, text }, what ends the matter first. When a write was cut and the same device is there again, known by its
-	// ID, its file is read by itself, after everything else, and the words say what it has: at most twice, and only where that takes ten seconds or less. Nothing is written by that.
+	// ID, its file is read by itself only when nothing is polled or recorded over the connection, and the words say what it has: at most twice, and only where that takes ten seconds or less. Nothing is written by that.
 	Q_INVOKABLE QVariantMap troubleOf(const QString& copy) const;
 	// One of these ways: "write" asks as ever, "check" reads the file, "open" opens it beside the copy, "putAway" takes the words out, "cancel" ends the reading.
 	Q_INVOKABLE bool goOn(const QString& id, const QString& way);
@@ -445,7 +446,9 @@ private:
 	// The device's file beside its copy: the latest, and an earlier one by the time it was read.
 	QString latestFile(const QString& folder, const QString& path);
 	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours, bool copy = false);
-	bool keepCopy(const QString& folder, const QString& path, const QByteArray& bytes);
+	void keepCopy(const QString& folder, const QString& path, const QByteArray& bytes);
+	// In another thread, after all that was to be written before it.
+	void saveLater(const QString& file, const QByteArray& bytes, std::function<void(const QString& why)> done);
 	// Why a file is not to be read into that copy: the folder is another by now, or none.
 	QString mayOpen(const QString& file) const;
 	// Before a file that was read takes its place: what was there out of the way, or why it stays.
@@ -525,7 +528,13 @@ private:
 	// By itself no longer than this, by the time that the same file took on the same line before it was written.
 	static constexpr qint64 checkMostMs = DeviceFileTransfers::lookMostMs;
 	// And nobody is told of it for as long.
-	int checkQuietMs_ = 1000;
+	static constexpr int checkQuietMs = 1000;
+	// Somebody reads values over this connection, or has asked for something on it that is none of this library's, once since it was made: its own file is not read by itself then.
+	bool othersAsk();
+	int othersOn_ = -1;
+	bool others_ = false;
+	// What the device had before a write, on its way to the disk or there: the version, and why it could not be kept. The write waits for it.
+	QHash<QString, std::pair<QString, std::optional<QString>>> keeping_;
 	QTimer checkSoon_;
 	// The problems that are ours, by their keys; those of a write that stopped part way, which stay whoever gives up; and
 	// those tried again in vain.

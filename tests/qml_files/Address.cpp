@@ -14,6 +14,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QHash>
+#include <QtCore/QMutex>
 #include <QtCore/QThread>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -154,6 +155,10 @@ struct Secret {
 float temperature = 20.6F, limit = 22;
 constexpr telemetry::Model room{telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)).unit("°C"),
                                                  telemetry::field("Limit", std::ref(limit)).unit("°C").range(5.0F, 30.0F))};
+std::array<float, 8> curve{};
+constexpr telemetry::Model shop{telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)).unit("°C"),
+                                                 telemetry::field("Limit", std::ref(limit)).unit("°C").range(5.0F, 30.0F),
+                                                 telemetry::field("Curve", std::cref(curve)))};
 constexpr auto roomMap = telemetry::modbus::map<room>();
 constexpr telemetry::descriptor::Descriptor roomDescriptor{room};
 
@@ -322,7 +327,8 @@ struct Store final : Served {
 		plan.bytes = plan.kept = planOf();
 		note.bytes = note.kept = "Checked by A. on Monday\n";
 		fixed.bytes = "Made by the works\n";
-		plan.trouble = note.trouble = &trouble;
+		table.bytes = table.kept = QByteArray(300000, 't');
+		plan.trouble = note.trouble = table.trouble = &trouble;
 		good = (who == Who::NamelessStore || identity.set(who == Who::Store ? "S-0001" : "S-0002", "Store", "S1", "1.0")) && listener.listen(0);
 		port = quint16(listener.port());
 	}
@@ -330,11 +336,11 @@ struct Store final : Served {
 	void change(const QString& path, char to) override { (path == files::plan ? static_cast<Held&>(plan) : note).bytes[0] = to; }
 	bool good = false;
 	Kept plan;
-	Held note;
+	Held note, table;
 	Ram fixed;
 	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<room, {.rxBytes = 1100, .txBytes = 2048, .files = 4, .pushFields = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
-	                                                                                                      resource::file("/cfg/note.txt", note), resource::file("/cfg/fixed.txt", fixed)};
+	tcp::DeviceServer<shop, {.rxBytes = 1100, .txBytes = 2048, .files = 5, .pushFields = 4, .partOfModel = true}> server{resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/plan.csv", plan),
+	                                                                                                      resource::file("/cfg/note.txt", note), resource::file("/cfg/fixed.txt", fixed), resource::file("/cfg/table.bin", table)};
 	qt::DeviceListener listener{server};
 };
 } // namespace
@@ -348,6 +354,9 @@ struct files::Address::Impl {
 	quint16 port = 0;
 	std::atomic<qint64> received = 0;
 	std::atomic<int> delay = 0, bitsPerSecond = 0;
+	mutable QMutex mutex;
+	// The first bytes of each.
+	QList<QByteArray> requests;
 	// A serial line: until when each way of it has something to carry.
 	QElapsedTimer clock;
 	double free[2] = {0, 0};
@@ -382,6 +391,10 @@ struct files::Address::Impl {
 					return;
 				const auto bytes = host->readAll();
 				received += bytes.size();
+				{
+					const QMutexLocker lock(&mutex);
+					requests.append(bytes.first(std::min<qsizetype>(bytes.size(), 16)));
+				}
 				if (bitsPerSecond > 0)
 					QTimer::singleShot(carries(0, bytes.size()), Qt::PreciseTimer, device, [device, bytes] { device->write(bytes); });
 				else
@@ -530,6 +543,12 @@ void files::Address::baud(int bitsPerSecond)
 qint64 files::Address::received() const
 {
 	return impl_->received;
+}
+
+QList<QByteArray> files::Address::requests() const
+{
+	const QMutexLocker lock(&impl_->mutex);
+	return impl_->requests;
 }
 
 QByteArray files::bytesOf(Who who, const QString& path)

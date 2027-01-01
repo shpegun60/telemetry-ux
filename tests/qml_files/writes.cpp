@@ -408,6 +408,8 @@ void copyKept()
 	CHECK(p.files.write(note) && p.asksToWrite() && p.answer(Files::Write) && p.idle());
 	const auto theirs = p.kept().value(0);
 	const auto was = [&] {
+		// It is written in another thread.
+		ux::DeviceBytes::finish();
 		QStringList out;
 		for (const auto& each : p.files.versionsOf(copy))
 			if (each.toMap().value(QStringLiteral("wasCopy")).toBool())
@@ -438,12 +440,13 @@ void copyKept()
 	CHECK(files::write(place, other) && p.files.takeBack(place) && was().size() == 2);
 	content = p.files.opened()->contentFor(copy);
 	CHECK(content && content->bytes() == shown->bytes() && content->history()->undoText() == QStringLiteral("Take back what your copy was, in note.txt"));
-	// It cannot be kept: the copy is as it was.
+	// It cannot be kept: that is said, and Undo leads back to it.
 	content->setEditing(true);
 	CHECK(content->history()->undo() && content->overwrite(7, "!"));
 	const auto now = content->bytes();
 	const auto folder = p.files.folder() + QLatin1Char('/') + p.folder() + QStringLiteral("/your versions");
-	CHECK(QDir().rename(folder, folder + QStringLiteral(".away")) && files::write(folder, "a file") && !p.files.takeBack(theirs) && content->bytes() == now && p.files.problem().contains(QStringLiteral("could not be kept")));
+	CHECK(QDir().rename(folder, folder + QStringLiteral(".away")) && files::write(folder, "a file") && p.files.takeBack(theirs) && content->bytes() == first);
+	CHECK(await([&] { return p.files.problem().contains(QStringLiteral("could not be kept")); }) && content->history()->undo() && content->bytes() == now);
 	std::printf("  %s\n", qPrintable(p.files.problem()));
 }
 
@@ -1097,7 +1100,7 @@ void writeOrders()
 			if (!p.troubles().isEmpty() && one(often) == 0) {
 				const auto said = p.troubles();
 				const auto was = p.address.written();
-				(void)await([&] { return p.troubles() != said; }, 2500);
+				(void)await([&] { return p.troubles() != said; }, 4000);
 				QTest::qWait(20);
 				if (p.address.written() != was || held() != now)
 					fails("written by looking");

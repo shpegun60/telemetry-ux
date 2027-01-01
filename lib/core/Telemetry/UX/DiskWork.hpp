@@ -1,0 +1,25 @@
+/*
+ * @file DiskWork.hpp
+ * @brief Writes to the disk in a thread of their own, one after the other; not installed.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ * To put a file on the disk for good takes some ten milliseconds, and half a second where the disk has other work. In the thread of a window everything stands still meanwhile, and a
+ * recording leaves out what was due.
+ */
+#ifndef TELEMETRY_UX_DISK_WORK_HPP
+#define TELEMETRY_UX_DISK_WORK_HPP
+#pragma once
+#include <QtCore/QObject>
+#include <QtCore/QString>
+#include <functional>
+
+namespace telemetry::ux::disk {
+
+// Does this after all that was given before it: "" when it went well, else why not. `done` hears that in the thread of `to`, and not once that is gone.
+void later(std::function<QString()> work, QObject* to = nullptr, std::function<void(const QString& why)> done = {});
+// Waits until all of it is done. So does the end of the program, by itself: what was given is written, unless somebody kills it.
+void finish();
+
+} // namespace telemetry::ux::disk
+#endif

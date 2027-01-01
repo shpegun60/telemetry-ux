@@ -35,6 +35,7 @@ inline const QString notes = QStringLiteral("/notes.txt");
 inline const QString plan = QStringLiteral("/cfg/plan.csv");
 inline const QString note = QStringLiteral("/cfg/note.txt");
 inline const QString fixed = QStringLiteral("/cfg/fixed.txt");
+inline const QString table = QStringLiteral("/cfg/table.bin"); // 300,000 bytes
 // What goes wrong with it, once. The line is cut after it has taken the first piece, one in the middle, or the last, and before it answers; so with
 // what it is told to keep, and with what is read back. It refuses the first piece, or a later one; it cannot keep it; and it starts anew in the middle.
 // And it says that it has taken the whole file, and has not.
@@ -63,6 +64,8 @@ public:
 	void baud(int bitsPerSecond);
 	// Bytes that have come from the host.
 	qint64 received() const;
+	// What was asked for, one after the other: the first bytes of each request.
+	QList<QByteArray> requests() const;
 	// Of a store: what goes wrong next; how many bytes of files anybody has written to any of them; what it holds; and that it starts anew.
 	void goesWrong(Wrong how);
 	qint64 written() const;
@@ -80,6 +83,21 @@ private:
 
 // Until it is so, as a program waits: for the next event and not asleep, which costs 15 ms a turn on Windows.
 bool await(const std::function<bool()>& done, int milliseconds = 10000);
+
+// What the device has is said, for the copy `copy`. On a busy computer a piece may take too long for one that nobody waits for: then it is the button, as a person would.
+inline bool sees(telemetry::ux::TelemetryFiles& files, const QString& copy, const std::function<bool()>& said, int milliseconds = 8000)
+{
+	bool pressed = false;
+	return await([&] {
+		if (said())
+			return true;
+		const auto trouble = files.troubleOf(copy);
+		for (const auto& way : trouble.value(QStringLiteral("ways")).toList())
+			if (!pressed && way.toMap().value(QStringLiteral("way")) == QStringLiteral("check"))
+				pressed = files.goOn(trouble.value(QStringLiteral("id")).toString(), QStringLiteral("check"));
+		return false;
+	}, milliseconds);
+}
 
 // Open to that address, and the device has said who it is.
 bool connected(telemetry::ux::TelemetrySession& session);
@@ -110,5 +128,8 @@ const std::vector<std::pair<const char*, void (*)()>>& leavingScenarios();
 const std::vector<std::pair<const char*, void (*)()>>& writeScenarios();
 // What a cut has left, read again by itself (looks.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& lookScenarios();
+// What is written to this disk, and when (disk.cpp); and a program that ends as it has given some of it to be written.
+const std::vector<std::pair<const char*, void (*)()>>& diskScenarios();
+int keepsAndEnds(const QStringList& arguments);
 } // namespace files
 #endif

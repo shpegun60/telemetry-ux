@@ -22,6 +22,8 @@
 #include <QtCore/QMetaMethod>
 #include <QtCore/QPointer>
 #include <QtCore/QSaveFile>
+#include <Telemetry/UX/DiskWork.hpp>
+#include <Telemetry/UX/LineReaders.hpp>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
@@ -237,6 +239,10 @@ TelemetryFiles::TelemetryFiles(TelemetrySession& session, TelemetryLog& log, boo
 	said_ = problem();
 	connect(&connection_, &ConnectionSession::stateChanged, this, &TelemetryFiles::connectionChanged);
 	connect(&connection_, &ConnectionSession::identityChanged, this, &TelemetryFiles::moved);
+	connect(&connection_, &ConnectionSession::progressed, this, [this] {
+		if (!writing_.isEmpty())
+			(void)othersAsk();
+	});
 	connect(&session_, &TelemetrySession::allowChangesChanged, this, [this] {
 		const QPointer<TelemetryFiles> alive(this);
 		if (transfers_)
@@ -249,9 +255,9 @@ TelemetryFiles::TelemetryFiles(TelemetrySession& session, TelemetryLog& log, boo
 		if (const auto ways = raised_.contains(key) ? troubleAt(idOf(key)).ways : QList<std::pair<QString, QString>>{}; ways.size() > 1)
 			(void)goOn(idOf(key), ways[1].first);
 	});
-	// After a break everything else has its turn first: who it is, its list, the values that are waited for, a round of polling.
+	// After a break everything else has its turn first: who it is, its list. And a program that asks by itself every two seconds or more often has been seen by then.
 	checkSoon_.setSingleShot(true);
-	checkSoon_.setInterval(600);
+	checkSoon_.setInterval(2000);
 	connect(&checkSoon_, &QTimer::timeout, this, &TelemetryFiles::lookAgain);
 	connect(this, &TelemetryFiles::questionChanged, &checkSoon_, qOverload<>(&QTimer::start));
 }
@@ -264,6 +270,8 @@ TelemetryFiles::~TelemetryFiles()
 			disconnect(each, nullptr, this, nullptr);
 	for (const auto& key : std::as_const(raised_))
 		log_.problems()->withdraw(key);
+	// What was given to be kept is on the disk before this is gone.
+	disk::finish();
 }
 
 QString TelemetryFiles::folder() const
@@ -412,7 +420,7 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		connect(transfers_.get(), &DeviceFileTransfers::summaryChanged, this, &TelemetryFiles::lookOnTheWay);
 		connect(transfers_.get(), &DeviceFileTransfers::lookProgressed, this, [this] {
 			// Under a second nobody is told; and then twice a second at most.
-			if (checking_.isEmpty() || checkTime_.elapsed() < checkQuietMs_ || (checkSaid_.isValid() && checkSaid_.elapsed() < 500))
+			if (checking_.isEmpty() || checkTime_.elapsed() < checkQuietMs || (checkSaid_.isValid() && checkSaid_.elapsed() < 500))
 				return;
 			checkSaid_.start();
 			sayTrouble(checking_);
@@ -1169,29 +1177,39 @@ bool TelemetryFiles::takeBack(const QString& file)
 		return false;
 	if (!why.isEmpty())
 		return no(why);
-	// A person's work that the device never had would be nowhere once this is saved and its tab is closed. Where it cannot be kept, it is as before this.
-	if (mine && !keepCopy(kept->folder, kept->rest, was)) {
-		if (content)
-			(void)content->history()->undo();
-		return alive && no(tr("what your copy is now could not be kept on this computer first"));
-	}
 	(void)refuse({});
+	// A person's work that the device never had would be nowhere once this is saved and its tab is closed.
+	if (alive && mine)
+		keepCopy(kept->folder, kept->rest, was);
 	return true;
 }
 
-// What the copy was, among "your versions", unless it is one of them already.
-bool TelemetryFiles::keepCopy(const QString& folder, const QString& path, const QByteArray& bytes)
+void TelemetryFiles::saveLater(const QString& file, const QByteArray& bytes, std::function<void(const QString& why)> done)
 {
+	disk::later([file, bytes] {
+		const auto folder = QFileInfo(file).absolutePath();
+		if (file.isEmpty() || !QDir().mkpath(folder))
+			return tr("the folder %1 cannot be made").arg(nativeOf(folder));
+		QSaveFile out(file);
+		return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit() ? QString{} : out.errorString();
+	}, this, std::move(done));
+}
+
+// What the copy was, among "your versions", unless it is one of them already.
+void TelemetryFiles::keepCopy(const QString& folder, const QString& path, const QByteArray& bytes)
+{
+	disk::finish();
 	const auto same = [&](const QString& place) {
 		QFile there(place);
 		return there.size() == bytes.size() && there.open(QIODevice::ReadOnly) && there.readAll() == bytes;
 	};
 	for (const auto& each : versionsOf(folder + path))
 		if (same(each.toMap().value(QStringLiteral("file")).toString()))
-			return true;
-	const auto file = versionFile(folder, path, QDateTime::currentDateTime(), true, true);
-	QSaveFile out(file);
-	return !file.isEmpty() && QDir().mkpath(QFileInfo(file).absolutePath()) && out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit();
+			return;
+	saveLater(versionFile(folder, path, QDateTime::currentDateTime(), true, true), bytes, [this, path](const QString& why) {
+		if (!why.isEmpty())
+			(void)refuse(tr("What your copy of %1 was could not be kept on this computer: %2. Undo leads back to it until its tab is closed.").arg(nameOf(path), why));
+	});
 }
 
 bool TelemetryFiles::amongCopies(const QString& file) const
@@ -1349,6 +1367,7 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 	const bool mixed = transfers_->outcomeAt(row) == int(DeviceFileTransfers::Outcome::Partial);
 	if (upload)
 		belongs(id);
+	keeping_.remove(id);
 	const auto writing = writing_.constFind(id);
 	const bool ours = upload && writing != writing_.cend();
 	const auto key = keyOf(id), name = ours ? tr("%1, %2: %3").arg(whose(*writing), timeOf(writing->at), nameOf(path)) : says_ ? nameOf(path) : nameOf(file);
@@ -1910,11 +1929,22 @@ DeviceFileTransfers::Stop TelemetryFiles::keepBefore(const QString& id, const QS
 	// It is here already: as what had been there before, as the copy, or as what goes there now.
 	if (has(copy) || has(file) || (ours && has(beforeNow(*writing))))
 		return {};
-	const auto version = versionFile(into, path, QDateTime::currentDateTime(), false);
-	const auto folder = QFileInfo(version).absolutePath();
-	QSaveFile out(version);
-	if (const bool there = !version.isEmpty() && QDir().mkpath(folder); !there || !out.open(QIODevice::WriteOnly) || out.write(device) != device.size() || !out.commit())
-		return {tr("what the device has could not be kept on this computer first: %1").arg(there ? out.errorString() : tr("the folder %1 cannot be made").arg(nativeOf(folder)))};
+	// The disk has its time for it: the write waits, and everything here is looked at once more.
+	if (!keeping_.contains(id)) {
+		const auto version = versionFile(into, path, QDateTime::currentDateTime(), false);
+		keeping_.insert(id, {version, std::nullopt});
+		saveLater(version, device, [this, id](const QString& why) {
+			if (const auto at = keeping_.find(id); at != keeping_.end())
+				at->second = why;
+			transfers_->goOnWriting(id);
+		});
+		return {.waits = true};
+	}
+	const auto [version, kept] = keeping_.value(id);
+	if (!kept)
+		return {.waits = true};
+	if (!kept->isEmpty())
+		return {tr("what the device has could not be kept on this computer first: %1").arg(*kept)};
 	// What stood there before the first one; and where somebody has taken that away on this computer, it is here once more.
 	if (ours && (writing->before.isEmpty() || (!writing->putBack && device == writing->base))) {
 		writing->before = version;
@@ -1947,7 +1977,7 @@ void TelemetryFiles::ran(const QString& id, int row, State state, const QString&
 			if (touched && !whole)
 				DeviceBytes::forget(copy);
 			if (had)
-				(void)DeviceBytes::keepBytes(folder, copy, writing.path, *had, QDateTime::currentDateTime());
+				(void)DeviceBytes::keepLater(folder, copy, writing.path, *had, QDateTime::currentDateTime());
 			if (auto* content = opened()->contentFor(copy))
 				content->refreshReference();
 			if (!alive)
@@ -2072,7 +2102,7 @@ TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
 	Trouble out;
 	out.error = !it.warns;
 	// It is being read now, and takes long enough to be told of.
-	if (checking_ == id && checkTime_.elapsed() >= checkQuietMs_) {
+	if (checking_ == id && checkTime_.elapsed() >= checkQuietMs) {
 		const int percent = int(100 * std::max(0.0, transfers_->lookProgress()));
 		out.words = tr("Checking %1, %2 %").arg(name).arg(percent);
 		out.brief = tr("Checking, %1 %").arg(percent);
@@ -2227,6 +2257,24 @@ QString TelemetryFiles::touchedLast(const QString& path, const DeviceSaid& devic
 	return last == 0 ? QString{} : QString::number(last);
 }
 
+bool TelemetryFiles::othersAsk()
+{
+	if (std::exchange(othersOn_, number_) != number_)
+		others_ = false;
+	const auto storage = connection_.storage();
+	if (LineReaders::any(storage.get()))
+		return true;
+	if (!others_ && there()) {
+		// As the connection is set up there are several of its own on their way at once, and nobody can tell whose they are. Then each of ours has one.
+		const bool setUp = (list_ && list_->loading()) || connection_.identityState() == ConnectionSession::IdentityState::Reading || connection_.modbusMapState() == ConnectionSession::ModbusMapState::Reading;
+		const std::size_t ours = transfers_ ? std::size_t(transfers_->lookPending()) + (transfers_->activeCount() > 0 ? 1U : 0U) : 0U;
+		const std::size_t pending = setUp ? 0U : storage ? storage->inspector.pending() : connection_.busy() ? 1U : 0U;
+		using Watch = ConnectionSession::WatchState;
+		others_ = connection_.watchState() == Watch::Starting || connection_.watchState() == Watch::Running || connection_.unsolicitedPushes() > 0 || pending > ours;
+	}
+	return others_;
+}
+
 void TelemetryFiles::lookAgain()
 {
 	if (writing_.isEmpty() || !checking_.isEmpty() || !there() || !known() || !list_ || list_->loading() || !list_->available() || !transfers_ || transfers_->activeCount() > 0 || !question_.isEmpty())
@@ -2267,15 +2315,13 @@ bool TelemetryFiles::check(const QString& id, bool pressed)
 		return pressed;
 	}
 	const QPointer<TelemetryFiles> alive(this);
-	if (!transfers()->look(at->path, listed.index, qulonglong(at->sent.bytes.size()), at->pace, pressed, [this, id, pressed](const DeviceFileTransfers::Look& look) { checked(id, pressed, look); }))
+	if (!transfers()->look(at->path, listed.index, qulonglong(at->sent.bytes.size()), at->pace, pressed ? std::function<bool()>{} : [this] { return !othersAsk(); }, [this, id, pressed](const DeviceFileTransfers::Look& look) { checked(id, pressed, look); }))
 		return alive && no(tr("another file is on its way"));
 	checking_ = id;
 	checkTime_.start();
 	checkSaid_.invalidate();
-	// By itself a second goes by before the first piece; and one piece may take longer than either.
-	checkQuietMs_ = pressed ? 1000 : 2000;
-	QTimer::singleShot(checkQuietMs_ + 20, this, [this, id] {
-		if (checking_ == id && checkTime_.elapsed() >= checkQuietMs_)
+	QTimer::singleShot(checkQuietMs + 20, this, [this, id] {
+		if (checking_ == id && checkTime_.elapsed() >= checkQuietMs)
 			sayTrouble(id);
 	});
 	return true;
@@ -2289,15 +2335,13 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 		return;
 	const QPointer<TelemetryFiles> alive(this);
 	const auto copy = copyNow(*at);
-	// The button says it as this line is now.
-	if (look.takesMs > 0)
-		at->pace.took = look.takesMs;
+	// The button says what it took then, or by this line, whichever is longer.
+	at->pace.took = std::max(at->pace.took, look.takesMs);
 	if (look.stopped) {
 		// Whatever somebody wanted went before it; it has its turn after that.
 		checkSoon_.start();
 	} else if (look.lost) {
-		// Nothing had been asked yet: that was no try.
-		at->tries += pressed || !look.asked ? 0 : 1;
+		at->tries += pressed ? 0 : 1;
 	} else if (look.late) {
 		at->byHand = true;
 	} else if (!look.why.isEmpty()) {
@@ -2319,7 +2363,7 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 		                                              : Found::Other;
 		// The next write has something to compare with. The copy, its tab and its edits stay as they are.
 		if (look.whole && QFileInfo::exists(copy)) {
-			(void)DeviceBytes::keepBytes(copy.chopped(DeviceFileTransfers::localPathFor(at->folder, at->path).size() - at->folder.size()), copy, at->path, look.bytes, QDateTime::currentDateTime(), !at->putBack && look.bytes == at->sent.bytes);
+			(void)DeviceBytes::keepLater(copy.chopped(DeviceFileTransfers::localPathFor(at->folder, at->path).size() - at->folder.size()), copy, at->path, look.bytes, QDateTime::currentDateTime(), !at->putBack && look.bytes == at->sent.bytes);
 			if (auto* content = opened()->contentFor(copy))
 				content->refreshReference();
 			if (alive && list_)

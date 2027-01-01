@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceBytes.hpp"
+#include <Telemetry/UX/DiskWork.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
@@ -62,6 +63,59 @@ constexpr int maxLevels = 16;
 // class, in this process.
 std::atomic<quint64> recordsChanged{1};
 
+// What is on its way to the disk, or was refused by it, by its place: it is what is known meanwhile.
+struct Waiting {
+	struct Kept {
+		DeviceBytes::Record record;
+		QByteArray bytes;
+		quint64 number = 0;
+		// It is on its way off the disk.
+		bool gone = false;
+	};
+	QMutex lock;
+	QHash<QString, Kept> kept;
+	quint64 last = 0;
+};
+Waiting& waiting()
+{
+	static auto* const all = new Waiting;
+	return *all;
+}
+std::optional<Waiting::Kept> waitingAt(const QString& bytesFile)
+{
+	const QMutexLocker lock(&waiting().lock);
+	const auto at = waiting().kept.constFind(bytesFile);
+	return at == waiting().kept.cend() ? std::nullopt : std::optional(*at);
+}
+quint64 waits(const QString& bytesFile, const DeviceBytes::Record& record, const QByteArray& bytes, bool gone)
+{
+	const QMutexLocker lock(&waiting().lock);
+	const auto number = ++waiting().last;
+	waiting().kept.insert(bytesFile, {record, bytes, number, gone});
+	return number;
+}
+// That one is on the disk, or off it, and nothing else has come after it.
+void arrived(const QString& bytesFile, quint64 number)
+{
+	const QMutexLocker lock(&waiting().lock);
+	if (const auto at = waiting().kept.constFind(bytesFile); at != waiting().kept.cend() && at->number == number)
+		waiting().kept.erase(at);
+}
+void takeOff(const QString& bytesFile)
+{
+	QFile::remove(bytesFile + QStringLiteral(".json"));
+	QFile::remove(bytesFile);
+}
+// Before the disk is written here and now: whatever goes to the same place is there first, and is past.
+void settle(const QString& bytesFile)
+{
+	if (!waitingAt(bytesFile))
+		return;
+	disk::finish();
+	const QMutexLocker lock(&waiting().lock);
+	waiting().kept.remove(bytesFile);
+}
+
 // Where localFile's record goes inside deviceFolder, as bytesFile; otherwise
 // why it cannot go there.
 QString placeOf(const QString& deviceFolder, const QString& localFile, QString& bytesFile)
@@ -75,6 +129,35 @@ QString placeOf(const QString& deviceFolder, const QString& localFile, QString& 
 	    QDir::isAbsolutePath(relative))
 		return tr("The copy is not inside the device's folder.");
 	bytesFile = device.filePath(DeviceBytes::folderName() + QLatin1Char('/') + relative);
+	return {};
+}
+
+DeviceBytes::Record recordFor(const QString& bytesFile, const QString& devicePath, const QByteArray& bytes, const QDateTime& readAt, bool written)
+{
+	return {bytesFile, devicePath, bytes.size(), readAt, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), written};
+}
+
+// Both files of a record, the one with the bytes first: with one of them alone there is none.
+QString put(const QString& deviceFolder, const DeviceBytes::Record& it, const QByteArray& bytes)
+{
+	if (!QDir().mkpath(QFileInfo(it.bytesFile).absolutePath()))
+		return tr("Could not make the folder for %1.").arg(QDir::toNativeSeparators(it.bytesFile));
+	hide(QDir(absolute(deviceFolder)).filePath(DeviceBytes::folderName()));
+	QSaveFile data(it.bytesFile);
+	if (!data.open(QIODevice::WriteOnly) || data.write(bytes) != bytes.size() || !data.commit())
+		return data.errorString();
+	const QJsonObject record{
+	    {QStringLiteral("devicePath"), it.devicePath},
+	    {QStringLiteral("size"), it.size},
+	    {QStringLiteral("readAt"), it.readAt.toString(Qt::ISODateWithMs)},
+	    {QStringLiteral("written"), it.written},
+	    {QStringLiteral("sha256"), QString::fromLatin1(it.sha256.toHex())},
+	};
+	QSaveFile meta(it.bytesFile + QStringLiteral(".json"));
+	const auto json = QJsonDocument(record).toJson();
+	++recordsChanged;
+	if (!meta.open(QIODevice::WriteOnly) || meta.write(json) != json.size() || !meta.commit())
+		return meta.errorString();
 	return {};
 }
 
@@ -117,26 +200,37 @@ QString DeviceBytes::keepBytes(const QString& deviceFolder, const QString& local
 	QString bytesFile;
 	if (const auto refused = placeOf(deviceFolder, localFile, bytesFile); !refused.isEmpty())
 		return refused;
-	if (!QDir().mkpath(QFileInfo(bytesFile).absolutePath()))
-		return tr("Could not make the folder for %1.").arg(QDir::toNativeSeparators(bytesFile));
-	hide(QDir(absolute(deviceFolder)).filePath(folderName()));
-	QSaveFile data(bytesFile);
-	if (!data.open(QIODevice::WriteOnly) || data.write(bytes) != bytes.size() || !data.commit())
-		return data.errorString();
-	const QJsonObject record{
-	    {QStringLiteral("devicePath"), devicePath},
-	    {QStringLiteral("size"), static_cast<qint64>(bytes.size())},
-	    {QStringLiteral("readAt"), readAt.toString(Qt::ISODateWithMs)},
-	    {QStringLiteral("written"), written},
-	    {QStringLiteral("sha256"),
-	     QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
-	};
-	QSaveFile meta(bytesFile + QStringLiteral(".json"));
-	const auto json = QJsonDocument(record).toJson();
+	settle(bytesFile);
+	return put(deviceFolder, recordFor(bytesFile, devicePath, bytes, readAt, written), bytes);
+}
+
+QString DeviceBytes::keepLater(const QString& deviceFolder, const QString& localFile, const QString& devicePath, const QByteArray& bytes, const QDateTime& readAt, bool written, QObject* to,
+                               std::function<void(const QString&)> refused)
+{
+	QString bytesFile;
+	if (const auto why = placeOf(deviceFolder, localFile, bytesFile); !why.isEmpty())
+		return why;
+	const auto record = recordFor(bytesFile, devicePath, bytes, readAt, written);
+	const auto number = waits(bytesFile, record, bytes, false);
 	++recordsChanged;
-	if (!meta.open(QIODevice::WriteOnly) || meta.write(json) != json.size() || !meta.commit())
-		return meta.errorString();
+	disk::later([deviceFolder, record, bytes, number] {
+		// The device's folder may have another name by now, or be gone: it is not made anew for that.
+		const auto why = QFileInfo(deviceFolder).isDir() ? put(deviceFolder, record, bytes) : tr("the folder %1 is not there any more").arg(QDir::toNativeSeparators(deviceFolder));
+		if (why.isEmpty())
+			arrived(record.bytesFile, number);
+		else
+			takeOff(record.bytesFile);
+		return why;
+	}, to, [refused = std::move(refused)](const QString& why) {
+		if (!why.isEmpty() && refused)
+			refused(why);
+	});
 	return {};
+}
+
+void DeviceBytes::finish()
+{
+	disk::finish();
 }
 
 namespace {
@@ -155,7 +249,7 @@ QString recordOf(const QString& localFile)
 	for (int level = 0; level < maxLevels; ++level) {
 		const auto bytesFile =
 		    folder.filePath(DeviceBytes::folderName() + QLatin1Char('/') + folder.relativeFilePath(file));
-		if (QFileInfo::exists(bytesFile + QStringLiteral(".json")))
+		if (const auto at = waitingAt(bytesFile); at ? !at->gone : QFileInfo::exists(bytesFile + QStringLiteral(".json")))
 			return bytesFile;
 		if (!folder.cdUp())
 			break;
@@ -171,8 +265,13 @@ void DeviceBytes::forget(const QString& localFile)
 	if (bytesFile.isEmpty())
 		return;
 	++recordsChanged;
-	QFile::remove(bytesFile + QStringLiteral(".json"));
-	QFile::remove(bytesFile);
+	if (!waitingAt(bytesFile))
+		return takeOff(bytesFile);
+	disk::later([bytesFile, number = waits(bytesFile, {}, {}, true)] {
+		takeOff(bytesFile);
+		arrived(bytesFile, number);
+		return QString{};
+	});
 }
 
 QString DeviceBytes::devicePathOf(const QString& localFile)
@@ -255,6 +354,8 @@ DeviceBytes::Comparison DeviceBytes::compare(const QString& localFile, const QSt
 std::optional<DeviceBytes::Record> DeviceBytes::find(const QString& localFile)
 {
 	const auto bytesFile = recordOf(localFile);
+	if (const auto at = waitingAt(bytesFile); at && !at->gone)
+		return at->record;
 	{
 		QFile meta(bytesFile + QStringLiteral(".json"));
 		if (!bytesFile.isEmpty() && meta.open(QIODevice::ReadOnly)) {
@@ -280,10 +381,11 @@ std::optional<FileContent::Reference> DeviceBytes::reference(const QString& loca
 	const auto record = find(localFile);
 	if (!record || (!devicePath.isEmpty() && record->devicePath != devicePath))
 		return std::nullopt;
+	const auto at = waitingAt(record->bytesFile);
 	QFile data(record->bytesFile);
-	if (!data.open(QIODevice::ReadOnly))
+	if (!at && !data.open(QIODevice::ReadOnly))
 		return std::nullopt;
-	auto bytes = data.readAll();
+	auto bytes = at ? at->bytes : data.readAll();
 	if (QCryptographicHash::hash(bytes, QCryptographicHash::Sha256) != record->sha256)
 		return std::nullopt;
 	FileContent::Reference reference;

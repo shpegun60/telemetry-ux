@@ -27,6 +27,7 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
 #include <QtCore/QString>
+#include <functional>
 #include <optional>
 
 namespace telemetry::ux {
@@ -58,6 +59,13 @@ public:
 	static QString keepBytes(const QString& deviceFolder, const QString& localFile,
 	                         const QString& devicePath, const QByteArray& bytes, const QDateTime& readAt,
 	                         bool written = false);
+	// As keepBytes(), but the disk is written in another thread, one file after the other: this one waits for nothing, and what reads values in it leaves none out. Every question here is
+	// answered by it from now on. "" where it is on its way; else why it cannot be kept, as there. Where the disk refuses it later, `refused` hears why, in the thread of `to`; it is known
+	// until the program ends then, and after that nothing is: an older record would no longer be true. The end of the program waits for what is on its way. May still change.
+	static QString keepLater(const QString& deviceFolder, const QString& localFile, const QString& devicePath, const QByteArray& bytes, const QDateTime& readAt, bool written = false,
+	                         QObject* to = nullptr, std::function<void(const QString& why)> refused = {});
+	// Waits until all that was given to keepLater() is on the disk. May still change.
+	static void finish();
 	// Whether bytes - the device's devicePath read now - are what localFile's
 	// record holds: false without a record, or with one of another path.
 	static bool matches(const QString& localFile, const QString& devicePath, const QByteArray& bytes);

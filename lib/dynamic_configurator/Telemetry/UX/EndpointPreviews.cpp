@@ -1,6 +1,6 @@
 // Owned tree cache. Native callbacks only fill a detached completion slot. MIT.
 #include "EndpointPreviews.hpp"
-#include <Telemetry/UX/LineTurns.hpp>
+#include <Telemetry/UX/LineReaders.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
@@ -62,13 +62,7 @@ struct EndpointPreviews::Impl {
     // this wakes poll() when a cycle falls due and when the ages shown move on.
     QTimer next;
 
-    LineTurns turns{[this](const void* line, std::vector<LineTurn>& out) {
-        if (source.backing.get() != line || !q || !current() || (demanded.isEmpty() && !pending && !cycle))
-            return;
-        const auto due = (readSoon ? std::min(qint64(soonMs), qint64(intervalMs)) : qint64(intervalMs)) - (now() - landed);
-        const bool asks = cycle || pending || !landedOnce || due <= 0;
-        out.push_back({asks ? 0 : LineTurns::nowNs() + due * 1000000, demanded.isEmpty() ? -1 : intervalMs, 0, 0});
-    }};
+    LineReaders reads{[this](const void* line) { return source.backing.get() == line && q && current() && (!demanded.isEmpty() || pending || cycle); }};
 
     int staleMs() const { return std::max(staleFloorMs, 3 * intervalMs); }
     // Armed for the nearest of: the next cycle, the next whole second (the

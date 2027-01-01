@@ -49,16 +49,8 @@ std::uint64_t bitsAt(const QByteArray& bytes, qsizetype at, std::uint32_t width)
 } // namespace
 
 ArrayReader::ArrayReader(TelemetrySession& session)
-    : session_(session), turns_([this](const void* line, std::vector<LineTurn>& out) {
-	      int shortest = -1;
-	      for (const auto& entry : std::as_const(entries_))
-		      if (const int interval = entry.interval(); interval >= 0)
-			      shortest = shortest < 0 ? interval : std::min(shortest, interval);
-	      const auto* connection = session_.connection();
-	      if (!session_.connected() || connection->storage().get() != line || (shortest < 0 && !out_))
-		      return;
-	      const bool now = out_ || queued_ || !timer_.isActive();
-	      out.push_back({now ? 0 : LineTurns::nowNs() + qint64(timer_.remainingTime()) * 1000000, shortest, 0, 0});
+    : session_(session), reads_([this](const void* line) {
+	      return session_.connected() && session_.connection()->storage().get() == line && (out_ || std::any_of(entries_.cbegin(), entries_.cend(), [](const auto& each) { return each.interval() >= 0; }));
       })
 {
 	timer_.setSingleShot(true);

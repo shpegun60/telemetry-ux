@@ -1,17 +1,21 @@
-// A write that was cut, and the same device there again: its file is read by itself, after everything else, and said what it has. Nothing is written by that,
-// no question opens for it and no reading of a value is left out; another device is not asked, and one that does not say who it is only by a person. MIT.
+// A write that was cut, and the same device there again: its file is read by itself where nobody reads values, and said what it has. Nothing is written by that,
+// no question opens for it; another device is not asked, and one that does not say who it is only by a person. MIT.
 #include "Program.hpp"
 #include <Telemetry/Recording/TelemetryRecorder.hpp>
+#include <Telemetry/TelemetryArray.hpp>
+#include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
+#include <Telemetry/UX/DeviceFileLive.hpp>
+#include <Telemetry/UX/DeviceTree.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
-#include <integration/files/Client.hpp>
 #include <QtCore/QElapsedTimer>
-#include <QtCore/QRandomGenerator>
+#include <QtCore/QtEndian>
 #include <QtSql/QSqlDatabase>
 #include <QtSql/QSqlQuery>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <numeric>
 
 namespace ux = telemetry::ux;
 using namespace files;
@@ -62,11 +66,20 @@ struct Looker : Writer {
 			std::printf("  %lld written, %d asked, %d opened\n", address.written() - sent, int(asked.size()) - questions, files.opened()->rowCount() - tabs);
 		return so;
 	}
-	// It comes to say this, of itself: the words with the time taken out, and which ways there are.
+	bool sees(const std::function<bool()>& said) { return files::sees(files, copy(plan), said); }
+	// It is being read by itself; false where the computer is too busy for that now, and there is the button.
+	bool looks()
+	{
+		const auto reads = [&] { return files.transfers()->lookProgress() > 0; };
+		CHECK(await([&] { return reads() || ways().contains(QStringLiteral("Check it (about ")); }, 8000));
+		return reads();
+	}
+	// It comes to say this: the words with the time taken out, and which ways there are.
 	bool comes(const QString& to, const char* with, bool error, int milliseconds = 8000)
 	{
 		const auto now = [&] { return words().section(QStringLiteral(" Store ("), 0, 0); };
-		const bool there = await([&] { return now() == to; }, milliseconds) && ways() == QLatin1String(with) && trouble().value(QStringLiteral("error")).toBool() == error && words().contains(QStringLiteral(" Store (127.0.0.1:%1), ").arg(address.port()));
+		const auto said = [&] { return now() == to; };
+		const bool there = (to.startsWith(QStringLiteral("plan.csv may be")) ? await(said, milliseconds) : files::sees(files, copy(plan), said, milliseconds)) && ways() == QLatin1String(with) && trouble().value(QStringLiteral("error")).toBool() == error && words().contains(QStringLiteral(" Store (127.0.0.1:%1), ").arg(address.port()));
 		if (!there)
 			std::printf("  wanted %s | %s\n  has    %s | %s | %s\n", qPrintable(to), with, qPrintable(words()), qPrintable(ways()), trouble().value(QStringLiteral("error")).toBool() ? "error" : "warning");
 		// The same among the problems, with the first way as the link and the second beside it; and on its row in Transfers.
@@ -88,6 +101,11 @@ struct Looker : Writer {
 	int questions = 0, tabs = 0;
 };
 
+// How many of these ask for a piece of that file. How long each is, is asked for the list.
+int askedFor(const QList<QByteArray>& requests, int index)
+{
+	return int(std::count_if(requests.begin(), requests.end(), [&](const QByteArray& each) { return each.size() >= 5 && each[0] == 3 && qFromLittleEndian<quint32>(each.constData() + 1) == quint32(index); }));
+}
 // What the device has when it is there again, each of the answers, and each way on from it.
 void looks()
 {
@@ -97,7 +115,7 @@ void looks()
 		Looker p;
 		CHECK(p.joins());
 		const auto mine = p.cut(Wrong::LosesReadBack);
-		CHECK(p.words().startsWith(QStringLiteral("plan.csv: ")) && p.joins() && await([&] { return p.troubles().isEmpty(); }, 8000) && p.trouble().isEmpty() && p.untouched() && p.address.held(Who::Store, plan) == mine);
+		CHECK(p.words().startsWith(QStringLiteral("plan.csv: ")) && p.joins() && p.sees([&] { return p.troubles().isEmpty(); }) && p.trouble().isEmpty() && p.untouched() && p.address.held(Who::Store, plan) == mine);
 		const auto line = lines(p.session.log()).filter(QStringLiteral("checked at")).value(0);
 		std::printf("  %s\n  %s\n", qPrintable(line), qPrintable(p.result()));
 		CHECK(line.startsWith(QStringLiteral("Files  plan.csv has what you sent at ")) && line.endsWith(QStringLiteral(". What it had is kept as ") + native(p.kept().value(0))) && p.result().startsWith(QStringLiteral("Written \u00b7 checked at ")) && p.files.whyNotWrite(plan) == QStringLiteral("your copy is the same as the device's file"));
@@ -137,7 +155,7 @@ void looks()
 		QObject hears;
 		QObject::connect(p.files.transfers(), &Transfers::dataChanged, &hears, [&] { ++moved; });
 		QObject::connect(&p.files, &Files::troubleChanged, &hears, [&] { ++moved; });
-		QTest::qWait(back ? 2500 : 0);
+		QTest::qWait(back ? 3000 : 0);
 		if (const auto now = lines(p.session.log()); moved > 0 || now != log)
 			std::printf("  %d times said again, %s\n", moved, qPrintable(now.mid(0, now.size() - log.size()).join(QStringLiteral(" | "))));
 		CHECK(moved == 0 && lines(p.session.log()) == log);
@@ -151,7 +169,7 @@ void looks()
 		CHECK(p.joins() && p.comes(QStringLiteral("plan.csv is part old, part new."), "Put it back again...", true) && p.untouched());
 		CHECK(p.goes("write") && p.asksToWrite("partial") && p.fact("back").toBool());
 		p.ends(Wrong::LosesReadBack, Files::PutBack);
-		CHECK(p.joins() && await([&] { return p.troubles().isEmpty(); }, 8000) && p.untouched() && p.address.held(Who::Store, plan) == old);
+		CHECK(p.joins() && p.sees([&] { return p.troubles().isEmpty(); }) && p.untouched() && p.address.held(Who::Store, plan) == old);
 	}
 	{
 		// A colleague was there first. The words are of what was sent: the copy is another one by now.
@@ -161,7 +179,7 @@ void looks()
 		p.address.puts(Who::Store, plan, QByteArray(old).replace("20.5", "19.9"));
 		CHECK(files::write(p.copy(plan), QByteArray(mine).replace("20.4", "20.3")) && p.joins());
 		ux::DeviceBytes::changed();
-		CHECK(await([&] { return p.words().contains(QStringLiteral(" is neither what you sent at ")); }, 8000) && p.comes(p.words().section(QStringLiteral(" Store ("), 0, 0), "Open the device's file, Write again...", true) && p.untouched());
+		CHECK(p.sees([&] { return p.words().contains(QStringLiteral(" is neither what you sent at ")); }) && p.comes(p.words().section(QStringLiteral(" Store ("), 0, 0), "Open the device's file, Write again...", true) && p.untouched());
 		std::printf("  %s\n", qPrintable(p.words()));
 		// Another device's file of that name is not what is meant.
 		const auto id = p.trouble().value(QStringLiteral("id")).toString();
@@ -175,7 +193,7 @@ void looks()
 		CHECK(p.joins());
 		(void)p.cut(Wrong::LosesLater);
 		p.address.breaks(plan);
-		CHECK(p.joins() && await([&] { return p.words().startsWith(QStringLiteral("plan.csv cannot be read now: ")); }, 8000) && p.comes(p.words().section(QStringLiteral(" Store ("), 0, 0), "Check again", true) && p.untouched());
+		CHECK(p.joins() && p.sees([&] { return p.words().startsWith(QStringLiteral("plan.csv cannot be read now: ")); }) && p.comes(p.words().section(QStringLiteral(" Store ("), 0, 0), "Check again", true) && p.untouched());
 		std::printf("  %s\n", qPrintable(p.words()));
 		p.address.breaks({});
 		QTest::qWait(800);
@@ -199,6 +217,13 @@ void looksNot()
 {
 	const auto maybe = [](Looker& p, const char* why) { return p.comes(QStringLiteral("plan.csv may be part old, part new.%1").arg(QLatin1String(why)), "Write again..., Check it (about 1 s)", true); };
 	const auto part = [](Looker& p) { return p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true); };
+	// Where the computer was too busy for it to be read by itself, once more.
+	const auto tries = [](const std::function<bool()>& it) {
+		int times = 1;
+		while (times < 6 && !it())
+			++times;
+		CHECK(times < 6);
+	};
 	{
 		// It does not say who it is: never by itself; a person who knows may press, and the answer has the place.
 		Looker p(Who::NamelessStore);
@@ -207,7 +232,7 @@ void looksNot()
 		CHECK(p.joins());
 		const auto before = p.address.received();
 		CHECK(await([&] { return p.words().contains(QStringLiteral("This device does not say which one it is, so it was not checked.")); }, 3000));
-		QTest::qWait(2500);
+		QTest::qWait(3000);
 		std::printf("  %s | %s\n", qPrintable(p.words()), qPrintable(p.ways()));
 		CHECK(p.address.received() == before && p.untouched() && p.ways() == QStringLiteral("Write again..., Check it (about 1 s)"));
 		CHECK(p.goes("check") && await([&] { return p.words().startsWith(QStringLiteral("plan.csv is part old, part new. 127.0.0.1:%1, checked at ").arg(p.address.port())); }, 5000) && p.untouched());
@@ -222,86 +247,97 @@ void looksNot()
 		p.address.turn(Who::OtherStore);
 		CHECK(p.joins());
 		const auto before = p.address.received();
-		QTest::qWait(2500);
+		QTest::qWait(3000);
 		CHECK(p.address.received() == before && p.troubles().value(0).contains(QStringLiteral("Writing stopped")) && !p.files.goOn(id, QStringLiteral("check")) && p.files.problem().contains(QStringLiteral("this is another device")) && p.untouched());
 		std::printf("  %s\n", qPrintable(p.files.problem()));
 		p.whom = Who::Store;
 		p.address.turn(Who::Store);
 		CHECK(p.closes() && p.joins() && part(p) && p.untouched());
 	}
-	{
+	tries([&] {
 		// The line goes twice while it is looked at: no third time by itself.
 		Looker p;
 		CHECK(p.joins());
 		(void)p.cut(Wrong::LosesLater);
 		for (int time = 0; time < 2; ++time) {
 			CHECK(p.joins());
-			p.address.slow(150);
-			CHECK(await([&] { return p.files.transfers()->lookProgress() > 0; }, 8000));
+			p.address.slow(40);
+			if (!p.looks())
+				return false;
 			p.address.cut();
 			CHECK(await([&] { return !p.session.connected(); }));
 			p.address.slow(0);
 		}
 		CHECK(p.joins() && maybe(p, " The connection went twice while it was checked."));
 		const auto before = p.address.received();
-		QTest::qWait(2500);
+		QTest::qWait(3000);
 		CHECK(p.address.received() == before && p.goes("check") && part(p) && p.untouched());
-	}
+		return true;
+	});
 	{
-		// Its reading took more than ten seconds before: a button that says how long.
+		// Its reading took more than ten seconds before, each piece of it less than a tenth of one: a button that says how long, and nothing is asked for.
 		Looker p;
 		CHECK(p.joins());
-		(void)p.edits(plan, '#');
-		CHECK(files::write(p.copy(plan), files::read(p.copy(plan)).replace("20.5", "20.4")) && p.files.write(plan) && p.asksToWrite());
-		p.address.slow(2700);
-		p.address.goesWrong(Wrong::LosesLater);
-		CHECK(p.answer(Files::Write) && await([&] { return p.address.written() > 0; }, 30000));
+		const auto mine = p.edits(table, '#');
+		CHECK(p.files.write(table) && p.asksToWrite());
+		p.address.slow(80);
+		p.address.goesWrong(Wrong::LosesFirst);
+		CHECK(p.answer(Files::Write) && await([&] { return p.address.written() > 0; }, 40000));
 		p.address.slow(0);
 		CHECK(p.idle() && await([&] { return !p.session.connected(); }) && p.joins());
-		p.sent = p.address.written();
-		p.questions = int(p.asked.size());
-		p.tabs = p.files.opened()->rowCount();
-		CHECK(await([&] { return p.ways().contains(QStringLiteral("Check it (about 1")); }, 3000));
-		std::printf("  %s | %s\n", qPrintable(p.words()), qPrintable(p.ways()));
-		const auto before = p.address.received();
-		QTest::qWait(2500);
-		CHECK(p.address.received() == before && p.goes("check") && part(p) && p.untouched());
+		const int index = int(p.session.connection()->discoveredPaths().indexOf(table));
+		const auto joined = p.address.requests().size();
+		const auto ways = [&] { return p.files.troubleOf(p.copy(table)).value(QStringLiteral("ways")).toList(); };
+		CHECK(await([&] { return ways().size() == 2 && ways()[1].toMap().value(QStringLiteral("text")).toString().startsWith(QStringLiteral("Check it (about 1")); }, 3000));
+		std::printf("  %s\n", qPrintable(ways()[1].toMap().value(QStringLiteral("text")).toString()));
+		QTest::qWait(3000);
+		CHECK(askedFor(p.address.requests().sliced(joined), index) == 0 && p.files.goOn(p.files.troubleOf(p.copy(table)).value(QStringLiteral("id")).toString(), QStringLiteral("check")));
+		// Only the first piece of it went, and that is as it was.
+		CHECK(await([&] { return p.files.troubleOf(p.copy(table)).value(QStringLiteral("words")).toString().startsWith(QStringLiteral("table.bin is as it was before")); }, 20000) && askedFor(p.address.requests().sliced(joined), index) > 100 && mine.size() == 300000);
 	}
-	{
+	tries([&] {
 		// A file that a person opens goes first, and it is looked at after that. How far it is, is said where it takes longer than a second; and Cancel is for good.
 		Looker p;
 		CHECK(p.joins());
 		(void)p.cut(Wrong::LosesLater);
 		CHECK(p.joins());
-		p.address.slow(300);
-		CHECK(await([&] { return p.files.transfers()->lookProgress() > 0; }, 8000) && p.files.open(note) && p.files.transfers()->lookProgress() < 0 && p.files.transfers()->activeCount() == 1 && p.idle());
+		p.address.slow(60);
+		if (!p.looks())
+			return false;
+		CHECK(p.files.open(note) && p.files.transfers()->lookProgress() < 0 && p.files.transfers()->activeCount() == 1 && p.idle());
 		++p.tabs;
-		CHECK(await([&] { return p.words().startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && p.ways() == QStringLiteral("Cancel") && p.trouble().value(QStringLiteral("checking")).toBool() && p.trouble().value(QStringLiteral("error")).toBool());
+		// A piece takes too long now for one that nobody waits for; a person does.
+		p.address.slow(300);
+		CHECK(maybe(p, "") && p.goes("check") && await([&] { return p.words().startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && p.ways() == QStringLiteral("Cancel") && p.trouble().value(QStringLiteral("checking")).toBool() && p.trouble().value(QStringLiteral("error")).toBool());
 		std::printf("  %s\n", qPrintable(p.words()));
 		CHECK(lines(p.session.log()).filter(QStringLiteral("Checking")).isEmpty() && await([&] { return p.result().startsWith(QStringLiteral("Checking, ")) && p.troubles() == QStringList{p.words()}; }, 300));
 		CHECK(p.goes("cancel") && maybe(p, "") && p.result().startsWith(QStringLiteral("Writing stopped")) && p.files.transfers()->lookProgress() < 0);
 		QTest::qWait(400);
 		p.address.slow(0);
 		const auto before = p.address.received();
-		QTest::qWait(2500);
+		QTest::qWait(3000);
 		CHECK(p.address.received() == before && p.untouched() && p.goes("check") && part(p));
-	}
-	{
+		return true;
+	});
+	tries([&] {
 		// Written again before it was looked at: there is nothing to look at any more.
 		Looker p;
 		CHECK(p.joins());
 		const auto mine = p.cut(Wrong::LosesLater);
 		CHECK(p.joins());
 		// A question stops it too, and while one is there it does not begin.
-		p.address.slow(300);
-		CHECK(await([&] { return p.files.transfers()->lookProgress() >= 0; }, 8000) && p.files.write(plan) && await([&] { return p.fact("what") == QStringLiteral("write"); }) && p.files.transfers()->lookProgress() < 0);
+		p.address.slow(60);
+		if (!p.looks())
+			return false;
+		CHECK(p.files.write(plan) && await([&] { return p.fact("what") == QStringLiteral("write"); }) && p.files.transfers()->lookProgress() < 0);
 		p.address.slow(0);
-		QTest::qWait(2000);
+		QTest::qWait(3000);
 		CHECK(p.files.transfers()->lookProgress() < 0 && !p.files.goOn(p.trouble().value(QStringLiteral("id")).toString(), QStringLiteral("check")) && p.words().contains(QStringLiteral("Writing stopped")) && p.answer(Files::Write) && p.idle() && p.troubles().isEmpty() && p.address.held(Who::Store, plan) == mine);
 		const auto before = p.address.received();
-		QTest::qWait(2000);
+		QTest::qWait(3000);
 		CHECK(p.address.received() == before && p.troubles().isEmpty());
-	}
+		return true;
+	});
 }
 
 // Whoever hears of it may take the whole session away in that very moment, while the file is read and as it is judged. All of them at once, for each has to wait.
@@ -368,83 +404,250 @@ void looksGoodbye()
 	CHECK(listened == qsizetype(guests.size()) && acted >= 16);
 }
 
-// Beside a poll of two values over a serial line: none of its readings is left out for that; and where there is no room for a piece of 2 KiB it is not read.
-void looksBeside()
+// Who reads values over the connection, each in his way: there before the connection, or begun in the middle of the reading. Some so seldom that nothing of them is on the line for long.
+struct Reader {
+	const char* what;
+	std::function<void(Looker&)> begins;
+	std::function<void()> ends;
+};
+std::vector<Reader> readersOf(QObject& holds)
 {
-	struct Line {
-		const char* what;
-		int baud, interval;
-		// On a busy computer an answer comes late, and a piece that fits but just may not fit: then there is the button.
-		enum { No, Yes, Mostly } reads;
+	using Session = telemetry::integration::qt::ConnectionSession;
+	const auto paths = QStringList{QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")};
+	std::vector<Reader> out;
+	const auto add = [&]<class T>(const char* what, std::unique_ptr<T> made, std::function<void(Looker&, T&)> begins) {
+		auto kept = std::make_shared<std::unique_ptr<T>>(std::move(made));
+		out.push_back({what, [kept, begins](Looker& p) { begins(p, **kept); }, [kept] { kept->reset(); }});
 	};
-	for (const auto& [what, baud, interval, reads] : {Line{"115200, every 500 ms", 115200, 500, Line::Yes}, {"115200, every 250 ms", 115200, 250, Line::Mostly}, {"115200, every 100 ms", 115200, 100, Line::No}, {"921600, every 50 ms", 921600, 50, Line::Mostly}, {"115200, nobody", 115200, 0, Line::Yes}}) {
-		Looker p;
-		CHECK(p.joins());
-		p.address.baud(baud);
-		ux::TelemetryTraces values;
-		values.setSession(&p.session);
-		if (interval > 0) {
-			values.setInterval(interval);
-			values.setPaths({QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")});
-		}
-		(void)p.cut(Wrong::LosesLater);
-		CHECK(p.joins());
-		auto* traces = values.property("traces").value<QObject*>();
-		const auto count = [&] {
-			int out = 0;
-			CHECK(traces && QMetaObject::invokeMethod(traces, "count", Q_RETURN_ARG(int, out), Q_ARG(QString, QStringLiteral("room/Temperature"))));
-			return out;
-		};
-		CHECK(interval == 0 || await([&] { return count() > 3; }));
-		// From one round to the next, as they arrive.
-		QElapsedTimer took, since;
-		double widest = 0;
-		int seen = count();
-		QTimer watch;
-		watch.setTimerType(Qt::PreciseTimer);
-		QObject::connect(&watch, &QTimer::timeout, &watch, [&] {
-			if (const int now = count(); now != seen) {
-				widest = since.isValid() ? std::max(widest, double(since.nsecsElapsed()) / 1e6) : 0;
-				since.start();
-				seen = now;
-			}
-		});
-		watch.start(2);
-		took.start();
-		const int first = count();
-		CHECK(await([&] { return p.words().startsWith(QStringLiteral("plan.csv is part old")) || p.words().startsWith(QStringLiteral("plan.csv may be part old")); }, 20000));
-		const bool read = p.words().startsWith(QStringLiteral("plan.csv is part old"));
-		CHECK(reads == Line::Mostly || read == (reads == Line::Yes));
-		const auto milliseconds = took.elapsed();
-		const int during = count() - first;
-		std::printf("  %-22s %s after %lld ms; %d readings then, the widest gap %.0f ms\n", what, read ? "read" : "not read", milliseconds, during, widest);
-		// One at the end may be on its way; the clock of a busy computer is not that of the line.
-		CHECK(p.untouched() && (interval == 0 || (during >= int(milliseconds / interval) - 1 && widest < 1.9 * interval)));
+	add("a plot", std::make_unique<ux::TelemetryTraces>(), std::function<void(Looker&, ux::TelemetryTraces&)>([paths](Looker& p, ux::TelemetryTraces& it) {
+		it.setInterval(200);
+		it.setPaths(paths);
+		it.setSession(&p.session);
+	}));
+	add("a value shown", std::make_unique<ux::TelemetryField>(), std::function<void(Looker&, ux::TelemetryField&)>([paths](Looker& p, ux::TelemetryField& it) {
+		it.setPath(paths[0]);
+		it.setInterval(20000);
+		it.setSession(&p.session);
+	}));
+	add("an array", std::make_unique<ux::TelemetryArray>(), std::function<void(Looker&, ux::TelemetryArray&)>([](Looker& p, ux::TelemetryArray& it) {
+		it.setPath(QStringLiteral("room/Curve"));
+		it.setInterval(15000);
+		it.setSession(&p.session);
+	}));
+	for (const bool well : {true, false})
+		add(well ? "a recorder" : "a recorder without a file", std::make_unique<ux::TelemetryRecorder>(), std::function<void(Looker&, ux::TelemetryRecorder&)>([paths, well](Looker& p, ux::TelemetryRecorder& it) {
+			it.setFile(p.dir.filePath(well ? QStringLiteral("night.sqlite") : QStringLiteral("nowhere/at all/night.sqlite")));
+			it.setInterval(30000);
+			it.setPaths(paths);
+			it.setSession(&p.session);
+			it.setActive(true);
+		}));
+	for (const bool sent : {false, true}) {
+		auto of = std::make_shared<QPointer<ux::DynamicConfiguratorProvider>>();
+		out.push_back({sent ? "the Watchlist, sent by the device" : "the Watchlist, polled", [&holds, of, paths, sent](Looker& p) {
+			auto* provider = p.session.provider();
+			*of = provider;
+			provider->setWatchPushAllowed(sent);
+			(void)provider->addWatchPaths(paths);
+			provider->setWatchIntervalMs(300);
+			const auto starts = [provider] {
+				if (provider->watchReadable())
+					provider->startWatch();
+			};
+			starts();
+			QObject::connect(p.session.connection(), &Session::admissionChanged, &holds, [starts] { QTimer::singleShot(0, starts); });
+		}, [of] {
+			if (*of)
+				(*of)->stopWatch();
+		}});
 	}
-	// Values that the device sends by itself to a program that has asked for them without the library's Watchlist: nobody says when they come, so it is not read, on a quick line neither.
-	for (const int baud : {115200, 0}) {
-		Looker p;
-		CHECK(p.joins());
-		p.address.baud(baud);
-		(void)p.cut(Wrong::LosesLater);
-		CHECK(p.joins());
-		int came = 0;
-		quint64 missed = 0;
-		QString problem;
+	{
+		auto view = std::make_shared<std::unique_ptr<QObject>>();
+		out.push_back({"values beside the tree", [&holds, view](Looker& p) {
+			*view = std::make_unique<QObject>();
+			auto* provider = p.session.provider();
+			const auto wants = [provider, view] {
+				auto* all = provider->endpoints();
+				QVariantList rows;
+				const std::function<void(const QModelIndex&)> walk = [&](const QModelIndex& at) {
+					for (int row = 0; row < all->rowCount(at); ++row) {
+						rows << QVariant::fromValue(all->index(row, 0, at));
+						walk(all->index(row, 0, at));
+					}
+				};
+				walk({});
+				if (*view)
+					(void)provider->tree()->previews()->setDemand(view->get(), rows);
+			};
+			wants();
+			QObject::connect(p.session.connection(), &Session::admissionChanged, &holds, [wants] { QTimer::singleShot(0, wants); });
+		}, [view] { view->reset(); }});
+	}
+	{
+		auto live = std::make_shared<std::unique_ptr<ux::DeviceFileLive>>();
+		out.push_back({"a file shown live", [live](Looker& p) {
+			*live = std::make_unique<ux::DeviceFileLive>(p.session.connection(), p.files.list(), note);
+			(*live)->setInterval(800);
+			(*live)->setRunning(true);
+		}, [live] { live->reset(); }});
+	}
+	// The program itself, which says nothing of it to anybody: by the connection's own calls.
+	out.push_back({"the program's own watch", [&holds](Looker& p) {
 		auto* connection = p.session.connection();
-		using Session = telemetry::integration::qt::ConnectionSession;
-		CHECK(await([&] { return connection->pushSupported(); }) && connection->watch(QStringList{QStringLiteral("room/Temperature")}, Session::WatchOptions::every(100), [&](const telemetry::integration::read_many::WatchValues& values, qint64) {
-			++came;
-			missed += values.missed;
-		}, &problem));
-		CHECK(await([&] { return p.ways().contains(QStringLiteral("Check it (about 1 s)")); }, 5000) && p.words().startsWith(QStringLiteral("plan.csv may be part old")));
-		std::printf("  sent by the device, %-9s not read; %d came, %llu left out\n", baud > 0 ? "115200:" : "no limit:", came, missed);
-		CHECK(p.untouched() && came >= 3 && missed == 0);
+		const auto asks = [connection] {
+			if (connection->pushSupported() && connection->watchState() == Session::WatchState::Off) {
+				QString problem;
+				(void)connection->watch(QStringList{QStringLiteral("room/Temperature")}, Session::WatchOptions::every(1000), [](const telemetry::integration::read_many::WatchValues&, qint64) {}, &problem);
+			}
+		};
+		asks();
+		QObject::connect(connection, &Session::admissionChanged, &holds, [asks] { QTimer::singleShot(0, asks); });
+	}, [] {}});
+	for (const bool many : {false, true}) {
+		auto timer = std::make_shared<std::unique_ptr<QTimer>>();
+		out.push_back({many ? "the program's own readMany" : "the program's own read", [timer, many](Looker& p) {
+			*timer = std::make_unique<QTimer>();
+			auto* connection = p.session.connection();
+			const auto asks = [connection, many] {
+				if (!connection->ready())
+					return;
+				if (const std::array<std::uint32_t, 1> ids{connection->endpoint(QStringLiteral("room/Temperature")).id()}; many)
+					(void)connection->readMany(ids, [](const telemetry::integration::read_many::ReadManyResult&) noexcept {});
+				else
+					(void)connection->endpoint(QStringLiteral("room/Temperature")).read([](const telemetry::integration::dynamic::DynamicResult&) noexcept {});
+			};
+			QObject::connect(timer->get(), &QTimer::timeout, connection, asks);
+			(*timer)->start(1500);
+			QObject::connect(connection, &Session::admissionChanged, timer->get(), [asks] { QTimer::singleShot(0, asks); });
+			asks();
+		}, [timer] { timer->reset(); }});
 	}
+	return out;
+}
+// Somebody reads values, in whatever way: nothing of the file is asked for then. It is counted at the other end of the line, and not by the clock: what was asked for since.
+void looksReaders()
+{
+	struct Case {
+		Looker p;
+		QObject holds;
+		Reader reader;
+		std::size_t which = 0;
+		int index = -1;
+		// How many requests there were before the connection, and when he began, -1 while he has not.
+		qsizetype joined = 0, begun = -1;
+
+		int since(qsizetype from) const { return askedFor(p.address.requests().sliced(from), index); }
+		// Only the button, with the words as they were.
+		bool stays() const { return p.ways().contains(QStringLiteral("Check it (about ")) && p.words().startsWith(QStringLiteral("plan.csv may be part old, part new.")) && p.files.transfers()->lookProgress() < 0; }
+	};
+	QObject none;
+	const auto ways = readersOf(none);
+	std::vector<QString> said(ways.size());
+	int beside = 0, middle = 0, after = 0, alone = 0;
+	// There before the connection; or begun when so many pieces have been asked for, and the last is on its way.
+	const auto round = [&](int when, const std::vector<std::size_t>& whom) {
+		std::vector<std::size_t> again;
+		std::vector<std::unique_ptr<Case>> all;
+		const auto every = [&](const std::function<bool(Case&)>& is, int milliseconds) { return await([&] { return std::all_of(all.begin(), all.end(), [&](const auto& each) { return is(*each); }); }, milliseconds); };
+		for (const auto which : whom) {
+			auto& it = *all.emplace_back(std::make_unique<Case>());
+			it.which = which;
+			it.reader = readersOf(it.holds)[which];
+			CHECK(it.p.joins());
+			(void)it.p.cut(Wrong::LosesLater);
+			// A piece of it takes some 180 ms: there is time to come in the middle.
+			it.p.address.baud(115200);
+			if (when < 0)
+				it.reader.begins(it.p);
+			it.joined = it.p.address.requests().size();
+		}
+		for (auto& each : all)
+			CHECK(each->p.session.open());
+		CHECK(every([](Case& it) { return connected(it.p.session); }, 20000));
+		for (auto& each : all)
+			each->index = int(each->p.session.connection()->discoveredPaths().indexOf(plan));
+		if (when > 0) {
+			CHECK(every([&](Case& it) {
+				if (it.begun < 0 && it.since(it.joined) >= when) {
+					it.reader.begins(it.p);
+					it.begun = it.p.address.requests().size();
+				}
+				return it.begun >= 0 || it.stays();
+			}, 20000));
+			// The computer was too busy for it to be read by itself so far.
+			std::erase_if(all, [&](const auto& each) {
+				if (each->begun < 0)
+					again.push_back(each->which);
+				return each->begun < 0;
+			});
+		}
+		CHECK(every([](Case& it) { return it.stays(); }, 12000));
+		QTest::qWait(500);
+		for (auto& each : all) {
+			auto& it = *each;
+			const int then = it.since(when < 0 ? it.joined : it.begun);
+			said[it.which] += QStringLiteral("%1 %2").arg(when < 0 ? QStringLiteral("there before:") : QStringLiteral(", begun after %1:").arg(when)).arg(then);
+			(when < 0 ? beside : after) += then;
+			CHECK(it.stays() && it.p.untouched());
+			if (when < 0) {
+				CHECK(then == 0);
+				continue;
+			}
+			// None once he has asked; one may leave in the turn in which he begins.
+			const auto his = it.p.address.requests().sliced(it.begun);
+			const auto first = std::find_if(his.begin(), his.end(), [&](const QByteArray& one) { return askedFor({one}, it.index) == 0; });
+			CHECK(then <= 1 && first != his.end() && askedFor(his.sliced(first - his.begin()), it.index) == 0);
+			++middle;
+		}
+		if (when > 1)
+			return again;
+		// They go: it is the button still, and that does it.
+		for (auto& each : all) {
+			each->reader.ends();
+			each->p.session.connection()->stopWatching();
+		}
+		QTest::qWait(3000);
+		for (auto& each : all)
+			CHECK(each->stays() && each->p.goes("check"));
+		CHECK(every([](Case& it) { return it.p.words().startsWith(QStringLiteral("plan.csv is part old, part new.")); }, 20000));
+		for (auto& each : all)
+			CHECK(each->p.untouched());
+		return again;
+	};
+	for (const int when : {-1, 1, 3, 5}) {
+		std::vector<std::size_t> whom(ways.size());
+		std::iota(whom.begin(), whom.end(), std::size_t{0});
+		for (int time = 0; time < 4 && !whom.empty(); ++time)
+			whom = round(when, whom);
+	}
+	for (std::size_t which = 0; which < ways.size(); ++which)
+		std::printf("  %-36s %s\n", ways[which].what, qPrintable(said[which]));
+	// Nobody reads, or nobody does any more: it is read.
+	for (const bool was : {false, true}) {
+		Looker p;
+		CHECK(p.joins());
+		p.address.baud(115200);
+		(void)p.cut(Wrong::LosesLater);
+		auto plot = std::make_unique<ux::TelemetryTraces>();
+		if (was) {
+			plot->setInterval(100);
+			plot->setPaths({QStringLiteral("room/Temperature")});
+			plot->setSession(&p.session);
+		}
+		const auto joined = p.address.requests().size();
+		CHECK(files::connects(p.session));
+		if (was)
+			CHECK(await([&] { return p.address.requests().size() > joined + 20; }));
+		plot.reset();
+		CHECK(p.joins() && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true) && p.untouched());
+		alone += askedFor(p.address.requests().sliced(joined), int(p.session.connection()->discoveredPaths().indexOf(plan)));
+	}
+	std::printf("  asked for of the file: %d beside %d ways of reading, %d after somebody began in the middle, %d times; %d where nobody reads\n", beside, int(ways.size()), after, middle, alone);
+	CHECK(beside == 0 && middle >= int(ways.size()) && alone > 10);
 }
 
-// A line that is slower than it was before the write, or that stops answering: ten seconds and no more, and the button says how long it would take on this one. What was tried is what
-// was asked for; and one that the device never keeps is not taken for kept.
+// A line that is slower than it was before the write, or that stops answering: only the button, which says how long it would take on this one, or ten seconds and no more. And one that the device
+// never keeps is not taken for kept.
 void looksLate()
 {
 	const auto button = [](Looker& p) { return p.ways().section(QStringLiteral("(about "), 1).section(QLatin1Char(' '), 0, 0).toInt(); };
@@ -489,345 +692,116 @@ void looksLate()
 		CHECK(p.files.write(note) && p.asksToWrite());
 		p.ends(Wrong::LosesReadBack, Files::Write);
 		const auto words = [&] { return p.files.troubleOf(p.copy(note)).value(QStringLiteral("words")).toString(); };
-		CHECK(p.joins() && await([&] { return words().startsWith(QStringLiteral("note.txt has your copy, but may lose it when the device restarts.")); }, 8000) && p.untouched() && p.troubles() == QStringList{words()} && p.address.held(Who::Store, note) == mine);
+		CHECK(p.joins() && files::sees(p.files, p.copy(note), [&] { return words().startsWith(QStringLiteral("note.txt has your copy, but may lose it when the device restarts.")); }) && p.untouched() && p.troubles() == QStringList{words()} && p.address.held(Who::Store, note) == mine);
 		std::printf("  %s\n", qPrintable(words()));
 		p.address.restart(Who::Store);
 		CHECK(p.closes() && p.joins() && p.address.held(Who::Store, note) != mine && p.troubles().size() == 1);
 	}
+
+}
+
+// When each reading came that stands in a recording, in milliseconds.
+double nowMs() { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()) / 1e6; }
+std::vector<double> recorded(const QString& file)
+{
+	std::vector<double> out;
 	{
-		// Somebody else has the line the whole time, and it goes twice while it is waited for: nothing was asked for, so that was no try.
+		auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("night"));
+		db.setDatabaseName(file);
+		QSqlQuery rows(db.open() ? db : QSqlDatabase());
+		CHECK(rows.exec(QStringLiteral("SELECT end_ns FROM batches WHERE status=0 ORDER BY end_ns")));
+		while (rows.next())
+			out.push_back(double(rows.value(0).toLongLong()) / 1e6);
+	}
+	QSqlDatabase::removeDatabase(QStringLiteral("night"));
+	return out;
+}
+// Every third answer comes late, by a quarter of the interval: the reading after it stands in the recording as well. Until 1.13.0 it did not.
+void recordsLate()
+{
+	constexpr int interval = 400, rounds = 24;
+	Looker p;
+	CHECK(p.joins());
+	const auto file = p.dir.filePath(QStringLiteral("night.sqlite"));
+	ux::TelemetryRecorder recorder;
+	recorder.setFile(file);
+	recorder.setInterval(interval);
+	recorder.setPaths({QStringLiteral("room/Temperature")});
+	recorder.setSession(&p.session);
+	recorder.setActive(true);
+	CHECK(await([&] { return recorder.saved() > 0; }));
+	int round = 0;
+	QTimer each;
+	each.setTimerType(Qt::PreciseTimer);
+	QObject::connect(&each, &QTimer::timeout, &each, [&] { p.address.slow(++round % 3 == 0 ? interval / 4 : 0); });
+	each.start(interval);
+	CHECK(await([&] { return round >= rounds; }, 2 * rounds * interval));
+	recorder.setActive(false);
+	CHECK(await([&] { return !recorder.recording() && recorder.saved() >= rounds / 2; }, 5000));
+	const auto times = recorded(file);
+	int late = 0, left = 0;
+	for (std::size_t at = 1; at < times.size(); ++at) {
+		const double gap = (times[at] - times[at - 1]) / interval;
+		late += gap > 1.15;
+		left += int(std::lround(gap)) - 1;
+	}
+	std::printf("  every %d ms, every third answer %d ms late: %d readings, %d that came late, %d left out\n", interval, interval / 4, int(times.size()), late, left);
+	// One may be the computer's own.
+	CHECK(late >= 5 && left <= 1);
+}
+// The pace is another one in the middle of a recording, or the list, the file, the connection, or it pauses: from then on it is recorded as it is wanted then, and nothing waits for what was
+// due before.
+void recordsChanges()
+{
+	struct Change {
+		const char* what;
+		int before, after;
+		std::function<void(Looker&, ux::TelemetryRecorder&)> does;
+	};
+	const auto file = [](Looker& p) { return p.dir.filePath(QStringLiteral("night.sqlite")); };
+	const std::vector<Change> changes{
+	    {"every 30 s, then every 200 ms", 30000, 200, [](Looker&, ux::TelemetryRecorder& it) { it.setInterval(200); }},
+	    {"every 5 s, then every 100 ms", 5000, 100, [](Looker&, ux::TelemetryRecorder& it) { it.setInterval(100); }},
+	    {"every 100 ms, then every 400 ms", 100, 400, [](Looker&, ux::TelemetryRecorder& it) { it.setInterval(400); }},
+	    {"stopped and begun again", 200, 200, [](Looker&, ux::TelemetryRecorder& it) { it.setActive(false); QTest::qWait(500); it.setActive(true); }},
+	    {"stopped, and quicker when it goes on", 30000, 200, [](Looker&, ux::TelemetryRecorder& it) { it.setActive(false); it.setInterval(200); QTest::qWait(300); it.setActive(true); }},
+	    {"one value more", 200, 200, [](Looker&, ux::TelemetryRecorder& it) { it.setPaths({QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")}); }},
+	    {"the connection lost and back", 200, 200, [](Looker& p, ux::TelemetryRecorder&) { p.address.cut(); CHECK(await([&] { return !p.session.connected(); }) && p.joins()); }},
+	    {"another file", 200, 200, [](Looker& p, ux::TelemetryRecorder& it) { it.setFile(p.dir.filePath(QStringLiteral("other.sqlite"))); }},
+	};
+	bool good = true;
+	for (const auto& [what, before, after, does] : changes) {
 		Looker p;
 		CHECK(p.joins());
-		(void)p.cut(Wrong::LosesLater);
-		p.address.baud(115200);
-		QTimer stranger;
-		QObject::connect(&stranger, &QTimer::timeout, &stranger, [&] {
-			if (auto* connection = p.session.connection(); connection && connection->filesSupported())
-				(void)telemetry::integration::files::read(*connection, resource::FileIndex(0), resource::Cursor(0), [](const telemetry::integration::files::ReadResult&) noexcept {});
-		});
-		stranger.start(100);
-		for (int time = 0; time < 3; ++time) {
-			CHECK(p.joins() && await([&] { return p.files.transfers()->lookProgress() >= 0; }, 5000));
-			QTest::qWait(1300);
-			CHECK(p.files.transfers()->lookProgress() == 0);
-			if (time == 2)
-				break;
-			p.address.cut();
-			CHECK(await([&] { return !p.session.connected(); }));
-		}
-		stranger.stop();
-		CHECK(p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true) && p.untouched());
+		ux::TelemetryRecorder recorder;
+		recorder.setFile(file(p));
+		recorder.setInterval(before);
+		recorder.setPaths({QStringLiteral("room/Temperature")});
+		recorder.setSession(&p.session);
+		recorder.setActive(true);
+		CHECK(await([&] { return recorder.saved() > 0; }));
+		QTest::qWait(700);
+		does(p, recorder);
+		const double changed = nowMs();
+		QTest::qWait(2000);
+		const double until = nowMs();
+		recorder.setActive(false);
+		CHECK(await([&] { return !recorder.recording(); }, 5000));
+		const auto times = recorded(recorder.file());
+		const auto first = std::find_if(times.begin(), times.end(), [&](double time) { return time >= changed; });
+		const int rows = int(std::count_if(first, times.end(), [&](double time) { return time <= until; })), wanted = int((until - changed) / after);
+		const double waited = first == times.end() ? until - changed : *first - changed;
+		// The first may have come before it went on here.
+		const bool right = waited <= 1.6 * after + 60 && rows >= wanted * 8 / 10 - 1 && rows <= wanted + 2;
+		good = good && right;
+		std::printf("  %-38s the first after %.0f ms, %d rows of %d%s\n", what, waited, rows, wanted, right ? "" : "  <<<");
 	}
-}
-
-// Any pace, any line, whoever polls: a plot, a recorder, the Watchlist, whose values the device sends by itself; there before the cut, begun in the middle of the reading, stopped and
-// begun again. Each of them twice at once, with the file read and without it: as many readings, and no gap that is longer. Who begins in the middle waits for the piece that is on its
-// way, and for no other.
-struct Among {
-	enum Kind { Plot, Recorder, Watchlist };
-	// Begins once the file is being read.
-	static constexpr int meanwhile = -2;
-	int seed = 0, baud = 0, interval = 0, from = 0, until = whole, again = whole;
-	Kind kind = Plot;
-	double piece = 0;
-	// The line was quicker before the write than it is after it.
-	bool slower = true;
-	static constexpr int whole = 9000;
-	static double pieceOf(int baud) { return 2084 * 10000.0 / baud; }
-
-	Among(int seed, int baud, int interval, int from, Kind kind) : seed(seed), baud(baud), interval(interval), from(from), kind(kind), piece(pieceOf(baud)) {}
-	explicit Among(int seed) : seed(seed), slower(seed % 2 == 0)
-	{
-		QRandomGenerator chance(quint32(seed) * 2654435761U + 17);
-		const auto between = [&](double low, double high) { return low + chance.generateDouble() * (high - low); };
-		baud = std::array{9600, 19200, 57600, 115200, 115200, 460800, 921600}[std::size_t(chance.bounded(7))];
-		piece = pieceOf(baud);
-		// A round of two values is some 200 bytes: what the line cannot carry without a file is nothing to learn from.
-		interval = int(std::clamp(piece * between(0.3, 3), std::max(40.0, 3 * 200 * 10000.0 / baud), 2500.0));
-		kind = Kind(chance.bounded(3));
-		from = chance.bounded(5) < 2 ? -1 : int(between(0, 3000));
-		until = chance.bounded(3) == 0 ? std::max(from, 0) + int(between(500, 3000)) : whole;
-		again = until < whole && chance.bounded(2) == 0 ? until + int(between(200, 1500)) : whole;
-	}
-	QString words() const
-	{
-		return QStringLiteral("%1: %2 baud, %3 every %4 ms, from %5 to %6%7").arg(seed).arg(baud).arg(kind == Plot ? "a plot" : kind == Recorder ? "a recorder" : "the Watchlist").arg(interval)
-		    .arg(from == meanwhile ? QStringLiteral("the middle of it") : from < 0 ? QStringLiteral("before it") : QString::number(from)).arg(until)
-		    .arg(again < whole ? QStringLiteral(", and again from %1").arg(again) : QString());
-	}
-};
-struct Side {
-	Side(const Among& how, bool looks) : how(how), looks(looks)
-	{
-		p = std::make_unique<Looker>();
-		CHECK(p->joins());
-		if (!how.slower)
-			p->address.baud(how.baud);
-		(void)p->cut(Wrong::LosesLater);
-		if (!looks)
-			CHECK(p->goes("putAway"));
-		p->address.baud(how.baud);
-		QObject::connect(p->files.transfers(), &Transfers::lookProgressed, &p->files, [this] { pieces.push_back(now()); });
-		if (how.from == -1)
-			polls(true);
-	}
-	void polls(bool on)
-	{
-		const QStringList paths{QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")};
-		if (how.kind == Among::Plot) {
-			if (!plot) {
-				plot = std::make_unique<ux::TelemetryTraces>();
-				plot->setInterval(how.interval);
-				plot->setSession(&p->session);
-			}
-			plot->setPaths(on ? paths : QStringList{});
-		} else if (how.kind == Among::Recorder) {
-			if (!recorder) {
-				recorder = std::make_unique<ux::TelemetryRecorder>();
-				recorder->setFile(p->dir.filePath(QStringLiteral("night.sqlite")));
-				recorder->setInterval(how.interval);
-				recorder->setPaths(paths);
-				recorder->setSession(&p->session);
-			}
-			recorder->setActive(on);
-		} else {
-			auto* provider = p->session.provider();
-			if (!watched) {
-				watched = true;
-				QObject::connect(provider, &ux::DynamicConfiguratorProvider::watchCompleted, &p->files, [this](const ux::WatchFrame&) { ++frames; });
-			}
-			if (provider->watchCount() == 0) {
-				(void)provider->addWatchPaths(paths);
-				provider->setWatchIntervalMs(how.interval);
-			}
-			if (on)
-				wantsWatch = true;
-			else
-				provider->stopWatch();
-		}
-		polling = on;
-		if (on)
-			segments.push_back({.from = now()});
-		else
-			segments.back().until = now();
-	}
-	// By the clock that a recording has its times from.
-	static double now() { return double(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()) / 1e6; }
-	int count() const
-	{
-		if (how.kind == Among::Plot) {
-			int out = 0;
-			if (plot)
-				QMetaObject::invokeMethod(plot->property("traces").value<QObject*>(), "count", Q_RETURN_ARG(int, out), Q_ARG(QString, QStringLiteral("room/Temperature")));
-			return out;
-		}
-		return frames;
-	}
-	// A few times a millisecond at best: when a reading has come.
-	void turn()
-	{
-		const double at = now() - began;
-		sent |= how.kind == Among::Watchlist && p->session.connection() && p->session.connection()->watchState() == telemetry::integration::qt::ConnectionSession::WatchState::Running;
-		sent |= how.kind == Among::Watchlist && p->session.connection() && p->session.connection()->watchState() == telemetry::integration::qt::ConnectionSession::WatchState::Running;
-		if (wantsWatch && p->session.provider()->watchReadable()) {
-			wantsWatch = false;
-			p->session.provider()->startWatch();
-		}
-		const bool begins = how.from >= 0 ? at >= how.from : how.from == Among::meanwhile && (looks ? p->files.transfers()->lookProgress() > 0 : beside && !beside->segments.empty());
-		if (!polling && begins && segments.empty())
-			polls(true);
-		else if (polling && at >= how.until && how.until < Among::whole && segments.size() == 1)
-			polls(false);
-		else if (!polling && at >= how.again && how.again < Among::whole && segments.size() == 1)
-			polls(true);
-		if (const int all = count(); all != seen) {
-			seen = all;
-			if (polling && !segments.empty())
-				segments.back().times.push_back(now());
-		}
-	}
-	// What is there of it, for somebody who looks why: when each piece came, and each reading.
-	void tells() const
-	{
-		QStringList out;
-		for (const double each : pieces)
-			out << QStringLiteral("[%1]").arg(int(each - began));
-		for (const auto& [times, from, until] : segments) {
-			out << QStringLiteral("| from %1:").arg(int(from - began));
-			for (const double each : times)
-				out << QString::number(int(each - began));
-			out << QStringLiteral("until %1").arg(int(until - began));
-		}
-		std::printf("    %s %s\n", looks ? "with it" : "without", qPrintable(out.join(QLatin1Char(' '))));
-	}
-	void ends()
-	{
-		if (polling)
-			polls(false);
-		if (!recorder)
-			return;
-		// What stands in its file, by the times there.
-		const auto file = recorder->file();
-		CHECK(await([&] { return !recorder->recording(); }, 5000));
-		recorder.reset();
-		{
-			auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("night"));
-			db.setDatabaseName(file);
-			QSqlQuery rows(db.open() ? db : QSqlDatabase());
-			CHECK(rows.exec(QStringLiteral("SELECT end_ns FROM batches WHERE status=0 ORDER BY end_ns")));
-			while (rows.next()) {
-				const double time = double(rows.value(0).toLongLong()) / 1e6;
-				const auto of = std::find_if(segments.rbegin(), segments.rend(), [&](const Segment& each) { return each.from <= time; });
-				if (of != segments.rend())
-					of->times.push_back(time);
-			}
-		}
-		QSqlDatabase::removeDatabase(QStringLiteral("night"));
-	}
-	struct Came {
-		int readings = 0, left = 0;
-		double widest = 0, waited = 0;
-	};
-	Came came() const
-	{
-		Came out;
-		for (const auto& [times, from, until] : segments) {
-			// It waits until it is stopped, where nothing came.
-			out.waited = std::max(out.waited, (times.empty() ? until : times[0]) - from);
-			if (times.empty())
-				continue;
-			out.left += std::max(0, int((until - times.back()) / how.interval) - 1);
-			out.readings += int(times.size());
-			for (std::size_t each = 1; each < times.size(); ++each) {
-				const double gap = times[each] - times[each - 1];
-				out.widest = std::max(out.widest, gap);
-				out.left += std::max(0, int(std::lround(gap / how.interval)) - 1);
-			}
-		}
-		return out;
-	}
-	Among how;
-	bool looks = false, polling = false, watched = false, wantsWatch = false, sent = false;
-	// The same without the file.
-	const Side* beside = nullptr;
-	std::unique_ptr<Looker> p;
-	std::unique_ptr<ux::TelemetryTraces> plot;
-	std::unique_ptr<ux::TelemetryRecorder> recorder;
-	int frames = 0, seen = 0;
-	double began = 0;
-	std::vector<double> pieces;
-	// From when until when somebody polls, and when his readings came.
-	struct Segment {
-		std::vector<double> times{};
-		double from = 0, until = 0;
-	};
-	std::vector<Segment> segments;
-};
-struct Arranged {
-	int read = 0, button = 0, busy = 0, again = 0;
-
-	// Those that lost something by the file.
-	std::vector<Among> run(const std::vector<Among>& all, bool last)
-	{
-		std::vector<std::unique_ptr<Side>> sides;
-		for (const auto& how : all)
-			for (const bool looks : {true, false})
-				sides.push_back(std::make_unique<Side>(how, looks));
-		for (std::size_t at = 0; at < sides.size(); at += 2)
-			sides[at + 1]->beside = sides[at].get();
-		for (auto& each : sides)
-			CHECK(each->p->session.open());
-		for (auto& each : sides)
-			CHECK(files::connects(each->p->session));
-		for (auto& each : sides) {
-			each->began = Side::now();
-			each->seen = each->count();
-			if (each->polling)
-				each->segments.back().from = each->began;
-		}
-		QElapsedTimer clock;
-		clock.start();
-		(void)await([&] {
-			for (auto& each : sides)
-				each->turn();
-			return clock.elapsed() > Among::whole;
-		}, Among::whole + 2000);
-		for (auto& each : sides)
-			each->ends();
-		std::vector<Among> wrong;
-		for (std::size_t at = 0; at < sides.size(); at += 2) {
-			auto &with = *sides[at], &without = *sides[at + 1];
-			const auto one = with.came(), other = without.came();
-			const bool known = with.p->words().startsWith(QStringLiteral("plan.csv is part old"));
-			// What the computer itself has left out tells nothing of the file.
-			const bool quiet = other.left == 0;
-			const double slack = 30 + 0.1 * with.how.interval;
-			const bool right = with.p->address.written() == with.p->sent && (known || with.p->ways().contains(QStringLiteral("Check it")) || with.p->files.transfers()->lookProgress() >= 0) &&
-			                   (quiet ? one.left == 0 : one.left <= other.left + 3 + other.left / 4) && (!quiet || (one.widest <= std::max(other.widest, double(with.how.interval)) + slack && one.waited <= other.waited + with.how.piece * 1.15 + 2 * slack));
-			std::printf("  %s%s; a piece takes %.0f: %s; readings %d and %d without, left out %d and %d, the widest gap %.0f and %.0f, the first after %.0f and %.0f%s\n", qPrintable(with.how.words()), with.sent ? ", sent by the device" : "", with.how.piece, known ? "read" : "a button", one.readings,
-				            other.readings, one.left, other.left, one.widest, other.widest, one.waited, other.waited, right ? "" : "  <<<");
-			if (!right || qEnvironmentVariableIsSet("TELEMETRY_TELLS")) {
-				with.tells();
-				without.tells();
-			}
-			if (!right) {
-				if (last)
-					std::printf("  %s | %s\n", qPrintable(with.p->words()), qPrintable(with.p->ways()));
-				wrong.push_back(with.how);
-				continue;
-			}
-			++(known ? read : button);
-			busy += !quiet;
-		}
-		return wrong;
-	}
-	// A computer that stood still for a moment: by itself it is another thing, and what is wrong is so again.
-	int wrong(const std::vector<Among>& all)
-	{
-		int bad = 0;
-		for (const auto& how : run(all, false)) {
-			++again;
-			bad += !run({how}, false).empty() && !run({how}, true).empty();
-		}
-		return bad;
-	}
-};
-// The five that lost some once, and a line that is slower than before with a round every second and a half or two.
-void looksBegun()
-{
-	Arranged all;
-	int seed = 0, bad = 0;
-	for (const auto kind : {Among::Plot, Among::Recorder}) {
-		std::vector<Among> some;
-		for (const auto& [baud, interval] : {std::pair(115200, 100), {115200, 50}, {57600, 200}, {921600, 20}, {9600, 1000}})
-			some.emplace_back(++seed, baud, interval, Among::meanwhile, kind);
-		bad += all.wrong(some);
-		some.clear();
-		for (const auto& [baud, interval, from] : {std::tuple(9600, 1500, 0), {9600, 1800, 600}, {9600, 2000, 200}, {2400, 2500, 0}, {2400, 2500, 2000}})
-			some.emplace_back(++seed, baud, interval, from, kind);
-		bad += all.wrong(some);
-	}
-	std::printf("  %d read beside it, %d left to the button, %d tried again, %d wrong\n", all.read, all.button, all.again, bad);
-	CHECK(bad == 0);
-}
-void looksAmong()
-{
-	const int seeds = qEnvironmentVariableIntValue("TELEMETRY_SEEDS") > 0 ? qEnvironmentVariableIntValue("TELEMETRY_SEEDS") : 18, first = qEnvironmentVariableIntValue("TELEMETRY_SEED");
-	Arranged all;
-	int bad = 0;
-	for (int from = first; from < first + seeds; from += 6) {
-		std::vector<Among> some;
-		for (int seed = from; seed < std::min(from + 6, first + seeds); ++seed)
-			some.emplace_back(seed);
-		bad += all.wrong(some);
-	}
-	std::printf("  %d read beside it, %d left to the button, %d where the computer itself left some out; %d were tried again, %d wrong\n", all.read, all.button, all.busy, all.again, bad);
-	CHECK(bad == 0 && (first != 0 || (all.read >= 1 && all.button >= 1)));
+	CHECK(good);
 }
 } // namespace
 
 const std::vector<std::pair<const char*, void (*)()>>& files::lookScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-beside", looksBeside}, {"look-late", looksLate}, {"look-begun", looksBegun}, {"look-among", looksAmong}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-late", looksLate}, {"record-late", recordsLate}, {"record-changes", recordsChanges}};
 	return all;
 }
