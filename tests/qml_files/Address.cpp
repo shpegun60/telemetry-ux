@@ -333,7 +333,7 @@ struct Store : Served {
 		plan.trouble = note.trouble = table.trouble = &trouble;
 		good = who == Who::NamelessStore || identity.set(id, "Store", "S1", "1.0");
 	}
-	Held& file(const QString& path) { return path == files::plan ? static_cast<Held&>(plan) : path == files::otherPlan ? static_cast<Held&>(second) : note; }
+	Held& file(const QString& path) { return path == files::plan ? static_cast<Held&>(plan) : path == files::otherPlan ? static_cast<Held&>(second) : path == files::table ? table : note; }
 	void breaks(const QString& path) override
 	{
 		plan.broken = path == files::plan;
@@ -582,7 +582,7 @@ QByteArray files::bytesOf(Who who, const QString& path)
 	if (who == Who::Kitchen)
 		return kitchenFiles().value(path);
 	if (who >= Who::Store)
-		return path == plan || path == otherPlan ? planOf() : path == note ? QByteArray("Checked by A. on Monday\n") : QByteArray("Made by the works\n");
+		return path == plan || path == otherPlan ? planOf() : path == note ? QByteArray("Checked by A. on Monday\n") : path == table ? QByteArray(300000, 't') : QByteArray("Made by the works\n");
 	const auto& content = contentOf(who);
 	const auto of = [](const auto& bytes) { return QByteArray(reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())); };
 	return path == settings ? of(content.settings) : path == events ? of(content.events) : of(content.capture);

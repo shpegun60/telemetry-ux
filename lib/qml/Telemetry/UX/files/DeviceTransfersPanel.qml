@@ -318,6 +318,10 @@ ThemedPane {
                         text: transferRow.name
                         Accessible.name: transferRow.upload ? qsTr("%1, written to the device").arg(transferRow.name)
                                                             : transferRow.name
+                        // A long path, where the device has two of the name: the whole of it on hover.
+                        HoverHandler { id: nameHover }
+                        ToolTip.visible: nameHover.hovered && truncated
+                        ToolTip.text: text
                     }
                     Item { Layout.fillWidth: true }
                     // A failure's glyph in the error colour; its words stay readable.

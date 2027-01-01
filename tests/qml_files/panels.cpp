@@ -482,7 +482,7 @@ void awaited()
 		CHECK(shown.files->open(files::week) && !shown.files->awaiting().isEmpty());
 		calm(shown.window);
 		if (!shown.files->awaiting().isEmpty())
-			CHECK(shown.item("filesAwaitedLine") && shown.text("fileNoteWords") == QStringLiteral("Waiting for the device to say who it is. Then events.csv is read."));
+			CHECK(shown.item("filesAwaitedLine") && shown.text("fileNoteWords") == QStringLiteral("Waiting for the device to say who it is. Then /logs/events.csv is read."));
 		QStringList ended;
 		QObject::connect(shown.files, &Files::finished, shown.window, [&](const QString& path, const QString& why) { ended << path + QStringLiteral(": ") + why; });
 		shown.files->cancelAwaiting();
@@ -543,7 +543,7 @@ void downloaded()
 	CHECK(desktop.opened == QList<QUrl>{QUrl::fromLocalFile(bench)});
 	// The next begins where that one went, that of an open file too, and of the file and nothing else.
 	shown.open(files::week);
-	CHECK(shown.text("filesDownload") == QStringLiteral("Download events.csv…") && shown.text("fileViewerDownload") == QStringLiteral("Download events.csv…"));
+	CHECK(shown.text("filesDownload") == QStringLiteral("Download /logs/events.csv…") && shown.text("fileViewerDownload") == QStringLiteral("Download /logs/events.csv…"));
 	shown.key(Qt::Key_S, Qt::ControlModifier);
 	QObject* mine = nullptr;
 	for (auto* each : shown.root->findChildren<QObject*>(QStringLiteral("filesSaveOne")))
@@ -1178,7 +1178,7 @@ void closes()
 	CHECK(other->overwrite(0, "KEPT"));
 	QPointer<ux::FileContent> kept(other);
 	QMetaObject::invokeMethod(unsaved, "discarded");
-	CHECK(await([&] { return unsaved->property("opened").toBool() && unsaved->property("names").toStringList() == QStringList{QStringLiteral("events.csv")}; }, 1000) && kept && kept->modified());
+	CHECK(await([&] { return unsaved->property("opened").toBool() && unsaved->property("names").toStringList() == QStringList{files::week}; }, 1000) && kept && kept->modified());
 	QMetaObject::invokeMethod(unsaved, "reject");
 	calm(shown.window);
 	CHECK(kept && kept->modified() && kept->bytes().startsWith("KEPT") && shown.quiet());

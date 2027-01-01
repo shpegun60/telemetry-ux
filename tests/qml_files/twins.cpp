@@ -278,6 +278,9 @@ void panelTwins()
 		hears();
 		CHECK(shown.files->replaceCopy(path) && asks("filesQuestionReplace"));
 		hears();
+		shown.size(320, 700);
+		shown.picture(QStringLiteral("twins-copy-") + path.mid(1, 3));
+		shown.size(1300, 900);
 		shown.click("filesQuestionCancel");
 		shown.address.goesWrong(Wrong::LosesLater);
 		CHECK(shown.files->write(path) && asks("filesQuestionWrite"));
@@ -292,8 +295,14 @@ void panelTwins()
 		(void)await([&] { return shown.files->troubleOf(copy(path)).value(QStringLiteral("words")).toString().contains(QStringLiteral("is part old")); }, 3000);
 		hears();
 		shown.picture(QStringLiteral("twins-") + path.mid(1, 3));
+		shown.size(320, 700);
+		shown.picture(QStringLiteral("twins-narrow-") + path.mid(1, 3));
+		shown.size(1300, 900);
 		CHECK(shown.files->goOn(shown.files->troubleOf(copy(path)).value(QStringLiteral("id")).toString(), QStringLiteral("write")) && asks("filesQuestionWrite"));
 		hears();
+		shown.size(320, 700);
+		shown.picture(QStringLiteral("twins-write-") + path.mid(1, 3));
+		shown.size(1300, 900);
 		shown.click("filesQuestionWrite");
 		CHECK(shown.idle() && await([&] { return shown.files->troubleOf(copy(path)).isEmpty(); }));
 		hears();
