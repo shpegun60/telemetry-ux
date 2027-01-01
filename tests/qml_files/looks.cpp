@@ -603,6 +603,14 @@ void looksReaders()
 		int since(qsizetype from) const { return askedFor(p.address.requests().sliced(from), index); }
 		// Only the button, with the words as they were.
 		bool stays() const { return p.ways().contains(QStringLiteral("Check it")) && p.words().startsWith(QStringLiteral("plan.csv may be part old, part new.")) && p.files.transfers()->lookProgress() < 0; }
+		// What stood there where a wait came to nothing.
+		QString stands()
+		{
+			auto* connection = p.session.connection();
+			return QStringLiteral("connected %1, identity %2, busy %3, asked %4 since it joined and %5 since he began, looked at %6, \"%7\", \"%8\"; %9")
+			    .arg(QString::number(connected(p.session)), QString::number(int(connection->identityState())), QString::number(connection->busy()), QString::number(index < 0 ? -1 : since(joined)),
+			         QString::number(index < 0 || begun < 0 ? -1 : since(begun)), QString::number(p.files.transfers()->lookProgress()), p.words(), p.ways(), lines(p.session.log()).mid(0, 3).join(QStringLiteral(" | ")));
+		}
 	};
 	QObject none;
 	const auto ways = readersOf(none);
@@ -612,7 +620,13 @@ void looksReaders()
 	const auto round = [&](int when, const std::vector<std::size_t>& whom) {
 		std::vector<std::size_t> again;
 		std::vector<std::unique_ptr<Case>> all;
-		const auto every = [&](const std::function<bool(Case&)>& is, int milliseconds) { return await([&] { return std::all_of(all.begin(), all.end(), [&](const auto& each) { return is(*each); }); }, milliseconds); };
+		const auto every = [&](const std::function<bool(Case&)>& is, int milliseconds) {
+			const bool all_ = await([&] { return std::all_of(all.begin(), all.end(), [&](const auto& each) { return is(*each); }); }, milliseconds);
+			for (const auto& each : all)
+				if (!all_ && !is(*each))
+					std::printf("  %s, begun after %d: not in %d ms: %s\n", ways[each->which].what, when, milliseconds, qPrintable(each->stands()));
+			return all_;
+		};
 		for (const auto which : whom) {
 			auto& it = *all.emplace_back(std::make_unique<Case>());
 			it.which = which;
