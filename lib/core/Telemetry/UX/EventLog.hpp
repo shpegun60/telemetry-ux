@@ -71,8 +71,8 @@ struct LogEvent {
 	QString source = {}, text = {}, kind = {}, path = {}, values = {}, key = {};
 	QStringList items = {};
 	// One of several that may follow each other quickly, a slider's writes: it joins the
-	// line of the one before - the same path, the same words, less than joinedWithinMs
-	// ago, and nothing but such lines since. That line then says how many and when the
+	// line of the one before - the same source and path, the same words, less than
+	// joinedWithinMs ago, and nothing but such lines since. That line then says how many and when the
 	// last was. A refusal, a `result`, has a line of its own always.
 	bool join = false;
 	// When it happened; now, when it is not said.

@@ -16,7 +16,7 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 | Scenario | It holds |
 | --- | --- |
 | `once`, `cost` | ten thousand events in one turn are one change of the list, and what a thousand cost |
-| `joined` | quick writes of one value are one line, two sliders are two, a refusal has its own, and what happened in between keeps its place |
+| `joined` | quick writes of one value are one line, two sliders are two, and so are two sources with the same words, a refusal has its own, and what happened in between keeps its place |
 | `outcome`, `between` | an operation is told once, when it has ended, also when its line stood there under way or was cleared; and stands once in a text made before its end is in |
 | `cleared` | Clear and its undo, and how long it is there |
 | `filtered`, `days`, `file` | words in any order, the time, a whole list; the day over a row; the text, the first line and the name of a file |

@@ -325,7 +325,7 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 				const bool alike = there.joins && there.severity == entry.severity && there.kind == entry.kind && there.text == entry.text;
 				if (!alike)
 					break;
-				if (there.path != entry.path)
+				if (there.path != entry.path || there.source != entry.source)
 					continue;
 				if (there.last.msecsTo(entry.time) < joinedWithinMs && there.time.msecsTo(entry.time) < joinedAtMostMs)
 					place = at;

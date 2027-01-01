@@ -201,6 +201,20 @@ void joined()
 	}
 	turn();
 	CHECK(log.count() == 12 && log.errorCount() == 3 && line(log, 0) == QStringLiteral("plan.csv was not written: changes to the device are locked. 10 times, last at 12:02:29"));
+	// Two sources with the same words: a line each, also in turns.
+	LogEvent stuck;
+	stuck.severity = Severity::Error;
+	stuck.text = QStringLiteral("Stuck");
+	stuck.join = true;
+	for (int each = 0; each < 6; ++each) {
+		stuck.source = each % 2 == 0 ? QStringLiteral("Valve 1") : QStringLiteral("Valve 2");
+		stuck.time = noon.addSecs(160 + each);
+		log.post(stuck);
+	}
+	turn();
+	const auto source = [&log](int row) { return log.index(row).data(LogModel::SourceRole).toString(); };
+	CHECK(log.count() == 14 && log.errorCount() == 5 && source(0) == QStringLiteral("Valve 2") && source(1) == QStringLiteral("Valve 1"));
+	CHECK(line(log, 0) == QStringLiteral("Stuck 3 times, last at 12:02:45") && line(log, 1) == QStringLiteral("Stuck 3 times, last at 12:02:44"));
 }
 
 // An operation is told once: when its outcome is known, also when its line stood there under way (F9).
