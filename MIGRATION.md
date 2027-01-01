@@ -10,6 +10,18 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Not released yet
+
+Compatible: an application changes nothing.
+
+- **The table of a refused firmware says where a new member of a struct stands,** and one that is gone: "f32, before hold". C++ that writes the struct in braces still compiles with one more in its
+  middle, and its numbers go into other members; the row stood among what needs nothing. Now it has the warning colour and says by how many places and from which member on. A member that only has
+  another name moves none and does not warn. In `changes` and in C++ `descriptionRows()` it is `standsBefore`, and `weight` is `"misleads"` for such a new one.
+- **Two sources that say the same have a line each in the log:** "Stuck" of two valves, posted with `join`, was one line under the first, "Stuck 6 times". And two files of one name that could not be had, written or
+  downloaded are told apart by their paths, in the log and in `files.problem`: "/config/events.csv was not written: ...".
+- **Two files whose names differ in capitals alone are two where the disk has two:** in a folder of Windows, or on a volume of macOS, that keeps them apart, opening `Settings.csv` showed the tab of `settings.csv`. So a folder `Devices` beside `devices`
+  is not taken for the one with the copies there.
+
 ## 1.15.0, with SDK 1.6.0 (January 2027)
 
 Compatible: an application changes nothing. All that is new *may still change*.
