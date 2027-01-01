@@ -452,7 +452,10 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	telemetry::ux::registerQmlTypes();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
-		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
+		// Qt's own words about its animation timer off screen, on a busy machine
+		// (tests/qml_session/PanelChecks.hpp has the same case).
+		const bool driver = text == QStringLiteral("QUnifiedTimer::stopAnimationDriver: driver is not running");
+		if (!driver && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
 			++warnings;
 		std::fprintf(stderr, "%s\n", qPrintable(text));
 	});
