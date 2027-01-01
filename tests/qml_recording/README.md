@@ -65,6 +65,9 @@ ones is drawn as finely as the long one alone. With the values of three
 other sessions laid over the one shown, and a late first reading in each, one look at the file's runs
 brings all three, and the list of one more session that is asked for in that moment as well.
 
+Of three runs of two parts, each part with values of its own and all together more than the first read brings, each offers all its
+values when it is chosen, one after the other (`every-value`).
+
 With every run shown a state is called by its name, the newest run's when two runs name it
 differently, also once a newer run has come and once the runs were read again. Of a run another
 program writes, which nobody says is written, `refresh()` and `open()` of the same file bring what was

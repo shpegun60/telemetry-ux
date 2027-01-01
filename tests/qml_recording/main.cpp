@@ -877,6 +877,54 @@ void backAndForth(const ManyValues& of)
 		CHECK(traces.selectRun(0) && traces.settled() && traces.drawn(of.one) == of.readings);
 	}
 }
+// Three runs of two parts, each part with values that the other has not, and all of them more than the first read of a file
+// brings. Chosen one after the other, each offers all its values: what is known of the run before gives way to the next one.
+void everyValueOfEach(const ManyValues& of)
+{
+	constexpr int runs = 3, values = 3000; // of each part
+	rec::RecordingContext context;
+	context.folder = of.folder;
+	context.file = QStringLiteral("parts.sqlite");
+	context.sourceId = QStringLiteral("local_1");
+	context.sourceConfidence = QStringLiteral("connection-local");
+	context.monotonicOriginNs = 1000;
+	for (int run = 0; run < runs; ++run) {
+		rec::RecordedSession session;
+		session.nativeSession = session.admission = QStringLiteral("1");
+		session.monotonicNs = 1000;
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.startedUtcMs = session.utcMs = 1'763'200'000'000 + run * 3'600'000LL;
+		rec::RecordingStore store;
+		for (const auto* part : {"first", "second"}) {
+			++session.key;
+			session.fingerprint = QByteArray(8, *part);
+			session.fields.clear();
+			for (int i = 0; i < values; ++i) {
+				session.fields.push_back({quint64(i), QStringLiteral("%1/V%2").arg(QLatin1String(part)).arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false});
+				session.fields.back().endpoint = quint32(i);
+			}
+			context.initialSession = session;
+			CHECK(session.key == 1 ? store.start(context) && reaches(store, rec::RecordingStore::State::Recording) : store.beginSession(session));
+			rec::RecordedFrame frame;
+			frame.sequence = frame.session = session.key;
+			frame.startedNs = frame.completedNs = 1000 + session.key * 100'000'000;
+			frame.utcMs = context.startedUtcMs + session.key * 100;
+			frame.count = 1;
+			frame.rows[0].field = 1;
+			frame.rows[0].width = 4;
+			CHECK(store.submit(frame) == rec::RecordingStore::Submission::Queued && written(store));
+		}
+		CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+	}
+	ManyTraces traces(of);
+	CHECK(traces.open(context.file) && traces.settled() && traces.runs().size() == runs);
+	for (int run = 0; run < runs; ++run) {
+		CHECK(traces.selectRun(run) && traces.settled());
+		const bool all = await([&] { return traces.values().size() == 2 * values; }, 3000);
+		std::printf("run %d chosen: %d of %d values offered\n", run + 1, int(traces.values().size()), 2 * values);
+		CHECK(all);
+	}
+}
 // A list of values is called by its run's start once, however many runs the file has. Held by the
 // time it takes beside the same list in a file of four runs, on the same machine: 60 times as many
 // runs, none in the minute of another, may not cost ten times as much.
@@ -4295,6 +4343,7 @@ int main(int argc, char** argv)
 	    {"reasons", wholly(inFolder(reasonsOfABreak))},
 	    {"elsewhere", inFolder(recordedElsewhere)},
 	    {"back", ofMany(backAndForth)},
+	    {"every-value", wholly(ofMany(everyValueOfEach))},
 	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},
 	    {"all", ofMany([](const ManyValues& of) { goneWhileRead(of, true); })},
 	    {"added", ofMany(addedWhileRead)},

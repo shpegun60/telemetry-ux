@@ -866,9 +866,11 @@ void RecordedTraces::readEver(const QString& run)
             return row.runId != run || row.session <= at->session || known(row);
         })))
         return;
-    if (at == ever_.end())
+    // Of one that is new, what is known of the others gives way first: `at` is no place in the list after that.
+    const bool added = at == ever_.end();
+    if (added)
         std::erase_if(ever_, [&](const Ever& ever) { return ever.run != only_; });
-    auto& ever = at != ever_.end() ? *at : ever_.emplace_back(Ever{run, 0, false, false, {}});
+    auto& ever = added ? ever_.emplace_back(Ever{run, 0, false, false, {}}) : *at;
     ever.out = true;
     ever.session = newest->session;
     auto request = base();
