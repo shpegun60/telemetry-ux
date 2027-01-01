@@ -89,8 +89,8 @@ public:
 	bool staleAll = false, keepDraft = false, draftOutdated = false;
 	std::vector<std::uint32_t> staleFields;
 	// Told just before a mutation invalidates the view, while its values can
-	// still be read.
-	std::function<void()> losing;
+	// still be read. True: it keeps what it has, for somebody types in it.
+	std::function<bool()> losing;
 	// Told as the binding retires, while the view can still be read: what it
 	// showed is kept past the link's end (DE-5).
 	std::function<void()> closing;
@@ -337,13 +337,15 @@ void DynamicConfiguratorBinding::mutationAccepted(const std::shared_ptr<DynamicV
 			state->keepDraft = true;
 			state->draftOutdated = state->draftOutdated || (state->view.editing() && state->endpointId == scope->field);
 		} else {
-			if (state->losing)
-				state->losing();
+			const bool stays = state->losing && state->losing();
 			if (!alive)
 				return;
 			if (state->retired)
 				continue;
-			state->view.invalidateData();
+			if (stays)
+				state->keepDraft = true;
+			else
+				state->view.invalidateData();
 		}
 		state->staleData = state->dirty = true;
 		if (scope)
@@ -847,36 +849,74 @@ struct DynamicConfiguratorProvider::Impl {
 		bool held = false;     // a Field's: the device holds all of it, by the last read
 	};
 	std::optional<TypedBefore> typedBefore;
-	// Something else changes the device, and the view goes with what is typed in it. A Field's
-	// edits wait for its next read, and a call's arguments are offered.
-	void outdate()
+	// Somebody types in a cell of this while something else changes the device (stayOpen): the rows
+	// stay, and a Field is read again under the open cell, whose text goes back over what that brings.
+	struct Typing {
+		bool said = false;    // by the panel, as it is asked
+		bool reads = false;   // that read is on its way
+		bool next = false;    // it is asked for after this turn
+		bool again = false;   // changed once more meanwhile
+		bool since = false;   // a call's arguments, or a Field that cannot be read: changed since they were typed
+	} typing;
+	// The texts of the draft, for the read that takes it from the view.
+	void holdTyped(bool outdated)
 	{
+		waiting.typed = values.unsentTexts();
+		waiting.shown = only(values.shownTexts(), waiting.typed);
+		waiting.sentAt.clear();
+		waiting.outdated = outdated && !waiting.isEmpty();
+		applyRefused = false;
+	}
+	bool isTypedIn()
+	{
+		const auto guard = q;
+		if (!guard || category == 0 || (busy() && !typing.reads))
+			return false;
+		typing.said = false;
+		Q_EMIT guard->detailsOvertaken();
+		return guard && state && !state->retired && std::exchange(typing.said, false);
+	}
+	// Something else changes the device, and the view goes with what is typed in it. A Field's
+	// edits wait for its next read, and a call's arguments are offered. True where it stays.
+	bool outdate()
+	{
+		if (isTypedIn()) {
+			if (typing.reads) {
+				typing.again = true;
+			} else if (category == 1 && info().value(QStringLiteral("readable"), true).toBool()) {
+				if (state->view.editing())
+					holdTyped(false);
+				else
+					holdTexts();
+				typing.next = true;
+			} else {
+				typing.since = true;
+			}
+			return true;
+		}
 		// An open cell is closed first, as when the link ends: what is no value of the type goes back
 		// to what stood there, and the panel says so.
 		if (const auto guard = q; guard && category != 0 && !busy()) {
 			Q_EMIT guard->detailsClosing();
 			if (!guard || !state || state->retired)
-				return;
+				return false;
 		}
+		// Nobody types any more: this read comes of a view that has gone.
+		typing = {};
 		if (category == 1) {
-			if (!state->view.editing() || busy()) {
-				holdTexts();
-				return;
-			}
 			// What was read is held since the edit began: the table has the typed texts now.
-			waiting.typed = values.unsentTexts();
-			waiting.shown = only(values.shownTexts(), waiting.typed);
-			waiting.sentAt.clear();
-			waiting.outdated = !waiting.isEmpty();
-			applyRefused = false;
-			return;
+			if (!state->view.editing() || busy())
+				holdTexts();
+			else
+				holdTyped(true);
+			return false;
 		}
 		if (busy() || category == 0)
-			return;
+			return false;
 		const auto changed = changedTexts();
 		// What went out from here has its line in the Log.
 		if (!requestChanged() || changed.isEmpty() || (sentHere() && wentOut(changed)))
-			return;
+			return false;
 		if (!typedBefore) {
 			typedBefore = TypedBefore{};
 			typedBefore->outdated = true;
@@ -887,6 +927,7 @@ struct DynamicConfiguratorProvider::Impl {
 		auto all = values.texts();
 		all.insert(typedBefore->texts);
 		typedBefore->line = values.callLine(all);
+		return false;
 	}
 	struct Kept {
 		QString device, at; // the descriptor's fingerprint; when the link ended
@@ -1077,6 +1118,7 @@ struct DynamicConfiguratorProvider::Impl {
 		waiting = {};
 		typedBefore.reset();
 		rereadRefused = applyRefused = false;
+		typing = {};
 	}
 	// The kept endpoint, with no device under it: as last read, muted, and
 	// nothing in it takes text.
@@ -2640,9 +2682,25 @@ struct DynamicConfiguratorProvider::Impl {
 		if (writer)
 			writer->dirty = false;
 		std::optional<std::pair<bool, bool>> commandDone, serviceDone;
+		// The Watchlist, the Plot and the Batch hear which values may be others now.
+		const auto tellChanged = [this] {
+			const auto written = std::exchange(state->staleFields, {});
+			const bool everything = std::exchange(state->staleAll, false) || written.empty();
+			watch.dataChanged(written, everything);
+			plotWatch.dataChanged(written, everything);
+			batch.invalidateValues();
+		};
+		// A read under an open cell, which is put back over what it brings; and one more after it.
+		bool typed = false, readOn = false;
 		if (state) {
 			if (state->read) {
 				const auto result = *state->read;
+				typed = std::exchange(typing.reads, false);
+				// Changed once more while it was on its way: the next one brings that.
+				if (typed && state->staleData && std::exchange(state->keepDraft, false)) {
+					tellChanged();
+					state->draftOutdated = state->staleData = false;
+				}
 				state->read.reset();
 				state->action = DynamicViewState::Action::None;
 				const auto snapshot = state->view.snapshotInfo();
@@ -2655,7 +2713,7 @@ struct DynamicConfiguratorProvider::Impl {
 				// a read that does not come leaves it waiting for the next.
 				const bool quiet = std::exchange(rereadRefused, false);
 				restoreDraft = *readDone && !waiting.isEmpty();
-				restoreRefused = quiet && waiting.sentAt.isEmpty();
+				restoreRefused = quiet && !typed && waiting.sentAt.isEmpty();
 				if (*readDone) {
 					valuesAt = clockText();
 					valuesFailed = false;
@@ -2668,6 +2726,9 @@ struct DynamicConfiguratorProvider::Impl {
 					if (!quiet)
 						unsuccessful(result.operation);
 				}
+				// It did not come: the edit waits for the next one, and says so.
+				if (typed && !*readDone)
+					waiting.outdated = !waiting.isEmpty();
 			}
 			if (state->applied) {
 				const auto result = *state->applied;
@@ -2824,13 +2885,10 @@ struct DynamicConfiguratorProvider::Impl {
 					// shows its values as stale.
 					// A write marks the Fields it wrote; a Command or a Service
 					// may have changed anything.
-					const auto written = std::exchange(state->staleFields, {});
-					const bool everything = std::exchange(state->staleAll, false) || written.empty();
 					const bool kept = std::exchange(state->keepDraft, false);
 					const bool outdated = std::exchange(state->draftOutdated, false);
-					watch.dataChanged(written, everything);
-					plotWatch.dataChanged(written, everything);
-					batch.invalidateValues();
+					tellChanged();
+					readOn = std::exchange(typing.next, false);
 					if (kept) {
 						// A draft and typed arguments stay as they are (a row's
 						// write does not discard them); when the Field written
@@ -2877,7 +2935,7 @@ struct DynamicConfiguratorProvider::Impl {
 					// takes its new values in place: a reset made the table
 					// delete its rows a turn later, and a frame drawn in
 					// between showed them beside the new root (DT-2).
-					if (!rereadNow && !(readDone.value_or(false) && !restoreDraft && !applyDone &&
+					if (!rereadNow && !(readDone.value_or(false) && (!restoreDraft || typed) && !applyDone &&
 					                    values.refreshSnapshot(state->view)))
 						showValues();
 					if (category == 1 && !rereadNow && (readDone.value_or(false) || applyDone.value_or(false))) {
@@ -2894,6 +2952,13 @@ struct DynamicConfiguratorProvider::Impl {
 					responses.dropUpdate();
 					if (restoreDraft)
 						restoreWaiting(restoreRefused);
+					if (std::exchange(typing.again, false) && typed && readDone.value_or(false)) {
+						if (state->view.editing())
+							holdTyped(false);
+						else
+							holdTexts();
+						readOn = true;
+					}
 					// A read that failed: the values from before, marked so.
 					if (valuesFailed)
 						markHeld();
@@ -2935,8 +3000,12 @@ struct DynamicConfiguratorProvider::Impl {
 			rereadWritten();
 		if (continueWatchWrite)
 			submitWatchWrite();
-		if (rereadNow)
+		if (rereadNow || readOn)
 			readRefused();
+		if (readOn) {
+			typing.reads = state && state->action == DynamicViewState::Action::Read;
+			waiting.outdated = !typing.reads && !waiting.isEmpty();
+		}
 		QPointer<DynamicConfiguratorProvider> alive = q;
 		notify();
 		if (alive && readDone)
@@ -3466,8 +3535,8 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 		p->state = target->acquire();
 		if (p->state) {
 			p->state->losing = [weak = std::weak_ptr(p)] {
-				if (const auto held = weak.lock())
-					held->outdate();
+				const auto held = weak.lock();
+				return held && held->outdate();
 			};
 			p->state->closing = [weak = std::weak_ptr(p)] {
 				if (const auto held = weak.lock())
@@ -7599,6 +7668,9 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		            : changes == 1 ? said("Edited, not applied · 1 change")
 		                           : said("Edited, not applied · %L1 changes").arg(changes));
 	}
+	if (p.typing.since && p.category != 1)
+		return line(p.category == 2 ? said("Not executed yet · something else has changed the device since")
+		                            : said("Not called yet · something else has changed the device since"), false, {}, true);
 	if (const auto& last = p.outcomes[std::size_t(p.category - 1)];
 	    !last.text.isEmpty() && last.id == p.state->endpointId && last.session == p.state->view.session()) {
 		// A read's line stands only over the values it speaks of.
@@ -7659,6 +7731,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	if (p->category != category || p->selection != endpoint.value(QStringLiteral("path")).toString())
 		p->leaveTyped();
 	p->rereadRefused = p->applyRefused = false;
+	p->typing = {};
 	// What outlives the link is read from this program's own descriptor.
 	if (const auto live = p->schema();
 	    live.valid() && (!p->ownSchema || p->ownSchema->schema.fingerprint() != live.fingerprint()))
@@ -7782,6 +7855,11 @@ void DynamicConfiguratorProvider::cancelEdit()
 	p->updating = false;
 	if (p->publishLogged())
 		p->notify();
+}
+
+void DynamicConfiguratorProvider::stayOpen()
+{
+	d->typing.said = true;
 }
 
 bool DynamicConfiguratorProvider::useTyped()
@@ -7909,6 +7987,7 @@ bool DynamicConfiguratorProvider::executeCommand()
 		return false;
 	}
 	state->action = DynamicViewState::Action::Command;
+	p->typing = {};
 	// The Log's line (LG-1): the Command and its arguments, "(true)".
 	p->action = p->startLogged(2, QStringLiteral("command"), p->selection, p->values.callLine(texts));
 	p->leaveTyped(texts);
@@ -7961,6 +8040,7 @@ bool DynamicConfiguratorProvider::callService()
 		return false;
 	}
 	state->action = DynamicViewState::Action::Service;
+	p->typing = {};
 	// The Log's line (LG-1): the request as sent, "(2, 3)"; the answer joins
 	// it when it comes.
 	p->action = p->startLogged(3, QStringLiteral("service"), p->selection, p->values.callLine(texts));

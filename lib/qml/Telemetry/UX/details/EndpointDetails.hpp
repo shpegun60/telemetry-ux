@@ -237,6 +237,8 @@ public:
 	Q_INVOKABLE virtual bool useTyped() { return false; }
 	// May still change.
 	Q_INVOKABLE virtual bool dropTyped() { return false; }
+	// The panel's answer to overtaken(), there and then: a cell is open in it. May still change.
+	Q_INVOKABLE virtual void stayOpen() {}
 	// The path of a `values` row in the one grammar, from the model's own
 	// pathOf(): the key ValueDeclarations::properties() takes. Default: the
 	// row's, unchanged.
@@ -254,6 +256,10 @@ public:
 Q_SIGNALS:
 	// A Read ended; `published` when its values are in the tables.
 	void readFinished(bool published);
+	// Something else changes the device: a panel with an open cell calls stayOpen(), and the rows
+	// stay, their values the new ones once they are read. closing() follows where none does. May
+	// still change.
+	void overtaken();
 	// The connection is about to go, or what is shown because something else has
 	// changed the device, and the draft still takes text: the panel
 	// closes the cell being typed into, so what is kept is what stands there.

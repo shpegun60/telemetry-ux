@@ -231,6 +231,7 @@ public:
 	{
 		connect(provider, &DynamicConfiguratorProvider::readFinished, this, &EndpointDetails::readFinished);
 		connect(provider, &DynamicConfiguratorProvider::detailsClosing, this, &EndpointDetails::closing);
+		connect(provider, &DynamicConfiguratorProvider::detailsOvertaken, this, &EndpointDetails::overtaken);
 		prime();
 	}
 	QString selection() const override { return provider_->selection(); }
@@ -257,6 +258,7 @@ public:
 	int takeBackDefaults() override { return provider_->takeBackDefaults(); }
 	bool useTyped() override { return provider_->useTyped(); }
 	bool dropTyped() override { return provider_->dropTyped(); }
+	void stayOpen() override { provider_->stayOpen(); }
 	QString path(const QString& row) const override { return provider_->detailsPath(row); }
 	QVariantMap replyProperties(const QString& row) const override { return provider_->replyProperties(row); }
 

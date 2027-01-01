@@ -229,6 +229,21 @@ Item {
     // An enum's code typed rather than chosen.
     property bool manualCode: false
     property string startText: ""
+    // What the device holds under what is typed here, when that has changed since the cell was opened.
+    property string beside: ""
+    // The owner read the value again. Nothing typed yet, the editor has the new one.
+    onEditorTextChanged: {
+        if (!open || draftMode || given.giving || (given.standing && editorText === given.last))
+            return
+        const typed = invalid || input.text !== startText
+        startText = editorText
+        if (typed) {
+            beside = editorText
+        } else if (!choices || manualCode) {
+            input.text = editorText
+            input.selectAll()
+        }
+    }
     // Opened on a held text (draft mode): any value left in it is written,
     // the device's own too, since only a write lets go of a held text.
     property bool openedHeld: false
@@ -262,6 +277,7 @@ Item {
         if (!canOpen)
             return false
         startText = editorText
+        beside = ""
         refusal = ""
         checkError = ""
         checkPreview = ""
@@ -313,6 +329,7 @@ Item {
         // One was taken, and the value from before is not back yet: whose it
         // is and how it shows, should that come later.
         property bool standing: false
+        property bool giving: false
         property string whose: ""
         property string last: ""
         // One was refused: the owner may hold a mark of it, and a draft it opened.
@@ -322,7 +339,9 @@ Item {
             // Until one is taken the value may change under the editor: by a Read.
             if (!standing)
                 cell.startText = cell.editorText
+            giving = true
             const taken = cell.setText(text)
+            giving = false
             marked = !taken
             if (taken) {
                 standing = text !== cell.startText
@@ -332,9 +351,10 @@ Item {
             return taken
         }
         function takeBack() {
+            giving = true
             if (standing || marked)
                 standing = !cell.setText(cell.startText) && standing
-            marked = false
+            giving = marked = false
         }
         // While its device is at work the owner takes nothing, no value back
         // either: the text typed meanwhile is offered when that is over, and a
@@ -421,6 +441,7 @@ Item {
         return draftMode && checkError.length > 0 ? checkError : rangeRefusal.length > 0 ? rangeRefusal
             : locked && !draftMode ? qsTr("The value takes no text now.") : takesText
     }
+    readonly property string besideWords: beside.length === 0 ? "" : qsTr("The device holds %1").arg(unit.length > 0 ? beside + " " + unit : beside)
     // Draft mode: the text goes to the owner once, when it is a value that
     // differs from the value the cell was opened on, or any value when it
     // was opened on a held text.
@@ -900,6 +921,7 @@ Item {
                                              ? qsTr("Up and Down change it by %1.").arg(cell.stepWords) : "",
                                          cell.invalid ? cell.whyInvalid() : [cell.limitsHint, cell.detail]
                                              .filter(function(part) { return part.length > 0 }).join(". "),
+                                         cell.besideWords.length > 0 ? cell.besideWords + "." : "",
                                          captionBox.closedWords.length > 0 ? "" : caption.truncated ? captionBox.words : "",
                                          cell.extraDescription].filter(function(part) { return part.length > 0 }).join(" ")
                 // The same text as the row's writes nothing (no step to undo).
@@ -1109,9 +1131,9 @@ Item {
             readonly property real glyphSpace: warns ? beyondGlyph.width + Type.spacing : 0
             readonly property string words: {
                 if (cell.open) {
+                    const parts = cell.besideWords.length > 0 ? [cell.besideWords] : []
                     if (cell.invalid)
-                        return cell.whyInvalid()
-                    const parts = []
+                        return [cell.whyInvalid()].concat(parts).join(" · ")
                     if (cell.limitsHint.length > 0)
                         parts.push(cell.limitsHint)
                     if (encoded)

@@ -378,7 +378,7 @@ Item {
         text: wrong ? cell.whyInvalid()
             : grid.refusal.length > 0 ? grid.refusal
             : cell === null ? ""
-            : [cell.limitsHint, encoded ? qsTr("Encoded: %1 (%2)").arg(cell.canonicalText).arg(cell.typeText) : ""]
+            : [cell.besideWords, cell.limitsHint, encoded ? qsTr("Encoded: %1 (%2)").arg(cell.canonicalText).arg(cell.typeText) : ""]
                 .filter(function(part) { return part.length > 0 }).join(" · ")
         color: wrong || grid.refusal.length > 0 ? Theme.error : grid.highlighted ? Theme.selectedForeground : Theme.textSecondary
         HoverHandler { id: captionHover }

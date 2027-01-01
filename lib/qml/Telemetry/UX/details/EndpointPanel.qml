@@ -181,7 +181,8 @@ ThemedPane {
             return taken
         }
         function settle() {
-            if (!standing || shut)
+            // An open cell offers its own text again (ValueCell.given).
+            if (!standing || shut || (editor.open && editor.here && editor.path === path))
                 return
             standing = false
             const values = panel.valuesModel
@@ -2941,6 +2942,7 @@ ThemedPane {
                 Qt.callLater(function() { if (valueTree) valueTree.forceLayout() })
             }
         }
+        function onOvertaken() { if (editor.open) panel.details.stayOpen() }
         function onClosing() { editor.close() }
     }
 }

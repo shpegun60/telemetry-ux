@@ -106,7 +106,7 @@ one has it all back (`the-same-one`). One that does not say which it is shows it
 and what was typed beside them, and takes a step more (`does-not-say`). With a loose plug
 nothing typed is lost: it is offered again, the newer text of a value first, or it is in the
 Log (`breaks-again`), with its value also from inside a struct or an array (`left-in-the-log`). Where something else changes the device the same holds without a break: the arguments are offered, and an edit waits for
-the next read (`outdated-by-others`); and Details, Problems and the questions say one thing of what may have run, with a no beside each offer (`one-story`). A program that picks its Field on connecting has it back as well
+the next read (`outdated-by-others`); and Details, Problems and the questions say one thing of what may have run, with a no beside each offer (`one-story`). A cell in which somebody types stays open through all that others write, takes every key, and has beside it what the device holds now (`typed-on`). A program that picks its Field on connecting has it back as well
 (`picked-on-connect`); two boards with one name are told apart in the Log by their IDs
 (`same-name`); a host with bindings of its own tells the identity and the binding in any
 order (`host-swaps`). A curve goes on over the break, and its band says whether by the same device (`the-curve`). A Batch is of its connection alone (`batch-stays`). `TELEMETRY_SHOTS=<folder>` keeps a picture of that line.
