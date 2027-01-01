@@ -32,12 +32,18 @@ def quoted():
             raise RuntimeError(f'The page says of {name} what is not in it:\n{text}')
     # The version of UX a project asks for is the oldest that has all it uses, so that a release does not make a person's
     # libraries too old for nothing: one and the same in the template and on the page, and none that is still to come.
-    # It is raised by hand, with the template that uses something newer.
+    # It is raised by hand, with the template that uses something newer. The section about the window for a recording
+    # alone may ask for a newer one: that is what the window needs, and the rest does not.
+    def asked(text):
+        return {tuple(map(int, each.split('.'))) for each in
+                re.findall(r'(?:TelemetryUX|Telemetry UX) (\d+\.\d+) (?:CONFIG|or newer)', text)}
+
     version = tuple(map(int, (ROOT / 'VERSION').read_text(encoding='ascii').split('.')[:2]))
-    asked = {each for text in (page, (EXAMPLE / 'CMakeLists.txt').read_text(encoding='utf8'))
-             for each in re.findall(r'(?:TelemetryUX|Telemetry UX) (\d+\.\d+) (?:CONFIG|or newer)', text)}
-    if len(asked) != 1 or tuple(map(int, next(iter(asked)).split('.'))) > version:
-        raise RuntimeError(f'A project asks for Telemetry UX {asked}, VERSION is {version}')
+    window = re.search(r'^### What was recorded\n.*?(?=^##)', page, re.M | re.S)[0]
+    everywhere = asked(page.replace(window, '')) | asked((EXAMPLE / 'CMakeLists.txt').read_text(encoding='utf8'))
+    there = asked(window)
+    if len(everywhere) != 1 or len(there) != 1 or not max(everywhere) <= max(there) <= version:
+        raise RuntimeError(f'A project asks for Telemetry UX {everywhere}, one with the window for a recording for {there}, VERSION is {version}')
     # What the build says of a value that is in another unit now names the line it stands in.
     line = int(re.search(r'^Main\.qml:(\d+): warning: room/Limit ', page, re.M)[1])
     if 'path: "room/Limit"' not in (EXAMPLE / 'Main.qml').read_text(encoding='utf8').splitlines()[line - 1]:
