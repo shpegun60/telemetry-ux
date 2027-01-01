@@ -84,7 +84,8 @@ struct RecordedSession {
     QString nativeSession, admission;
     // Why it begins: "admission" (a device admitted), "watchlist" (the
     // Watchlist changed while recording); saved as the session's event. A recorder
-    // says "connection", "values" (others are recorded from now on), and after it had
+    // says "connection", "values" (others are recorded from now on), "silence" (nothing came
+    // for many readings though the connection stood: RecordingPace), and after it had
     // to stop "stopped:" and what stopped it: full, readonly, locked, slow, disk.
     QString reason = QStringLiteral("admission");
     QByteArray fingerprint;

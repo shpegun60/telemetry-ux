@@ -1154,6 +1154,8 @@ QString RecordedTraces::whyOf(const QString& reason, bool* wrong)
         *wrong = stopped;
     if (reason == QStringLiteral("connection"))
         return tr("no connection");
+    if (reason == QStringLiteral("silence"))
+        return tr("nothing came");
     if (otherValues(reason))
         return tr("other values were chosen");
     if (!stopped)

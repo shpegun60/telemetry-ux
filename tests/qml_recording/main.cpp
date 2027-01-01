@@ -6,6 +6,7 @@
 #include <Telemetry/Recording/RecordedTraces.hpp>
 #include <Telemetry/Recording/RecordedValues.hpp>
 #include <Telemetry/Recording/RecordingHistory.hpp>
+#include <Telemetry/Recording/RecordingPace.hpp>
 #include <Telemetry/Recording/TelemetryHistory.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/UX/TraceView.hpp>
@@ -3433,6 +3434,92 @@ TelemetryWindow {
 	CHECK(await([&] { return drawn(past, volts).readings > 3 && past.watchTraces().pauses().size() == 1; }) && drawn(past, volts).firstNs > ended);
 	counter = exact;
 }
+// Nothing comes for longer than a few readings take, though the connection stands: the computer slept, or the device had
+// something else to do. Whoever polls knows that, and the time is a break with its reason, in the list and on the graph, and
+// no line goes over it. A shorter wait is none; and where the device sends by itself a silence may say that nothing changed.
+void silent(const QString& folder)
+{
+	{
+		const auto run = [](std::initializer_list<double> seconds, qint64 intervalMs, bool polled) {
+			rec::RecordingPace pace;
+			QString said;
+			for (const auto at : seconds)
+				said += pace.silentBefore(qint64(at * 1e9), intervalMs, polled) ? QLatin1Char('!') : QLatin1Char('.');
+			return said;
+		};
+		CHECK(run({1, 2, 3, 4, 604, 605, 606}, 1000, true) == QStringLiteral("....!.."));
+		CHECK(run({1, 2, 3, 4, 604, 605, 606}, 1000, false) == QStringLiteral("......."));
+		CHECK(run({1, 2, 3, 4, 8.5, 9.5}, 1000, true) == QStringLiteral("......")); // a busy computer
+		CHECK(run({60, 120, 180, 240, 400, 460, 1060}, 60000, true) == QStringLiteral("......!"));
+		// A line that is slower than it was asked to be has its own pace, and it is no silence at every reading of it.
+		CHECK(run({7, 14, 21, 28, 35, 42, 80, 87}, 1000, true) == QStringLiteral("......!."));
+		// The first ones do not say how often they come.
+		CHECK(run({1, 20, 40, 41}, 1000, true) == QStringLiteral("...."));
+	}
+	Device device;
+	const auto exact = std::exchange(counter, 7);
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}, {QStringLiteral("folder"), folder}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 360; visible: true
+    property alias port: dev.port
+    property string folder
+    property bool keep: true
+    property TelemetrySession dev: TelemetrySession { id: dev }
+    property TelemetryRecorder recorder: TelemetryRecorder {
+        id: recorder
+        session: dev
+        file: window.folder + "/silent.sqlite"
+        paths: ["measure/Voltage"]
+        interval: 50
+        active: window.keep
+    }
+    property TelemetryHistory past: TelemetryHistory { id: past; recorder: recorder }
+    TelemetryHistoryPlot { objectName: "plot"; anchors.fill: parent; history: past; paths: ["measure/Voltage"] }
+}
+)", QUrl(QStringLiteral("qrc:/silent.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = engine.rootObjects().first();
+	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
+	auto& recorder = *window->property("recorder").value<ux::TelemetryRecorder*>();
+	auto& past = *window->findChild<ux::TelemetryHistoryTraces*>();
+	const QString volts = QLatin1String(voltagePath);
+	const auto readings = [&] { return past.watchTraces().count(volts); };
+	const auto goesOn = [&] {
+		const auto before = readings();
+		return await([&] { return readings() > before + 5; }, 30000);
+	};
+	CHECK(session.open() && await([&] { return recorder.recording() && readings() > 5; }));
+	const auto id = recorder.runId();
+	// Two seconds and a half are no silence.
+	QThread::msleep(2500);
+	CHECK(goesOn() && past.watchTraces().pauses().empty());
+	QThread::msleep(6500);
+	CHECK(goesOn() && await([&] { return past.watchTraces().pauses().size() == 1; }));
+	const auto& pause = past.watchTraces().pauses().front();
+	const double lasted = double(pause.toNs - pause.fromNs) / 1e9;
+	std::printf("the computer stood still: a band of %.1f s, \"%s\", wrong %d\n", lasted, qPrintable(pause.why), pause.wrong);
+	CHECK(lasted > 6.4 && lasted < 9 && pause.why == QStringLiteral("nothing came") && !pause.wrong);
+	const auto* kept = past.watchTraces().readings(volts);
+	bool across = false;
+	for (std::size_t i = 1; i < kept->size(); ++i)
+		across = across || (!std::isnan((*kept)[i - 1].value) && !std::isnan((*kept)[i].value) && (*kept)[i].ns - (*kept)[i - 1].ns > 5'000'000'000);
+	CHECK(!across);
+	window->setProperty("keep", false);
+	CHECK(await([&] { return !recorder.recording() && !past.writing() && !past.busy() && !past.loading(); }));
+	const auto entry = past.runs().value(0).toMap();
+	std::printf("the list: \"%s\"\n", qPrintable(entry.value(QStringLiteral("detail")).toString()));
+	CHECK(past.runs().size() == 1 && recorder.runId() == id && entry.value(QStringLiteral("breaks")).toList().size() == 1 && entry.value(QStringLiteral("wrongs")).toInt() == 0 &&
+	      entry.value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("1 break of ")) && entry.value(QStringLiteral("detail")).toString().endsWith(QStringLiteral(": nothing came")));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+	counter = exact;
+}
 // The same with a disk that is slow to read: for two or three seconds after each break its band is there and the line not yet.
 void breaksSlowly(const QString& folder)
 {
@@ -4075,6 +4162,7 @@ int main(int argc, char** argv)
 	    {"again", inFolder(startedAgain)},
 	    {"breaks", inFolder(breaks)},
 	    {"breaks-slow", inFolder(breaksSlowly)},
+	    {"silent", inFolder(silent)},
 	    {"stopped", inFolder(stoppedByItself)},
 	    {"nameless", inFolder(nameless)},
 	    {"by-hand", inFolder(namelessByHand)},
