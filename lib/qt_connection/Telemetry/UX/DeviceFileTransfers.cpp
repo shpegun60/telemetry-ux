@@ -6,6 +6,7 @@
  */
 #include "DeviceFileTransfers.hpp"
 #include "FileStatusWords.hpp"
+#include <Telemetry/UX/LineTurns.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
@@ -130,17 +131,26 @@ struct DeviceFileTransfers::Job {
 };
 
 struct DeviceFileTransfers::Looking {
+	// The end of the file, a little of it, which shows how long a piece would take: how large a piece is says the device, but for the last one.
+	struct Probe {
+		bool over = false;
+		qint64 bytes = 0;
+	};
 	std::unique_ptr<Job> job = std::make_unique<Job>();
 	std::function<void(const Look&)> done;
 	bool pressed = false, begun = false;
 	Pace before;
-	// When it was asked for; when the piece on its way left, -1 for none; until when it rests.
-	qint64 askedMs = 0, sentMs = -1, restsMs = 0;
-	// What the others do meanwhile: how many rounds have ended, and how many when the last piece left; how long they took in all; when the last one began and ended; and by that, how often
-	// there is one and how long a piece takes, both once it is known, and that a piece takes longer than one leaves free.
-	bool busy = false, known = false, second = false;
-	int rounds = 0, atRound = -2;
-	qint64 busyMs = 0, seenMs = 0, beganMs = 0, idleMs = 0, everyMs = 0, pieceMs = 0;
+	std::shared_ptr<Probe> probe;
+	// How much of it is asked for next.
+	qint64 probes = 64;
+	// When it was asked for; since when something is on its way, by LineTurns::nowNs(), -1 for nothing, and how much had come before it.
+	qint64 askedMs = 0, sentNs = -1, had = 0;
+	// How long a byte takes, by the last that came, and that it was more than a few; and by all of them.
+	double byteNs = 0, allNs = 0, allBytes = 0;
+	bool shown = false;
+	// Somebody asked who has no LineTurns, or the device sent what nobody here has asked for: when it was seen last. Nobody knows that as it begins: a second goes by first.
+	qint64 strangeNs = 0;
+	quint64 unasked = 0;
 };
 
 class DeviceFileTransfers::Job::Orphan final : public QObject {
@@ -300,6 +310,8 @@ DeviceFileTransfers::DeviceFileTransfers(Session* session, QObject* parent)
 	// publishEveryMs + 250 ms behind.
 	live_.setInterval(250);
 	lookTimer_.setSingleShot(true);
+	// Another one comes half a second late after ten.
+	lookTimer_.setTimerType(Qt::PreciseTimer);
 	connect(&lookTimer_, &QTimer::timeout, this, &DeviceFileTransfers::lookStep);
 	connect(&live_, &QTimer::timeout, this, [this] {
 		if (std::any_of(jobs_.begin(), jobs_.end(), [](const auto& job) {
@@ -517,6 +529,15 @@ QString identityLabel(const integration::qt::ConnectionSession& session)
 		name = name.left(32).trimmed();
 	return name.isEmpty() ? id : name + QStringLiteral(" [%1]").arg(id);
 }
+// The folders called by this device's ID, the shortest name first: one that a person has made of it, "A copy of Store [S-0001]", is called by more than the program's own.
+QStringList foldersOf(const QDir& root, const QString& id)
+{
+	auto all = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	const auto suffix = QStringLiteral(" [%1]").arg(id);
+	all.removeIf([&](const QString& each) { return each.compare(id, Qt::CaseInsensitive) != 0 && !each.endsWith(suffix, Qt::CaseInsensitive); });
+	std::stable_sort(all.begin(), all.end(), [](const QString& one, const QString& other) { return one.size() < other.size(); });
+	return all;
+}
 } // namespace
 
 QString DeviceFileTransfers::deviceFolderName() const
@@ -533,8 +554,6 @@ QString DeviceFileTransfers::deviceFolder(const QString& root, const QString& fa
 	};
 	if (!session_ || session_->identityState() != integration::qt::ConnectionSession::IdentityState::Known)
 		return made(localPathFor(root, fallbackLabel));
-	const auto id = session_->deviceId();
-	const auto suffix = QStringLiteral(" [%1]").arg(id);
 	const auto target = localPathFor(root, identityLabel(*session_));
 	if (target.isEmpty())
 		return {};
@@ -544,18 +563,9 @@ QString DeviceFileTransfers::deviceFolder(const QString& root, const QString& fa
 	if (QFileInfo(target).isDir())
 		return target;
 	const QDir folder(root);
-	const auto wanted = QFileInfo(target).fileName();
-	const auto entries = folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-	for (const auto& entry : entries) {
-		if (entry == wanted)
-			break;
-		if (entry.compare(id, Qt::CaseInsensitive) != 0 && !entry.endsWith(suffix, Qt::CaseInsensitive))
-			continue;
-		const auto earlier = folder.filePath(entry);
-		if (inUse(earlier, viewer) || !QDir(root).rename(entry, wanted))
+	if (const auto entry = foldersOf(folder, session_->deviceId()).value(0); !entry.isEmpty())
+		if (const auto earlier = folder.filePath(entry); inUse(earlier, viewer) || !QDir(root).rename(entry, QFileInfo(target).fileName()))
 			return earlier;
-		break;
-	}
 	return made(target);
 }
 
@@ -572,14 +582,9 @@ QString DeviceFileTransfers::deviceFolderFound(const QString& root, const QStrin
 	if (QFileInfo(target).isDir())
 		return target;
 	// The same device under an earlier name, as deviceFolder() finds it.
-	const auto id = session_->deviceId();
-	const auto suffix = QStringLiteral(" [%1]").arg(id);
 	const QDir folder(root);
-	const auto entries = folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-	for (const auto& entry : entries)
-		if (entry.compare(id, Qt::CaseInsensitive) == 0 || entry.endsWith(suffix, Qt::CaseInsensitive))
-			return folder.filePath(entry);
-	return {};
+	const auto entry = foldersOf(folder, session_->deviceId()).value(0);
+	return entry.isEmpty() ? QString{} : folder.filePath(entry);
 }
 
 QVariantMap DeviceFileTransfers::keepOtherDescriptor(const QString& deviceFolder, const QString& versionFolder) const
@@ -819,6 +824,11 @@ QByteArray DeviceFileTransfers::sumOf(const QString& id) const
 {
 	const int row = rowOfId(id);
 	return row < 0 || jobs_[std::size_t(row)]->upload || jobs_[std::size_t(row)]->state != State::Saved ? QByteArray{} : jobs_[std::size_t(row)]->sum.result();
+}
+
+bool DeviceFileTransfers::untilRestartAt(int row) const
+{
+	return row >= 0 && row < int(jobs_.size()) && jobs_[std::size_t(row)]->untilRestart;
 }
 
 QString DeviceFileTransfers::unkeptAt(int row) const
@@ -1330,7 +1340,9 @@ bool DeviceFileTransfers::look(const QString& path, int fileIndex, qulonglong si
 	looking_->done = std::move(done);
 	looking_->pressed = pressed;
 	looking_->before = before;
-	looking_->askedMs = looking_->seenMs = looking_->idleMs = clock_.elapsed();
+	looking_->askedMs = clock_.elapsed();
+	looking_->unasked = session_->unsolicitedPushes();
+	looking_->strangeNs = LineTurns::nowNs();
 	lookTimer_.start(0);
 	return true;
 }
@@ -1338,7 +1350,7 @@ bool DeviceFileTransfers::look(const QString& path, int fileIndex, qulonglong si
 void DeviceFileTransfers::stopLook()
 {
 	if (looking_)
-		looked(Look{.stopped = true});
+		looked(Look{.stopped = true, .asked = looking_->begun});
 }
 
 double DeviceFileTransfers::lookProgress() const
@@ -1360,17 +1372,49 @@ void DeviceFileTransfers::looked(Look look)
 		was->done(look);
 }
 
+namespace {
+// What one exchange has on the line beside its bytes, both ways, as a rule and at the least.
+constexpr qint64 exchangeBytes = 48, fewestBytes = 12;
+constexpr qint64 msNs = 1000000;
+
+// Whether something that takes `needNs` is back before anybody asks next. Never: nobody leaves as much between one and the next.
+enum class Room { Now, Later, Never };
+Room roomFor(double needNs, double byteNs, const std::vector<LineTurn>& turns, qint64 nowNs)
+{
+	// A timer comes a little before or after its time, and so does an answer.
+	const double wants = needNs * 1.1 + 5.0 * msNs;
+	auto room = Room::Now;
+	for (const auto& turn : turns) {
+		const double sent = turn.sentBytes * byteNs;
+		if (turn.everyMs >= 0 && double(turn.everyMs) * msNs - double(turn.tookNs) - sent <= wants)
+			return Room::Never;
+		if (turn.nextNs == 0 || double(turn.nextNs - nowNs) - sent < wants)
+			room = Room::Later;
+	}
+	return room;
+}
+} // namespace
+
 void DeviceFileTransfers::lookStep()
 {
 	if (!looking_)
 		return;
+	constexpr qint64 mostMs = lookMostMs;
+	constexpr int stepMs = 3;
 	auto& at = *looking_;
 	auto& job = *at.job;
-	const auto now = clock_.elapsed();
+	const auto now = LineTurns::nowNs();
+	const auto elapsed = clock_.elapsed() - at.askedMs;
 	const bool over = !session_ || !session_->filesSupported();
+	// All of it, as this line has shown it; 0 while it has not.
+	const auto takes = [&]() -> qint64 {
+		const auto piece = std::max<qint64>(at.before.piece, 1);
+		return at.shown ? qint64(at.allNs / at.allBytes * double(qint64(job.size) + exchangeBytes * (qint64(job.size) / piece + 2)) / msNs) + 1 : 0;
+	};
 	if (at.begun && job.reader->finished()) {
 		const auto state = job.reader->state();
 		Look out;
+		out.asked = true;
 		out.whole = state == files::ReadState::Complete;
 		out.longer = state == files::ReadState::SinkStopped;
 		out.lost = !out.whole && !out.longer && (over || state == files::ReadState::Cancelled);
@@ -1381,80 +1425,108 @@ void DeviceFileTransfers::lookStep()
 		looked(std::move(out));
 		return;
 	}
-	if (job.reader->inFlight())
-		return;
-	if (over) {
-		looked(Look{.lost = true});
+	const auto late = [&] { looked(Look{.late = true, .asked = at.begun, .takesMs = takes()}); };
+	// By itself no longer than that, whatever it is waiting for.
+	if (!at.pressed && elapsed >= mostMs)
+		return late();
+	if (job.reader->inFlight() || (at.probe && !at.probe->over)) {
+		if (!at.pressed)
+			lookTimer_.start(int(mostMs - elapsed));
 		return;
 	}
-	if (at.sentMs >= 0) {
-		at.restsMs = now + (now - at.sentMs);
-		at.sentMs = -1;
+	if (over) {
+		looked(Look{.lost = true, .asked = at.begun});
+		return;
+	}
+	if (at.sentNs >= 0) {
+		const auto bytes = at.probe ? at.probe->bytes : job.device.size() - at.had;
+		// Rather too long than too short: a few bytes have hardly anything beside them on some lines.
+		at.byteNs = double(now - at.sentNs) / double(fewestBytes + bytes);
+		if (bytes >= exchangeBytes) {
+			at.shown = true;
+			at.allNs += double(now - at.sentNs);
+			at.allBytes += double(exchangeBytes + bytes);
+		}
+		at.probe.reset();
+		at.sentNs = -1;
 		const QPointer<DeviceFileTransfers> alive(this);
 		Q_EMIT lookProgressed();
 		if (!alive || !looking_)
 			return;
 	}
+	const auto left = std::max<qint64>(0, qint64(job.size) - job.device.size());
+	const auto piece = std::min<qint64>(left, at.before.piece > 0 ? at.before.piece : qint64(files::maxReplyBytes));
+	qint64 probe = 0;
 	if (!at.pressed) {
-		constexpr qint64 mostMs = 30000, watchMs = 1000;
-		constexpr int stepMs = 3;
+		// Asked anew before each piece: who polls and when next, and who was not there a moment ago.
+		const auto turns = LineTurns::of(session_->storage().get());
+		const auto watch = session_->watchState();
+		const bool sends = watch == Session::WatchState::Running || watch == Session::WatchState::Starting;
+		// The device sends values by itself to somebody who does not say how often.
+		if (sends && std::none_of(turns.begin(), turns.end(), [](const LineTurn& turn) { return turn.sentBytes > 0; }))
+			return late();
+		if (const auto count = session_->unsolicitedPushes(); std::exchange(at.unasked, count) != count)
+			at.strangeNs = now;
 		const bool busy = session_->busy();
-		at.busyMs += at.busy ? now - at.seenMs : 0;
-		if (busy && !at.busy)
-			at.beganMs = now;
-		if (at.busy && !busy) {
-			++at.rounds;
-			at.idleMs = now;
-		}
-		at.busy = busy;
-		at.seenMs = now;
-		if (now - at.askedMs > mostMs) {
-			looked(Look{.late = true});
-			return;
-		}
-		if (!at.known) {
-			if (now - at.askedMs < watchMs) {
-				lookTimer_.start(stepMs);
-				return;
+		if (busy && std::none_of(turns.begin(), turns.end(), [](const LineTurn& turn) { return turn.nextNs == 0; }))
+			at.strangeNs = now;
+		// What is left cannot be read in the time there is.
+		if (at.shown && double(elapsed) * msNs + at.allNs / at.allBytes * double(left + exchangeBytes * (left / std::max<qint64>(piece, 1) + 1)) > double(mostMs) * msNs)
+			return late();
+		auto room = Room::Now;
+		if (!turns.empty()) {
+			double needs = at.byteNs * double(exchangeBytes + piece);
+			// How long a piece takes is not to be seen by a few bytes: a part of it goes first, and then a larger one.
+			if (at.begun && job.device.isEmpty() && 2 * piece > 3 * at.probes) {
+				probe = at.probes;
+				needs = at.byteNs * double(exchangeBytes + probe);
 			}
-			at.known = true;
-			// The largest piece, by the time of the whole file, and somewhat more.
-			at.pieceMs = 5 + qint64(1.2 * double(at.before.took) * std::min(1.0, double(at.before.piece) / double(std::max<quint64>(job.size, 1))));
-			// What the device sends of its own accord is not seen here, and behind an answer that is still on the line it sends none of it.
-			constexpr qint64 momentMs = 30;
-			const auto watch = session_->watchState();
-			if ((watch == Session::WatchState::Running || watch == Session::WatchState::Starting) && at.pieceMs > momentMs) {
-				looked(Look{.late = true});
-				return;
-			}
-			if (at.rounds > 0) {
-				at.everyMs = (now - at.askedMs) / at.rounds;
-				// One that is longer than what a round leaves free makes the next one late; it is left out only where it has not ended when the one after it is due.
-				const auto free = at.everyMs - at.busyMs / at.rounds;
-				at.second = at.pieceMs > free * 8 / 10;
-				if (at.pieceMs > free * 17 / 10) {
-					looked(Look{.late = true});
-					return;
-				}
-			}
+			// Nothing has shown the line yet, or a question and no more: what is asked for then is as much as a round of polling or two.
+			if (!at.begun)
+				needs = 70.0 * msNs;
+			if (!at.shown)
+				for (const auto& turn : turns)
+					if (turn.tookNs > 0)
+						needs = std::min(needs, 2.0 * double(turn.tookNs));
+			room = roomFor(needs, at.byteNs, turns, now);
 		}
-		// Right after a round there is the most room. Where nobody has wanted anything for three of them there are none any more.
-		const bool none = at.everyMs == 0 || now - at.idleMs > 3 * at.everyMs;
-		const bool turn = none ? now >= at.restsMs : at.second ? at.rounds - at.atRound >= 2 && now - at.idleMs <= 2 * stepMs : now + at.pieceMs <= at.beganMs + at.everyMs;
-		if (busy || !turn) {
+		if (room == Room::Never)
+			return late();
+		if (busy || room == Room::Later || now - at.strangeNs < 1000 * msNs) {
 			lookTimer_.start(stepMs);
 			return;
 		}
-		at.atRound = at.rounds;
 	}
-	at.sentMs = now;
+	at.had = job.device.size();
+	at.sentNs = now;
+	if (probe > 0) {
+		at.probe = std::make_shared<Looking::Probe>();
+		const auto asked = files::read(*session_, static_cast<resource::FileIndex>(job.fileIndex), resource::Cursor(qint64(job.size) - probe), [probe = at.probe](const files::ReadResult& result) noexcept {
+			probe->bytes = qint64(result.reply.data.size());
+			probe->over = true;
+		});
+		if (!asked) {
+			at.probe.reset();
+			at.sentNs = -1;
+			lookTimer_.start(20);
+		} else if (looking_) {
+			at.probes = 4 * probe;
+			lookTimer_.start(int(mostMs - elapsed));
+		}
+		return;
+	}
 	if (std::exchange(at.begun, true))
 		(void)job.reader->poll();
 	else
 		(void)job.reader->start(static_cast<resource::FileIndex>(job.fileIndex));
+	if (!looking_)
+		return;
 	// The queue was full, or it ended at once.
-	if (looking_ && !job.reader->inFlight())
+	if (!job.reader->inFlight()) {
+		at.sentNs = -1;
 		lookTimer_.start(20);
+	} else if (!at.pressed)
+		lookTimer_.start(int(mostMs - elapsed));
 }
 
 DeviceFileTransfers::Pace DeviceFileTransfers::readFirst(const QString& id) const

@@ -174,11 +174,11 @@ public:
 	// What is kept on this computer of the earlier files of the device that is connected: `folder`, the `count` of the files and their `size` together. Each write keeps one, and
 	// nobody but a person takes them away.
 	Q_INVOKABLE QVariantMap keptFiles() const;
-	// What is kept of one file, by its copy or by one of these: { file, at, size, yours }, the newest first. `at` is when the device had it; `yours`, that a person wrote it
-	// there, and the device had another one afterwards. Of whichever device the copy is.
+	// What is kept of one file, by its copy or by one of these: { file, at, size, yours, wasCopy }, the newest first. `at` is when the device had it; `yours`, that a person
+	// wrote it there, and the device had another one afterwards; `wasCopy`, that the copy was this until `at`, when takeBack() made another one of it. Of whichever device the copy is.
 	Q_INVOKABLE QVariantList versionsOf(const QString& file) const;
-	// Makes one of them the copy again: as an edit in the tab of the copy, which is opened for it, not saved, and Undo takes it back. Nothing goes to a device by it. False where that
-	// is not to be had, and `problem` says why.
+	// Makes one of them the copy again: as an edit in the tab of the copy, which is opened for it, not saved, and Undo takes it back. Its bytes are those that its own tab shows,
+	// where it has one. What the copy was before is kept among them, where the device never had it. Nothing goes to a device by it. False where that is not to be had, and `problem` says why.
 	Q_INVOKABLE bool takeBack(const QString& file);
 	// What stands of the copy `copy` that is not settled, a file on this computer: { id, words, error, ways }, empty where nothing does. `error`, that the device's file is part old, part
 	// new, or has to be taken for it; `ways`, what a person can do, each { way, text }, what ends the matter first. When a write was cut and the same device is there again, known by its
@@ -200,7 +200,7 @@ public:
 	// now, and what is shown is from before, for it has edits not saved, or some that were taken back and can be done again; `downloaded`, that
 	// this is the device's, saved over it, and not another program's; `unsure`, where the connected device does not say which one it is: a sentence that
 	// says so of the copy, when it was read, and where; `yours`, that a person wrote it to the device, which has another one since: `path`, `name`, and `now`, the copy
-	// that took its place. copiesChanged() says when to ask again.
+	// that took its place; `wasCopy`, that it was never sent, and the copy was this until takeBack() made another one of it. copiesChanged() says when to ask again.
 	Q_INVOKABLE QVariantMap factsOf(const QString& file);
 	// What is another in the copy than in the device's own file `file` beside it, or in one that is kept, by its values where it is JSON or a table:
 	// { what, device, yours, more }, "limit", "21.5", "23", and how many others; without `device` or `yours` where only the other
@@ -343,6 +343,8 @@ private:
 		// How it ended, and in words; and why the device could not keep it.
 		DeviceFileTransfers::Outcome outcome = DeviceFileTransfers::Outcome::None;
 		QString result, unkept;
+		// The device never keeps this file.
+		bool untilRestart = false;
 		// Written whole, and something is not known of it: a warning, and no error.
 		bool warns = false;
 		// The device's file was written whole since: what this one says of it is past.
@@ -395,12 +397,13 @@ private:
 	// The row of the last one for this file of that device that is not settled; "" without one.
 	QString unsettled(const QString& path, const DeviceSaid& device, int connection) const;
 	// Something of ours may be there, or what was there before was on its way back; and that is here.
-	static bool goesBack(const Writing& writing);
+	bool goesBack(const Writing& writing) const;
+	QString placeNow(const DeviceSaid& device, const QString& place) const;
 	// Where that lies by now, and the folder of the device that it is in; empty where it is no more.
-	static QString beforeNow(const Writing& writing);
-	static QString homeNow(const Writing& writing);
+	QString beforeNow(const Writing& writing) const;
+	QString homeNow(const Writing& writing) const;
 	// And its copy.
-	static QString copyNow(const Writing& writing);
+	QString copyNow(const Writing& writing) const;
 	// "What it had is kept as ...", and among how many; "" where nothing is.
 	QString keptWords(const Writing& writing) const;
 	// The device's file is what those that did not end well have left there.
@@ -441,7 +444,8 @@ private:
 	Listed find(const QString& path) const;
 	// The device's file beside its copy: the latest, and an earlier one by the time it was read.
 	QString latestFile(const QString& folder, const QString& path);
-	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours);
+	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours, bool copy = false);
+	bool keepCopy(const QString& folder, const QString& path, const QByteArray& bytes);
 	// Why a file is not to be read into that copy: the folder is another by now, or none.
 	QString mayOpen(const QString& file) const;
 	// Before a file that was read takes its place: what was there out of the way, or why it stays.
@@ -518,9 +522,10 @@ private:
 	// The one that is being read again, since when, and what of it was said last.
 	QString checking_;
 	QElapsedTimer checkTime_, checkSaid_;
-	int checkQuietMs_ = 1000;
 	// By itself no longer than this, by the time that the same file took on the same line before it was written.
-	static constexpr qint64 checkMostMs = 10000;
+	static constexpr qint64 checkMostMs = DeviceFileTransfers::lookMostMs;
+	// And nobody is told of it for as long.
+	int checkQuietMs_ = 1000;
 	QTimer checkSoon_;
 	// The problems that are ours, by their keys; those of a write that stopped part way, which stay whoever gives up; and
 	// those tried again in vain.

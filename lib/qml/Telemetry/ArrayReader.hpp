@@ -12,6 +12,7 @@
 #define TELEMETRY_UX_ARRAY_READER_HPP
 #pragma once
 #include "TelemetryArray.hpp"
+#include <Telemetry/UX/LineTurns.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QTimer>
 #include <client/ClientResult.hpp>
@@ -68,6 +69,7 @@ private:
 	qint64 freeMs_ = 0;
 	QTimer timer_;
 	bool queued_ = false;
+	LineTurns turns_;
 };
 
 } // namespace telemetry::ux

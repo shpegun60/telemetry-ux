@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFileLive.hpp"
+#include <Telemetry/UX/LineTurns.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include "DeviceFilesModel.hpp"
@@ -67,6 +68,10 @@ DeviceFileLive::DeviceFileLive(Session* session, DeviceFilesModel* files, QStrin
     : QObject(parent), session_(session), files_(files), devicePath_(std::move(devicePath))
 {
 	clock_.start();
+	turns_ = std::make_unique<LineTurns>([this](const void* line, std::vector<LineTurn>& out) {
+		if (session_ && session_->storage().get() == line && (job_ || (running_ && next_.isActive())))
+			out.push_back({job_ ? 0 : LineTurns::nowNs() + qint64(next_.remainingTime()) * 1000000, running_ ? interval_ : -1, qint64(lastReadMs_) * 1000000, 0});
+	});
 	next_.setSingleShot(true);
 	// Exact: a coarse timer may fire early, and reads must start the period apart.
 	next_.setTimerType(Qt::PreciseTimer);

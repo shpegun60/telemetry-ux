@@ -383,15 +383,36 @@ void earlier()
 	CHECK(await([&] { return shown.item("fileNoteEarlier"); }) && shown.text("fileNoteEarlier", "words").endsWith(QStringLiteral(" Your copy on this computer is the same.")) && !shown.item("fileNoteTakeBack"));
 	shown.click("fileNoteEarlierOpen");
 	CHECK(await([&] { return shown.fileShown() == content; }));
+	// What a person had in the copy and never sent is kept as well, and says so.
+	const auto opensOne = [&](const char* as) {
+		rows = list();
+		for (qsizetype at_ = 0; at_ < rows.size(); ++at_)
+			if (rows[at_].endsWith(QLatin1String(as)))
+				return shown.press(shown.items("filesEarlierRow")[at_]);
+		CHECK(!"such a row");
+	};
+	content->setEditing(true);
+	CHECK(content->overwrite(0, "WORK") && content->save().isEmpty());
+	opensOne("as the device had it");
+	CHECK(await([&] { return shown.item("fileNoteTakeBack"); }));
+	shown.click("fileNoteTakeBack");
+	CHECK(await([&] { return shown.fileShown() == content; }) && content->bytes() == old);
+	opensOne("as your copy was");
+	CHECK(rows.size() == 3 && await([&] { return shown.item("fileNoteYours"); }) && shown.text("fileNoteYours", "words").startsWith(QStringLiteral("Your copy was this before you made another one of it.")));
+	shown.picture(QStringLiteral("earlier-copy"));
+	shown.click("fileNoteTakeBack");
+	CHECK(await([&] { return shown.fileShown() == content; }) && content->bytes().startsWith("WORK") && shown.text("fileTabsNotice", "said") == QStringLiteral("Your copy is what it was before. It is not saved yet."));
 	// As narrow as it gets; and where the program does not change the device it is looked at.
 	shown.size(320, 480);
-	(void)list();
+	rows = list();
 	for (const char* each : {"filesEarlierWords", "filesEarlierFolder", "filesEarlierCancel"}) {
 		auto* at_ = shown.item(each);
 		CHECK(at_ && QRectF(0, 0, 320, 480).contains(at_->mapRectToScene(QRectF(0, 0, at_->width(), at_->height()))));
 	}
 	shown.picture(QStringLiteral("earlier-list-narrow"));
-	shown.press(shown.items("filesEarlierRow")[rows[0].endsWith(QStringLiteral("as you wrote it")) ? 0 : 1]);
+	shown.key(Qt::Key_Escape);
+	CHECK(await([&] { return !shown.item("filesEarlierList"); }));
+	opensOne("as you wrote it");
 	CHECK(await([&] { return shown.item("fileNoteTakeBack"); }));
 	shown.picture(QStringLiteral("earlier-narrow"));
 	shown.session->setAllowChanges(false);

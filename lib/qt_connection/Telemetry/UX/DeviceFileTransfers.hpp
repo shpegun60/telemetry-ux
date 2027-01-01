@@ -198,6 +198,8 @@ public:
 	// Of a copy that was written whole: why the device may not have it any more after a restart, in words; "" where it was kept, or
 	// where the file is one that the device never keeps. May still change.
 	QString unkeptAt(int row) const;
+	// The device never keeps this file over a restart, as it has said of the copy that was written. May still change.
+	bool untilRestartAt(int row) const;
 	// SHA-256 of what the device sent for that row, once it was read whole and has its place; empty before. What stands
 	// there may be somebody's by then. May still change.
 	QByteArray sumOf(const QString& id) const;
@@ -331,15 +333,22 @@ public:
 	struct Pace {
 		qint64 took = 0, piece = 0;
 	};
-	// Reads the device's file `path` into memory, beside the rows and after all of them, for a host that has to know what stands there and that nobody waits for. What else goes over the
-	// line is watched for a second, and a piece leaves only where it is back before the next round of polling, or makes every second one late and none is left out. Where there is no room
-	// for that it is not read; nor beside values that the device sends by itself, where a piece takes longer than a moment, for the device leaves those out that would have to wait. `before` is the pace of the same file on this line before. `pressed`, that a person waits for it: as a download then. `size` is how
-	// much it reckons with, and no more is read. A row that begins stops it. `done` hears once how it ended, and destroys nothing of this model. False where there is no such file now,
-	// or a row runs, or another is read so. May still change.
+	// Reads the device's file `path` into memory, beside the rows and after all of them, for a host that has to know what stands there and that nobody waits for. Before each piece everybody who polls is
+	// asked when he does next, and the device's own values when they come: a piece that would not be back by then, as quick as the line has just been, does not leave, and a small one
+	// shows first how quick that is. So whoever begins to poll meanwhile waits for the piece that is on its way, and for no other. Requests of somebody who does not say when
+	// he asks next have to have been away for a second. Where there is no room between one round and the
+	// next, where values are sent to somebody who does not say how often, and after lookMostMs, it ends as `late`. `before` is the pace of the same file before. `pressed`, that a person
+	// waits for it: as a download then. `size` is how much it reckons with, and no more is read. A row that begins stops it. `done` hears once how it ended, and destroys nothing of
+	// this model. False where there is no such file now, or a row runs, or another is read so. May still change.
+	static constexpr qint64 lookMostMs = 10000;
 	struct Look {
 		// `whole`: `bytes` is all of it. Else one of these: there is more than was reckoned with; its connection ended; a row, or stopLook(), was before it; the others leave
-		// it no room; or `why` it could not be read, in words.
+		// it no room, or its time is over; or `why` it could not be read, in words.
 		bool whole = false, longer = false, lost = false, stopped = false, late = false;
+		// Something was asked of the device.
+		bool asked = false;
+		// How long all of it would take on this line, in milliseconds, 0 where that is not known.
+		qint64 takesMs = 0;
 		QByteArray bytes{};
 		QString why{};
 	};

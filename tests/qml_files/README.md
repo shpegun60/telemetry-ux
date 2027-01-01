@@ -45,6 +45,11 @@ holds, the copy, and what was kept of the device's.
 | `look-not` | not without an ID, not of another device, not a third time, not where it takes more than ten seconds; stopped by whatever a person opens, and by *Cancel* |
 | `look-goodbye` | the session taken away by whoever hears of it, while the file is read and as it is judged |
 | `look-beside` | beside a poll of two values over a line of 115,200 and of 921,600 baud: no reading is left out, and where there is no room it is not read |
+| `look-late` | a line that is slower than before the write, or stops answering: ten seconds and no more, and the button's time is of this line; a file that the device never keeps; a line that goes before anything was asked for |
+| `look-begun` | a plot and a recorder that begin while the file is being read, at five paces; and rounds of a second and a half to two and a half on a line of 9,600 and of 2,400 baud that was quicker before |
+| `look-among` | any pace and any line, a plot, a recorder or the Watchlist, there before, begun in the middle, stopped and begun again: each twice at once, with the file read and without it, and as many readings come. `TELEMETRY_SEEDS` how many, `TELEMETRY_SEED` from which |
+| `copy-kept` | *Make it your copy*: what a person had there and never sent is kept, once; and one is taken as its tab shows it |
+| `folder-beside` | a person's copy of the device's folder beside it, and the device gets another name |
 | `write-other` | another device at that address, and one that says no ID |
 | `write-goodbye` | the session taken away by whoever hears of a write, at each step |
 

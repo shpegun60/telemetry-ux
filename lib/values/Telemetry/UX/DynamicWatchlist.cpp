@@ -1,6 +1,7 @@
 // One pending read, bounded wire chunks, Qt-owned scalar rows. MIT.
 #include "DynamicWatchlist.hpp"
 #include "StatusWords.hpp"
+#include <Telemetry/UX/LineTurns.hpp>
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "ReadPortions.hpp"
 #include "SchemaText.hpp"
@@ -12,6 +13,7 @@
 #include <QtCore/QTimer>
 #include <QtCore/QThread>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <deque>
 #include <limits>
@@ -190,6 +192,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		int periodMs = 0, limit = 0, heartbeatMs = 0;
 		bool changed = false;
 		qint64 lastNs = 0;
+		// One of them has come: from then on it is known when the device sends the next.
+		bool came = false;
 		QString refused;
 		std::deque<Incoming> waiting;
 	} push;
@@ -308,6 +312,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		push.heartbeatMs = int(heartbeat);
 		push.limit = int(limits->items);
 		push.lastNs = nowNs();
+		push.came = false;
 		push.stale = false;
 		dropOwnWaiting();
 		publishing = true;
@@ -343,6 +348,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		if (generation != push.generation || !push.active || !running || !current())
 			return;
 		push.lastNs = nowNs();
+		push.came = true;
 		push.missed += value.missed;
 		// Stale is about pushes coming, not about when they are shown.
 		if (push.stale && !guarded()) {
@@ -606,6 +612,26 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		pushRemake.setSingleShot(true);
 		pushRemake.setInterval(300);
 	}
+
+	// When it asks next, and when the device sends next, for whoever leaves the line free by then.
+	LineTurns turns{[this](const void* line, std::vector<LineTurn>& out) {
+		if (!line || source.storage.get() != line || !current())
+			return;
+		const auto steady = LineTurns::nowNs();
+		const bool now = cycle || request || !urgent.empty() || startSoon;
+		// Nothing of it is polled where the device sends all of it.
+		if (now || (running && (!plan.empty() || replan))) {
+			const auto wait = std::chrono::duration_cast<std::chrono::nanoseconds>(timer.remainingTimeAsDuration()).count();
+			out.push_back({now || intervalMs == 0 || wait <= 0 ? 0 : steady + wait, running ? intervalMs : -1, pace.cycles.empty() ? 0 : pace.cycles.back(), 0});
+		}
+		if (!running || !push.active)
+			return;
+		// By when the last one came; where it sends only what has changed, at any of its steps.
+		const auto period = qint64(push.periodMs) * 1000000, since = nowNs() - push.lastNs;
+		const auto steps = push.changed ? since / std::max<qint64>(period, 1) + 1 : 1;
+		const bool known = push.came && since < period * steps;
+		out.push_back({known ? steady - since + period * steps : 0, push.periodMs, 0, 48 + 16 * int(push.fields.size())});
+	}};
 
 	bool current() const
 	{

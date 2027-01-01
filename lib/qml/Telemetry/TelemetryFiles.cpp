@@ -143,23 +143,6 @@ bool isFolderOf(const QString& id, const QString& folder)
 	return !id.isEmpty() && (folder.compare(id, Qt::CaseInsensitive) == 0 || folder.endsWith(QStringLiteral(" [%1]").arg(id), Qt::CaseInsensitive));
 }
 
-// Where a file or a folder of a device is by now: one that was given another name has its folder called by it since. As it was, where it is nowhere.
-QString placeNow(const DeviceSaid& device, const QString& place)
-{
-	if (device.id.isEmpty() || place.isEmpty() || QFileInfo::exists(place))
-		return place;
-	const auto parts = place.split(QLatin1Char('/'));
-	for (qsizetype at = parts.size() - 1; at > 0; --at) {
-		if (!isFolderOf(device.id, parts[at]))
-			continue;
-		const auto above = parts.first(at).join(QLatin1Char('/')) + QLatin1Char('/'), below = parts.size() > at + 1 ? QLatin1Char('/') + parts.sliced(at + 1).join(QLatin1Char('/')) : QString{};
-		for (const auto& each : QDir(above).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-			if (isFolderOf(device.id, each) && QFileInfo::exists(above + each + below))
-				return above + each + below;
-	}
-	return place;
-}
-
 QString nativeOf(const QString& path)
 {
 	return QDir::toNativeSeparators(path);
@@ -187,6 +170,8 @@ bool sameBytes(const QString& one, const QString& other)
 const QString versions = QStringLiteral("/device versions/");
 // What a person wrote to the device, which has another one now: no version of the device's.
 const QString written = QStringLiteral("/your versions/");
+// Behind the time of one that was the copy until a person made another one of it.
+const QString copyMark = QStringLiteral(" copy");
 
 // What a file under the copies is, "<device>/cfg/settings.csv" or "<device>/device versions/<which>/cfg/settings.csv".
 struct Kept {
@@ -197,6 +182,7 @@ struct Kept {
 	bool yours = false;
 
 	QString copy() const { return folder + rest; }
+	bool wasCopy() const { return yours && which.endsWith(copyMark); }
 };
 std::optional<Kept> keptOf(const QString& root, const QString& file)
 {
@@ -451,7 +437,7 @@ OpenFiles* TelemetryFiles::opened()
 		});
 		opened_->setShownOnlyLookup([this](const QString& file) {
 			const auto kept = keptOf(folder(), file);
-			return !kept || kept->which.isEmpty() ? QString{} : kept->yours ? tr("Read-only: this is kept as you wrote it to the device.")
+			return !kept || kept->which.isEmpty() ? QString{} : kept->wasCopy() ? tr("Read-only: this is kept as your copy was.") : kept->yours ? tr("Read-only: this is kept as you wrote it to the device.")
 			       : kept->which == QStringLiteral("latest") ? tr("Read-only: this is the device's file, as it was read beside your copy.") : tr("Read-only: this is kept as the device had it.");
 		});
 		connectTelemetryDevice(*opened_, &connection_, list(), [this] {
@@ -701,7 +687,7 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 		return facts;
 	const auto kept = keptOf(root, file);
 	if (kept && kept->yours)
-		facts.insert(QVariantMap{{QStringLiteral("yours"), true}, {QStringLiteral("path"), kept->rest}, {QStringLiteral("name"), nameOf(kept->rest)}, {QStringLiteral("now"), kept->copy()}});
+		facts.insert(QVariantMap{{QStringLiteral("yours"), true}, {QStringLiteral("path"), kept->rest}, {QStringLiteral("name"), nameOf(kept->rest)}, {QStringLiteral("now"), kept->copy()}, {QStringLiteral("wasCopy"), kept->wasCopy()}});
 	if (!kept || kept->yours || kept->which.isEmpty()) {
 		if (unsure && content && !content->devicePath().isEmpty())
 			facts.insert(QStringLiteral("unsure"), unsureOf(file, content->devicePath()));
@@ -1046,11 +1032,11 @@ QString TelemetryFiles::latestFile(const QString& folder, const QString& path)
 	return DeviceFileTransfers::localPathFor(folder + versions + QStringLiteral("latest"), path);
 }
 
-QString TelemetryFiles::versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours)
+QString TelemetryFiles::versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours, bool copy)
 {
 	const auto time = readAt.toString(QStringLiteral("yyyy-MM-dd HH-mm-ss"));
 	for (int again = 1;; ++again) {
-		const auto file = DeviceFileTransfers::localPathFor(folder + (yours ? written : versions) + (again == 1 ? time : QStringLiteral("%1 (%2)").arg(time).arg(again)), path);
+		const auto file = DeviceFileTransfers::localPathFor(folder + (yours ? written : versions) + (again == 1 ? time : QStringLiteral("%1 (%2)").arg(time).arg(again)) + (copy ? copyMark : QString{}), path);
 		if (file.isEmpty() || !QFileInfo::exists(file))
 			return file;
 	}
@@ -1143,7 +1129,7 @@ QVariantList TelemetryFiles::versionsOf(const QString& file) const
 	});
 	QVariantList out;
 	for (const auto& each : all)
-		out.append(QVariantMap{{QStringLiteral("file"), each.file}, {QStringLiteral("at"), timeOfVersion(each.which)}, {QStringLiteral("size"), QFileInfo(each.file).size()}, {QStringLiteral("yours"), each.yours}});
+		out.append(QVariantMap{{QStringLiteral("file"), each.file}, {QStringLiteral("at"), timeOfVersion(each.which)}, {QStringLiteral("size"), QFileInfo(each.file).size()}, {QStringLiteral("yours"), each.yours}, {QStringLiteral("wasCopy"), each.yours && each.which.endsWith(copyMark)}});
 	return out;
 }
 
@@ -1153,10 +1139,12 @@ bool TelemetryFiles::takeBack(const QString& file)
 	const auto no = [&](const QString& why) { return refuse(tr("%1 was not made your copy: %2").arg(nameOf(file), why)); };
 	if (!kept || kept->which.isEmpty())
 		return no(tr("it is none of the earlier files that are kept"));
+	// As its tab shows it: that is what was read before it was pressed.
+	const auto* shown = opened()->contentFor(file);
 	QFile version(file);
-	if (!version.open(QIODevice::ReadOnly))
+	if (!(shown && shown->loaded()) && !version.open(QIODevice::ReadOnly))
 		return no(version.errorString());
-	const auto bytes = version.readAll();
+	const auto bytes = shown && shown->loaded() ? shown->bytes() : version.readAll();
 	const auto copy = kept->copy();
 	if (!QFileInfo::exists(copy))
 		return no(tr("there is no copy of it on this computer: open it first"));
@@ -1172,13 +1160,38 @@ bool TelemetryFiles::takeBack(const QString& file)
 		return false;
 	if (!content->problem().isEmpty())
 		return no(content->problem());
-	const auto why = content->takeBytes(bytes, kept->yours ? tr("Take back what you wrote, in %1").arg(nameOf(kept->rest)) : tr("Take back what the device had, in %1").arg(nameOf(kept->rest)));
+	const auto was = content->bytes();
+	const bool mine = !content->hasReference() || content->referenceDiffers() != 0;
+	const auto why = content->takeBytes(bytes, kept->wasCopy() ? tr("Take back what your copy was, in %1").arg(nameOf(kept->rest))
+	                                           : kept->yours   ? tr("Take back what you wrote, in %1").arg(nameOf(kept->rest))
+	                                                           : tr("Take back what the device had, in %1").arg(nameOf(kept->rest)));
 	if (!alive)
 		return false;
 	if (!why.isEmpty())
 		return no(why);
+	// A person's work that the device never had would be nowhere once this is saved and its tab is closed. Where it cannot be kept, it is as before this.
+	if (mine && !keepCopy(kept->folder, kept->rest, was)) {
+		if (content)
+			(void)content->history()->undo();
+		return alive && no(tr("what your copy is now could not be kept on this computer first"));
+	}
 	(void)refuse({});
 	return true;
+}
+
+// What the copy was, among "your versions", unless it is one of them already.
+bool TelemetryFiles::keepCopy(const QString& folder, const QString& path, const QByteArray& bytes)
+{
+	const auto same = [&](const QString& place) {
+		QFile there(place);
+		return there.size() == bytes.size() && there.open(QIODevice::ReadOnly) && there.readAll() == bytes;
+	};
+	for (const auto& each : versionsOf(folder + path))
+		if (same(each.toMap().value(QStringLiteral("file")).toString()))
+			return true;
+	const auto file = versionFile(folder, path, QDateTime::currentDateTime(), true, true);
+	QSaveFile out(file);
+	return !file.isEmpty() && QDir().mkpath(QFileInfo(file).absolutePath()) && out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit();
 }
 
 bool TelemetryFiles::amongCopies(const QString& file) const
@@ -1402,6 +1415,7 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 		it.outcome = outcome;
 		it.result = result;
 		it.unkept = transfers_->unkeptAt(row);
+		it.untilRestart = transfers_->untilRestartAt(row);
 		it.pace = transfers_->readFirst(id);
 		it.warns = !still && state == State::Written;
 	}
@@ -1454,24 +1468,45 @@ QString TelemetryFiles::unsettled(const QString& path, const DeviceSaid& device,
 	return latest == 0 ? QString{} : QString::number(latest);
 }
 
-bool TelemetryFiles::goesBack(const Writing& writing)
+// Where a file or a folder of a device is by now: one that was given another name has its folder called by it since. The folder that it has now goes before another one that is called
+// by its ID. As it was, where it is nowhere.
+QString TelemetryFiles::placeNow(const DeviceSaid& device, const QString& place) const
+{
+	if (device.id.isEmpty() || place.isEmpty() || QFileInfo::exists(place))
+		return place;
+	const auto parts = place.split(QLatin1Char('/'));
+	for (qsizetype at = parts.size() - 1; at > 0; --at) {
+		if (!isFolderOf(device.id, parts[at]))
+			continue;
+		const auto above = parts.first(at).join(QLatin1Char('/')) + QLatin1Char('/'), below = parts.size() > at + 1 ? QLatin1Char('/') + parts.sliced(at + 1).join(QLatin1Char('/')) : QString{};
+		auto all = QDir(above).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+		if (transfers_ && known() && connection_.deviceId() == device.id)
+			all.prepend(QFileInfo(transfers_->deviceFolderFound(above, QLatin1Char('/') + deviceLabel())).fileName());
+		for (const auto& each : std::as_const(all))
+			if (isFolderOf(device.id, each) && QFileInfo::exists(above + each + below))
+				return above + each + below;
+	}
+	return place;
+}
+
+bool TelemetryFiles::goesBack(const Writing& writing) const
 {
 	return (writing.touched || writing.putBack || !writing.left.isEmpty()) && writing.found != Found::Old && !beforeNow(writing).isEmpty();
 }
 
-QString TelemetryFiles::beforeNow(const Writing& writing)
+QString TelemetryFiles::beforeNow(const Writing& writing) const
 {
 	const auto now = placeNow(writing.device, writing.before);
 	return QFileInfo::exists(now) ? now : QString{};
 }
 
-QString TelemetryFiles::homeNow(const Writing& writing)
+QString TelemetryFiles::homeNow(const Writing& writing) const
 {
 	const auto now = beforeNow(writing);
 	return now.isEmpty() ? QString{} : now.chopped(writing.before.size() - writing.home.size());
 }
 
-QString TelemetryFiles::copyNow(const Writing& writing)
+QString TelemetryFiles::copyNow(const Writing& writing) const
 {
 	return placeNow(writing.device, DeviceFileTransfers::localPathFor(writing.folder, writing.path));
 }
@@ -1607,7 +1642,8 @@ QString TelemetryFiles::whyNotWrite(const QString& path, bool putBack, const QSt
 		const QFileInfo own(!below.isEmpty() && copy.endsWith(below) ? copy.chopped(below.size()) : QString{});
 		const auto id = connection_.deviceId();
 		if (isFolderOf(id, own.fileName()))
-			return tr("your copy is in %1, and this program keeps the files of its devices in %2 now").arg(nativeOf(own.absolutePath()), nativeOf(root));
+			return samePlace(own.absolutePath(), root) && !found.isEmpty() ? tr("your copy is in the folder %1, and the files of this device are in %2 now").arg(own.fileName(), QFileInfo(found).fileName())
+			                                                               : tr("your copy is in %1, and this program keeps the files of its devices in %2 now").arg(nativeOf(own.absolutePath()), nativeOf(root));
 		if (id.isEmpty() && !own.fileName().isEmpty() && !own.fileName().endsWith(QLatin1Char(']')))
 			return tr("your copy is of what was on %1, and this device does not say which one it is").arg(own.fileName());
 		return isInside(root, copy) ? tr("it is the copy of %1, and another device is connected").arg(QDir(root).relativeFilePath(copy).section(QLatin1Char('/'), 0, 0))
@@ -2236,9 +2272,8 @@ bool TelemetryFiles::check(const QString& id, bool pressed)
 	checking_ = id;
 	checkTime_.start();
 	checkSaid_.invalidate();
-	// By itself it has watched the line for a second before it reads.
+	// By itself a second goes by before the first piece; and one piece may take longer than either.
 	checkQuietMs_ = pressed ? 1000 : 2000;
-	// One piece may take longer than that.
 	QTimer::singleShot(checkQuietMs_ + 20, this, [this, id] {
 		if (checking_ == id && checkTime_.elapsed() >= checkQuietMs_)
 			sayTrouble(id);
@@ -2254,11 +2289,15 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 		return;
 	const QPointer<TelemetryFiles> alive(this);
 	const auto copy = copyNow(*at);
+	// The button says it as this line is now.
+	if (look.takesMs > 0)
+		at->pace.took = look.takesMs;
 	if (look.stopped) {
 		// Whatever somebody wanted went before it; it has its turn after that.
 		checkSoon_.start();
 	} else if (look.lost) {
-		at->tries += pressed ? 0 : 1;
+		// Nothing had been asked yet: that was no try.
+		at->tries += pressed || !look.asked ? 0 : 1;
 	} else if (look.late) {
 		at->byHand = true;
 	} else if (!look.why.isEmpty()) {
@@ -2272,7 +2311,7 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 		at->foundAt = QDateTime::currentDateTime();
 		auto left = at->left;
 		left.append(at->sent);
-		const bool kept = at->outcome != DeviceFileTransfers::Outcome::Partial && at->unkept.isEmpty();
+		const bool kept = at->outcome != DeviceFileTransfers::Outcome::Partial && at->unkept.isEmpty() && !at->untilRestart;
 		at->found = !look.whole                       ? Found::Other
 		            : look.bytes == at->sent.bytes    ? (kept ? Found::Sent : Found::SentUnkept)
 		            : look.bytes == at->base          ? Found::Old

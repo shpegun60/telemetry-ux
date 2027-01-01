@@ -32,6 +32,7 @@
 
 namespace telemetry::ux {
 class DeviceFilesModel;
+class LineTurns;
 
 class DeviceFileLive final : public QObject {
 	Q_OBJECT
@@ -106,6 +107,7 @@ private:
 	// The device the file came from: its id, empty when it has none.
 	QString ownerId_;
 	bool ownerKnown_ = false, lostConnection_ = false;
+	std::unique_ptr<LineTurns> turns_;
 };
 } // namespace telemetry::ux
 #endif

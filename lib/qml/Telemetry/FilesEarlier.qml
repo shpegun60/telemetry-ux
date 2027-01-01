@@ -84,7 +84,7 @@ Dialog {
                 topPadding: 0
                 bottomPadding: 0
                 focusPolicy: Qt.NoFocus
-                text: qsTr("%1, %2").arg(Panels.exactTime(modelData.at)).arg(modelData.yours ? qsTr("as you wrote it") : qsTr("as the device had it"))
+                text: qsTr("%1, %2").arg(Panels.exactTime(modelData.at)).arg(modelData.wasCopy ? qsTr("as your copy was") : modelData.yours ? qsTr("as you wrote it") : qsTr("as the device had it"))
                 onClicked: own.choose(index)
                 contentItem: Label {
                     text: row.text

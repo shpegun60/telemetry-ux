@@ -683,13 +683,13 @@ It is `true` where nothing is lost. Else it asks, and calls the function once it
 
 ### What is kept of before
 
-*Earlier versions…* in the `⋯` menu and in the menu of a tab lists what is kept of a file: as the device had it, before a write or when it was read again and was another one, and as you wrote it, where the device has forgotten that. One that is chosen opens in a tab of its own, with what is another in your copy.
-**Make it your copy** puts it in the place of the copy: as an edit that is not saved, which *Undo* takes back. Nothing goes to the device by it; *Write to the device…* asks as ever. It has to be as long as the copy. When a file that is read again takes the place of what you had written there, a line says so, and leads to it.
+*Earlier versions…* in the `⋯` menu and in the menu of a tab lists what is kept of a file: as the device had it, before a write or when it was read again and was another one; as you wrote it, where the device has forgotten that; and as your copy was. One that is chosen opens in a tab of its own, with what is another in your copy.
+**Make it your copy** puts it in the place of the copy: as an edit that is not saved, which *Undo* takes back. Nothing goes to the device by it; *Write to the device…* asks as ever. It has to be as long as the copy. What your copy was until then is kept too, where the device never had it. When a file that is read again takes the place of what you had written there, a line says so, and leads to it.
 
 | Of `TelemetryFiles` | |
 | --- | --- |
-| `versionsOf(file)` | what is kept of a copy, by its place on this computer: `file`, `at`, `size`, and `yours`, that a person wrote it to the device. The newest first |
-| `takeBack(file)` | makes one of them the copy again, as an edit in its tab. `false`, and `problem` says why: another length, no copy there |
+| `versionsOf(file)` | what is kept of a copy, by its place on this computer: `file`, `at`, `size`; `yours`, that a person wrote it to the device; and with it `wasCopy`, that it was the copy until `at` and the device never had it. The newest first |
+| `takeBack(file)` | makes one of them the copy again, as an edit in its tab, with the bytes that its own tab shows where it has one. `false`, and `problem` says why: another length, no copy there |
 | `keptFiles()` | how many there are of the connected device, and what they take: `folder`, `count`, `size` |
 
 Nobody but you takes them away.
@@ -727,14 +727,18 @@ problems, on its row in Transfers and over the open file, and the log has one li
 | The device has | It says | What one can do |
 | --- | --- | --- |
 | what was sent, and had kept it | a line in the log, with where the old one is; the problem goes | |
-| what was sent, and nobody heard whether it is kept | "has your copy, but may lose it when the device restarts" | *Write again…*, *Put away* |
+| what was sent, and nobody heard whether it is kept, or the device never keeps that file | "has your copy, but may lose it when the device restarts" | *Write again…*, *Put away* |
 | what it had before | "is as it was before: nothing of your copy is there" | *Write again…*, *Put away* |
 | some of each | "is part old, part new" | *Write again…*, *Put back what it had…* |
 | something else | "is neither your copy nor what it had before" | *Open the device's file*, *Write again…* |
 | no such file, or one that cannot be read | that | *Check again* |
 
-- Whatever a person opens, saves or writes goes first, and so do the values that are polled: a piece of the file is asked for only where it fits between two rounds, so that no reading is left out. *Cancel* ends it.
-- By itself at most twice for one cut, only where the file took ten seconds or less when it was read before the write, and where polling, or values that the device sends by itself over a slow line, leave room for it. Else *Check it (about 40 s)* does it, as fast as a download.
+- Whatever a person opens, saves or writes goes first. *Cancel* ends it.
+- No reading of a value is left out for it. Before each piece of the file everything of the library that reads values over this connection, a plot, a recording, the Watchlist, an open array, says when it asks next, and the piece leaves only where it is back by then. Over 9,600 baud
+  one takes two seconds: values that are read every second leave no room for it, every three seconds do. Whoever begins to read while a piece is on its way waits for that one and for no other. Requests that the program itself makes over the session have to have been away for a second. Values that the device sends to a program that asked for them itself, with `watch` of the session, leave no
+  room at all: nobody says there when they come.
+- By itself at most twice for one cut, ten seconds each time at the most, and only where the file took no longer when it was read before the write. Where there is no room, or its time is over, *Check it (about 40 s)* does it, as fast as a download; how long is said by this line, as it is now.
+- Somebody who writes the same file on the device while it is being read is not noticed, as before a write: the device has no lock. What is said is of the pieces as they were read.
 - A device without an ID is never read so by itself: a person who knows that it is the one presses *Check it*, and the answer names the place.
 
 For a window of your own: `files.troubleOf(copy)` has the words and the ways of one file, `{ id, words, error, checking, ways }`, `goOn(id, way)` does one of them, and `troubleChanged` says when to ask again. Of a problem that has a second way `ProblemsModel` has its words in the role `also`; `also(key)` is the press.

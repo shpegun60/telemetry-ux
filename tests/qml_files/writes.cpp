@@ -398,6 +398,86 @@ void backAgain()
 	CHECK(QFile::remove(copy) && no(yours, "no copy of it on this computer") && QFile::remove(yours) && p.files.versionsOf(copy).size() == count - 1);
 }
 
+// Another one is made the copy: what a person had in it and never sent is kept, once, and can be the copy again in its turn. One is taken as its tab shows it.
+void copyKept()
+{
+	Writer p;
+	CHECK(p.joins());
+	const auto copy = p.copy(note);
+	const auto first = bytesOf(Who::Store, note), sent = p.edits(note, '#');
+	CHECK(p.files.write(note) && p.asksToWrite() && p.answer(Files::Write) && p.idle());
+	const auto theirs = p.kept().value(0);
+	const auto was = [&] {
+		QStringList out;
+		for (const auto& each : p.files.versionsOf(copy))
+			if (each.toMap().value(QStringLiteral("wasCopy")).toBool())
+				out << each.toMap().value(QStringLiteral("file")).toString();
+		return out;
+	};
+	// It is what the device has: nothing is lost by it.
+	CHECK(files::read(theirs) == first && p.files.takeBack(theirs) && was().isEmpty());
+	auto* content = p.files.opened()->contentFor(copy);
+	// Saved and never sent; then the same with an edit that is not saved.
+	content->setEditing(true);
+	CHECK(content->history()->undo() && content->bytes() == sent && content->overwrite(0, "MINE") && content->save().isEmpty());
+	const auto mine = files::read(copy);
+	CHECK(p.files.takeBack(theirs) && was().size() == 1 && files::read(was()[0]) == mine && was()[0].contains(QStringLiteral("/your versions/")) && p.files.factsOf(was()[0]).value(QStringLiteral("wasCopy")).toBool());
+	CHECK(content->history()->undo() && content->bytes() == mine && p.files.takeBack(theirs) && was().size() == 1);
+	CHECK(content->history()->undo() && content->overwrite(4, "+") && content->modified());
+	const auto edited = content->bytes();
+	CHECK(p.files.takeBack(theirs) && was().size() == 2 && files::read(was()[0]) == edited && content->save().isEmpty() && files::read(copy) == first);
+	p.files.opened()->close(p.files.opened()->rowOf(copy));
+	// Back to it, from its own tab; what is there now was the device's, and is kept already.
+	const auto place = was()[1];
+	CHECK(files::read(place) == mine && p.files.opened()->open(place) >= 0);
+	auto* shown = p.files.opened()->contentFor(place);
+	CHECK(shown && !shown->readOnlyReason().isEmpty() && shown->bytes() == mine);
+	std::printf("  %s | %s\n", qPrintable(QDir(p.files.folder()).relativeFilePath(place)), qPrintable(shown->readOnlyReason()));
+	auto other = mine;
+	other[1] = '~';
+	CHECK(files::write(place, other) && p.files.takeBack(place) && was().size() == 2);
+	content = p.files.opened()->contentFor(copy);
+	CHECK(content && content->bytes() == shown->bytes() && content->history()->undoText() == QStringLiteral("Take back what your copy was, in note.txt"));
+	// It cannot be kept: the copy is as it was.
+	content->setEditing(true);
+	CHECK(content->history()->undo() && content->overwrite(7, "!"));
+	const auto now = content->bytes();
+	const auto folder = p.files.folder() + QLatin1Char('/') + p.folder() + QStringLiteral("/your versions");
+	CHECK(QDir().rename(folder, folder + QStringLiteral(".away")) && files::write(folder, "a file") && !p.files.takeBack(theirs) && content->bytes() == now && p.files.problem().contains(QStringLiteral("could not be kept")));
+	std::printf("  %s\n", qPrintable(p.files.problem()));
+}
+
+// A person has made a copy of the whole folder beside it, and the device gets another name: its folder is still the program's own, whichever comes first by the alphabet.
+void folderBeside()
+{
+	for (const auto* name : {"A copy of Store [S-0001]", "Store before the winter [S-0001]"}) {
+		Writer p;
+		CHECK(p.joins());
+		const auto mine = p.edits(plan, '#').replace("20.5", "20.4");
+		CHECK(files::write(p.copy(plan), mine));
+		ux::DeviceBytes::changed();
+		CHECK(p.files.write(plan) && p.asksToWrite());
+		p.address.goesWrong(Wrong::LosesLater);
+		CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }));
+		while (p.files.opened()->rowCount() > 0)
+			p.files.opened()->close(0);
+		const QDir root(p.files.folder());
+		const auto backup = root.filePath(QLatin1String(name));
+		const auto copy = p.copy(plan);
+		CHECK(QDir().mkpath(backup + QStringLiteral("/cfg")) && QFile::copy(copy, backup + plan));
+		p.address.named(Who::Store, "The yard behind the house");
+		CHECK(p.joins());
+		const auto folder = root.filePath(QStringLiteral("The yard behind the house [S-0001]"));
+		p.presses();
+		CHECK(p.asksToWrite("partial") && p.fact("file") == folder + plan && p.fact("before").toString().startsWith(folder) && p.files.deviceFolder() == folder && QFileInfo::exists(backup + plan));
+		// The other one is a copy of a folder of this device, and not the one that is written from.
+		const auto why = p.files.whyNotWrite(plan, false, backup + plan);
+		std::printf("  %s\n", qPrintable(why));
+		CHECK(why == QStringLiteral("your copy is in the folder %1, and the files of this device are in The yard behind the house [S-0001] now").arg(QLatin1String(name)));
+		CHECK(p.answer(Files::Write) && p.idle() && p.address.held(Who::Store, plan) == mine && p.troubles().isEmpty());
+	}
+}
+
 // What the review of this found, each as it was found (1 to 6).
 
 // The folder of the copies is another one while the device's file is being looked at, for the program has opened another project: what the device had is kept where the copy
@@ -1163,6 +1243,6 @@ void writeElsewhere()
 const std::vector<std::pair<const char*, void (*)()>>& files::writeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{{"write", writeAsked}, {"write-over", writeOver}, {"write-cut", writeCut}, {"write-other", writeOther}, {"write-goodbye", writeGoodbye},
-	    {"write-moved", writeMoved}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-back-again", backAgain}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
+	    {"write-moved", writeMoved}, {"copy-kept", copyKept}, {"folder-beside", folderBeside}, {"write-ends", writeEnds}, {"write-ignored", writeIgnored}, {"write-back", writeBack}, {"write-anew", writeAnew}, {"write-colleague", writeColleague}, {"write-held", writeHeld}, {"write-same", writeSame}, {"write-figures", writeFigures}, {"write-way-back", writeWayBack}, {"write-tidied", writeTidied}, {"write-raced", writeRaced}, {"write-back-again", backAgain}, {"write-elsewhere", writeElsewhere}, {"write-orders", writeOrders}};
 	return all;
 }

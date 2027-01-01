@@ -296,7 +296,7 @@ ThemedPane {
             const it = files.difference(place), values = Panels.differs(it, true)
             const at = facts.yours ? "" : Panels.exactTime(timeOf(place))
             return { is: true, same: it.same === true,
-                     words: (facts.yours ? qsTr("You wrote this to the device, and the device has another one now.") : at.length > 0 ? qsTr("The device had this at %1.").arg(at) : qsTr("The device had this before."))
+                     words: (facts.wasCopy ? qsTr("Your copy was this before you made another one of it.") : facts.yours ? qsTr("You wrote this to the device, and the device has another one now.") : at.length > 0 ? qsTr("The device had this at %1.").arg(at) : qsTr("The device had this before."))
                             + (it.same ? " " + qsTr("Your copy on this computer is the same.") : values.length > 0 ? " " + values + "." : "") }
         }
         // The place of the copy that something kept belongs to.
@@ -321,7 +321,7 @@ ThemedPane {
             }
             openCopy({ copy: facts.now ?? facts.copy, path: facts.path })
             const viewer = panel.current, history = viewer.content.history, step = history.undoSerial
-            notice.say(facts.yours ? qsTr("Your copy is what you wrote before. It is not saved yet.") : qsTr("Your copy is what the device had before. It is not saved yet."),
+            notice.say(facts.wasCopy ? qsTr("Your copy is what it was before. It is not saved yet.") : facts.yours ? qsTr("Your copy is what you wrote before. It is not saved yet.") : qsTr("Your copy is what the device had before. It is not saved yet."),
                        qsTr("Undo"), () => { if (history.undoSerial === step) viewer.undo(true) })
             taken = viewer.content
             takenWords = notice.said
@@ -647,7 +647,8 @@ ThemedPane {
     Connections {
         target: own.taken
         function onEditChanged() {
-            if (own.taken.modified)
+            // Said twice in one step, it is the second time that nobody is there.
+            if (!own.taken || own.taken.modified)
                 return
             own.taken = null
             if (notice.said === own.takenWords)
@@ -786,7 +787,7 @@ ThemedPane {
                             Accessible.name: uploads ? qsTr("%1, being written to the device").arg(plain)
                                            : edited ? qsTr("%1, not saved").arg(plain) : facts.outside ? qsTr("%1, not the file on the disk").arg(plain)
                                            : facts.beside && !facts.latest ? qsTr("%1, what the device had before").arg(plain) : facts.beside ? qsTr("%1, the device's file").arg(plain) : paired ? qsTr("%1, your copy, changed").arg(plain)
-                                           : facts.yours ? qsTr("%1, what you wrote to the device before").arg(plain)
+                                           : facts.wasCopy ? qsTr("%1, what your copy was before").arg(plain) : facts.yours ? qsTr("%1, what you wrote to the device before").arg(plain)
                                            : where.length > 0 ? qsTr("%1, in %2").arg(plain).arg(where) : plain
                             // In a low window the words of the line at the file's foot are here.
                             tip: { void own.turn; const foot = own.low ? own.pageAt(index)?.viewer.footerText ?? "" : ""; return foot.length > 0 ? foot : devicePath.length > 0 ? devicePath : place }
