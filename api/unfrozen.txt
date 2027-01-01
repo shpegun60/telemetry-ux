@@ -19,10 +19,10 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 member Telemetry Telemetry/ProblemsModel 1.0 method raiseSaid(*
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method repeatWords() -> QString
 
-# When nothing came, for a recorder of a program's own: new after 1.13.0, the client's is the first one.
+# When nothing came, for a recorder of a program's own: new in 1.14.0, the client's is the first one.
 header Telemetry/Recording/RecordingPace.hpp
 
-# Finding in a list of paths: new after 1.13.0, until a program's own list has worked with it.
+# Finding in a list of paths: new in 1.14.0, until a program's own list has worked with it.
 type Telemetry.UX Telemetry.UX/PathFind*
 member Telemetry.UX Telemetry.UX/PathFind*
 header Telemetry/UX/PathFind.hpp

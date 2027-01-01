@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## Not released yet
+## 1.14.0, with SDK 1.5.0 (January 2027)
 
 Compatible: an application changes nothing, but where something else changes the device while what was typed in its provider has not been sent. That is not dropped any more:
 
