@@ -494,8 +494,14 @@ bool TelemetryFiles::refuse(const QString& why)
 {
 	const QPointer<TelemetryFiles> alive(this);
 	// Pressed again and again it is one line that counts.
-	if (!why.isEmpty() && says_)
-		log_.lines()->post({.severity = Severity::Error, .source = tr("Files"), .text = why, .join = true});
+	if (!why.isEmpty() && says_) {
+		LogEvent line;
+		line.severity = Severity::Error;
+		line.source = tr("Files");
+		line.text = why;
+		line.join = true;
+		log_.lines()->post(std::move(line));
+	}
 	if (!alive)
 		return false;
 	refusal_ = why;
