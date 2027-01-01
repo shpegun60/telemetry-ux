@@ -85,8 +85,8 @@ Button {
         view: list
         active: runs.visible
     }
-    // A heading is made once, with its first row: another name begins the list anew.
-    readonly property string headings: (runRows.entries ?? []).map(row => row.whose).join("\n")
+    // A heading is made once, with its first row: another name begins the list anew. One more run under the same names does not.
+    readonly property string headings: [...new Set((runRows.entries ?? []).map(row => row.whose))].join("\n")
     // The run that is marked in the list: the view moves its index a moment after its rows have moved.
     property string marked: ""
     onHeadingsChanged: {
