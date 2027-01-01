@@ -83,6 +83,10 @@ struct WatchFrame {
     bool urgent = false, correlated = false, exact = false;
     // A push from the device (SUB-1), recorded as the ReadMany its body is.
     bool pushed = false;
+    // The device sends every value of this watch, and only when it has changed: a silence may say that
+    // none has. Where any of them is read by a clock, this program's or the device's, it says that
+    // nothing came. May still change.
+    bool changedOnly = false;
     // Pushed, and asked for by no watch of this connection (SUB-2): another
     // session's, or values the device sends on its own.
     bool unsolicited = false;

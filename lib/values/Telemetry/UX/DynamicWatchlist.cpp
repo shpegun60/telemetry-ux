@@ -242,6 +242,11 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	{
 		return push.active ? int(push.fields.size()) : 0;
 	}
+	// No value of the list is read by a clock.
+	bool sentByChange() const
+	{
+		return push.active && push.changed && push.fields.size() == model.count();
+	}
 
 	// Asks the device for the pushable rows, in row order, as many as one
 	// watch takes; the rest stay polled. Unchanged rows keep the watch made.
@@ -451,6 +456,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 				frame.phase = WatchCompletionPhase::Current;
 				frame.pushed = true;
 				frame.unsolicited = incoming.unasked;
+				frame.changedOnly = sentByChange();
 				frame.membership = membership;
 				const auto count = (std::min)(std::size_t(32), value.members.size() - at);
 				frame.count = int(count);
@@ -1283,6 +1289,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		                  : completed.kind == Portion::Kind::Batch ? WatchOperation::Batch
 		                                                           : WatchOperation::FieldRead;
 		frame.urgent = completed.urgent;
+		frame.changedOnly = sentByChange();
 		frame.membership = completed.membership;
 		return frame;
 	}

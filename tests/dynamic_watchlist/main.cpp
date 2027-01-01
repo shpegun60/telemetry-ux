@@ -2608,11 +2608,30 @@ void pushFitsTheDevice()
 	CHECK(watch.begin(true));
 	CHECK(watched.size() == 2 && watched[1] == (std::vector<std::uint32_t>{1, 2, 3, 4, 5}));
 	CHECK(plan.changed && plan.heartbeatMs == 1000);
+	// All of this list comes only when it changes, and each of its frames says so: a silence is none there.
+	std::vector<bool> byChange;
+	watch.setCompletionObserver([&](const ux::WatchFrame& frame) { byChange.push_back(frame.changedOnly); });
 	while (peer.busy) {
 		peer.finish();
 		watch.poll();
 		events();
 	}
+	{
+		ux::WatchlistCompletion push;
+		push.completed = ux::WatchTimestamp::now();
+		ux::WatchlistCompletion::Row row;
+		row.id = 1;
+		row.itemStatus = row.valueStatus = 0;
+		row.value.type = {1, ux::WatchScalar::U64, 8, false};
+		const std::array<std::byte, 8> bytes{};
+		CHECK(row.value.assign(bytes.data(), 8));
+		push.members.push_back(std::move(row));
+		push.count = 1;
+		deliver(std::move(push));
+		events();
+	}
+	CHECK(!byChange.empty() && std::all_of(byChange.begin(), byChange.end(), [](bool each) { return each; }));
+	watch.setCompletionObserver({});
 	// 400 ms of silence is not stale as it would be every period; 3.2 s is.
 	now += 400'000'000;
 	watch.tick();
@@ -2739,7 +2758,7 @@ void pushedRows()
 	peer.finish();
 	watch.poll();
 	settle();
-	CHECK(frames.size() == 2 && !frames[0].pushed && frames[1].pushed);
+	CHECK(frames.size() == 2 && !frames[0].pushed && frames[1].pushed && !frames[0].changedOnly && !frames[1].changedOnly);
 	CHECK(frames[1].sequence > frames[0].sequence && frames[1].count == 3 &&
 	      frames[1].operation == ux::WatchOperation::ReadMany && frames[1].correlated && frames[1].exact);
 	CHECK(frames[1].rows[0].id == 1 && frames[1].rows[2].id == 3);
@@ -2943,7 +2962,7 @@ void unsolicitedValues()
 	frames.clear();
 	send(pushOf({2, 3, 99}, 1000));
 	settle();
-	CHECK(frames.size() == 1 && frames[0].pushed && frames[0].unsolicited && frames[0].count == 2);
+	CHECK(frames.size() == 1 && frames[0].pushed && frames[0].unsolicited && !frames[0].changedOnly && frames[0].count == 2);
 	CHECK(frames[0].rows[0].id == 2 && frames[0].rows[1].id == 3 && frames[0].correlated && frames[0].exact);
 	CHECK(text(1) == QStringLiteral("1002") && text(2) == QStringLiteral("1003"));
 	CHECK(mark(0) == 0 && mark(1) == 3 && mark(2) == 3 && mark(3) == 0);

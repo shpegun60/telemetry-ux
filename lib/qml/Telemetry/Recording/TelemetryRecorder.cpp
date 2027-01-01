@@ -105,7 +105,7 @@ public:
 		// The oldest goes first: the gap before this session is longer by it.
 		if (held_.size() == mostHeld)
 			held_.removeFirst();
-		held_.append({out, pace_.silentBefore(out.completedNs + owner_.store_.sleptNs(), owner_.interval_, !frame.pushed)});
+		held_.append({out, pace_.silentBefore(out.completedNs + owner_.store_.sleptNs(), owner_.interval_, !frame.changedOnly)});
 		write();
 	}
 

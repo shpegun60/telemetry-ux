@@ -3436,15 +3436,15 @@ TelemetryWindow {
 }
 // Nothing comes for longer than a few readings take, though the connection stands: the computer slept, or the device had
 // something else to do. Whoever polls knows that, and the time is a break with its reason, in the list and on the graph, and
-// no line goes over it. A shorter wait is none; and where the device sends by itself a silence may say that nothing changed.
+// no line goes over it. A shorter wait is none; and where the device sends only what has changed a silence may say that nothing has.
 void silent(const QString& folder)
 {
 	{
-		const auto run = [](std::initializer_list<double> seconds, qint64 intervalMs, bool polled) {
+		const auto run = [](std::initializer_list<double> seconds, qint64 intervalMs, bool byClock) {
 			rec::RecordingPace pace;
 			QString said;
 			for (const auto at : seconds)
-				said += pace.silentBefore(qint64(at * 1e9), intervalMs, polled) ? QLatin1Char('!') : QLatin1Char('.');
+				said += pace.silentBefore(qint64(at * 1e9), intervalMs, byClock) ? QLatin1Char('!') : QLatin1Char('.');
 			return said;
 		};
 		CHECK(run({1, 2, 3, 4, 604, 605, 606}, 1000, true) == QStringLiteral("....!.."));
