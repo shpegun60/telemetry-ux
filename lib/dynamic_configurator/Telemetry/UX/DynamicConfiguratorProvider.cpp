@@ -864,8 +864,10 @@ struct DynamicConfiguratorProvider::Impl {
 		// What went out from here has its line in the Log.
 		if (!requestChanged() || changed.isEmpty() || (sentHere() && wentOut(changed)))
 			return;
-		if (!typedBefore)
-			typedBefore.emplace().outdated = true;
+		if (!typedBefore) {
+			typedBefore = TypedBefore{};
+			typedBefore->outdated = true;
+		}
 		if (typedBefore->outdated)
 			typedBefore->who = who;
 		typedBefore->texts.insert(changed);
