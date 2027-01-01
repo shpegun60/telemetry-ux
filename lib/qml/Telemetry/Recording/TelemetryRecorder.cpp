@@ -8,6 +8,7 @@
 #include "RecordedValues.hpp"
 #include "RecordingStop.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
+#include <Telemetry/Recording/RecordingPace.hpp>
 #include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/Telling.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
@@ -95,7 +96,7 @@ public:
 			out.rows[count++] = out.rows[i];
 		}
 		if (!count)
-			return;
+			return pace_.alsoCame(out, owner_.store_.sleptNs());
 		std::fill(out.rows.begin() + count, out.rows.end(), RecordedRow{});
 		out.count = count;
 		if (out.startedNs > out.completedNs)
@@ -105,7 +106,7 @@ public:
 		// The oldest goes first: the gap before this session is longer by it.
 		if (held_.size() == mostHeld)
 			held_.removeFirst();
-		held_.append(out);
+		held_.append({out, pace_.silentBefore(out, owner_.store_.sleptNs(), frame.periodMs < 0 ? -1 : std::max(owner_.interval_, frame.periodMs))});
 		write();
 	}
 
@@ -126,7 +127,23 @@ public:
 		if (!writes())
 			return;
 		auto held = std::exchange(held_, {});
-		for (auto& out : held) {
+		for (auto& [out, silence] : held) {
+			// The same values go on after it, in a session of their own: the time between is a break with its reason.
+			if (silence && std::exchange(readings_, 0)) {
+				RecordedSession next;
+				next.key = session_ + 1;
+				next.nativeSession = QString::number(native_);
+				next.admission = QString::number(admission_);
+				next.fingerprint.resize(8);
+				qToLittleEndian<quint64>(fingerprint_, next.fingerprint.data());
+				next.reason = QStringLiteral("silence");
+				next.monotonicNs = out.completedNs;
+				next.utcMs = startedUtcMs_ + (out.completedNs + owner_.store_.sleptNs() - origin_) / 1'000'000;
+				next.fields = fields_;
+				if (owner_.store_.beginSession(std::move(next)))
+					++session_;
+			}
+			++readings_;
 			out.session = session_;
 			out.sequence = ++sequence_;
 			const auto taken = owner_.store_.submit(out);
@@ -175,6 +192,7 @@ public:
 		session.utcMs = since_.utcMs;
 		session.monotonicNs = since_.monotonicNs;
 		session.fields = fields_;
+		readings_ = 0;
 		if (owner_.store_.progress().state == RecordingStore::State::Recording) {
 			session.key = session_ + 1;
 			// Others may have been chosen while the device was away: it is the connection all the same.
@@ -256,6 +274,7 @@ public:
 	{
 		types_.clear();
 		paceIsNew();
+		pace_.forget();
 		fields_.clear();
 		held_.clear();
 		begun_ = false;
@@ -300,8 +319,13 @@ private:
 	// When each is to be kept next; and since when it is read, which the first is due by.
 	QHash<quint64, qint64> due_;
 	qint64 asked_ = 0;
-	// Read and not in the file yet, without their session and number.
-	QList<RecordedFrame> held_;
+	// Read and not in the file yet, without their session and number; and whether nothing came for long before it.
+	struct Held {
+		RecordedFrame frame;
+		bool silence = false;
+	};
+	QList<Held> held_;
+	RecordingPace pace_;
 	// Since when what is read is of the session being written, or of the next.
 	WatchTimestamp since_;
 	// When the run began.
@@ -311,6 +335,7 @@ private:
 	quint32 native_ = 0, recordedNative_ = 0; // of the values asked for now, and of the session begun last
 	Run recorded_;
 	qint64 session_ = 0, sequence_ = 0, startedUtcMs_ = 0;
+	qint64 readings_ = 0; // given to the store in this session
 	// What was given to the store and is not in the file yet, by its number: when it was read.
 	std::deque<std::pair<qint64, qint64>> waits_;
 	qint64 savedThrough_ = 0;

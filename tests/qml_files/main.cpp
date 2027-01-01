@@ -774,6 +774,8 @@ int main(int argc, char** argv)
 		all.push_back(each);
 	for (const auto& each : files::lookScenarios())
 		all.push_back(each);
+	for (const auto& each : files::recordScenarios())
+		all.push_back(each);
 	for (const auto& each : files::panelScenarios())
 		all.push_back(each);
 	for (const auto& each : files::leavingScenarios())

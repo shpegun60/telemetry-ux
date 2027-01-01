@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.14.0 (not released yet)
+## Not released yet
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
@@ -32,8 +32,6 @@ Compatible: an application changes nothing. All that is new *may still change*.
   letters of their own now: T, I and L.
 - **What is kept can be the copy again:** *Earlier versions…* in the menus of a file lists them, and *Make it your copy* over one is an edit that *Undo* takes back: [what is kept of before](doc/QmlElements.md#what-is-kept-of-before). What a device has forgotten at its restart had to be brought back by hand from
   `your versions`. What your copy was until then goes there too, where the device never had it. In C++ and QML `files.versionsOf(file)` and `files.takeBack(file)`; `FileViewer` has `earlierOffered`, `earlierRequested()` and `menuOpening()`, `FileContent::takeBytes()` takes other bytes as one step.
-- **Readings were missing in what `TelemetryRecorder` recorded,** in every release from 1.0.0 to 1.13.0; on the screen and on a live plot they were all there. After a reading that came late, by more than a tenth of the interval, the next one was not recorded. How many were missing depends on how evenly the timers of the computer come and on what
-  else has the line: most where values are recorded every 40 to 80 ms, and from 200 ms on only where an answer was held up, by a file or a Command for example. Now each one that was read is recorded. **Recordings that are made already keep their gaps:** what was left out is nowhere. What the client records itself was always whole: it has a recorder of its own.
 - Of several folders with one device's ID the one with the shortest name is the program's: a person's "A copy of Store [S-0001]" was taken for it once the device had another name.
 - *Restore the device's version* shows the file as it is then in the table, the text and a codec's view too, not in the bytes alone.
 - What is kept in `device versions` and `your versions` can no longer be edited in a tab: only the latest could not before. And where the session allows no changes *Edit bytes* is gone from the bytes' own menu in the tabs (`HexPane.editOffered`): a copy could be changed there that could go nowhere.
@@ -42,6 +40,42 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **In Transfers and among the problems *Write anyway*, *Write again* and *Try again* of a write ask**, where they wrote at one press; so they do in a `DeviceTransfersPanel` of the program's own over `files.transfers`. A host with models of its own keeps `writeAgainRequested()`.
 - **A write or a read-back that its connection has ended no longer says "cancelled"**, which nobody has done: "the connection was lost", or "has ended", and the row is *Failed*. In a client that is seen as well.
 - `DeviceFileTransfers::setBeforeWrite()`: a host hears what the device has before it goes, and may keep it, or stop the write; `setWriteAgain()`: it takes *Write again* of its uploads and asks; `uploadBytes()` sends bytes that the host has read. `FileViewer` has `writeOffered`, `writeBlocked` and `writeRequested()`.
+
+## 1.14.0, with SDK 1.5.0 (January 2027)
+
+Compatible: an application changes nothing, but where something else changes the device while what was typed in its provider has not been sent. That is not dropped any more:
+
+- A Field is read again with `refresh()`: what was typed stands over the values of that read, and `editing()` is true. `cancelEdit()` leaves what the device holds.
+- The same Command or Service is picked again: `executeCommand()` and `callService()` send nothing and are false as long as the arguments typed before wait and nothing else was typed.
+  For a call as it starts write `provider.dropTyped()` first, and `provider.useTyped()` for one with those arguments.
+
+What is new:
+
+- **The time under a plot is a clock's on the wall, also over the day the clocks change.** All of an axis had the distance from UTC of its right end: in a recording
+  from 24 to 26 October 2026 "12:00" of the first day stood at 13:00, and its day began at 01:00, an hour beside the cursor, which was right. Each mark has the distance of
+  its own time now. In the night of March 02:00 is not there, in that of October it is there twice, and a day's name leads to the day from midnight to midnight. The tip of the axis
+  says the distance at the time in view, "UTC+02:00, then UTC+01:00" over the change; it was that of today. In a saved table nothing
+  changed: its time was a clock's all along, and the seconds since the start beside it tell the two 02:30 of that night apart.
+- **What you typed stays yours when something else changes the device.** A Batch, or a Command from another place, took the arguments typed for a Command or a Service without a word, and
+  a Field's edit, not applied, stood in the table like a value that was read. *Details* says it now: "Typed and not sent: (2000, 7) · something else has changed the device since", with *Put it in*, and of an edit
+  "Read, then Apply": it waits for that read and stands over what the device holds.
+  Where a cell is open with what is no value, 70000 of 1 to 50000, the text is said under it, as when the connection ends.
+- ***Leave it out*, beside *Put it in*.** What was typed before a break, on a device that does not say which one it is, went only by being put in or by another value. Left out it is in the Log, and the
+  Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
+- ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is
+  first, and a group's name still means the values in it. For a list of a program's own it is `PathFind.rows(paths, text)` of `Telemetry.UX` (*may still change*).
+- **A recorder keeps the reading after a late one.** When a reading came late, for the line was taken by a file or a Command for example, `TelemetryRecorder` could leave out the one after it, in every release
+  from 1.0.0 to 1.13.0; on the screen and on a live plot it was there. It concerned quick paces. Each reading is kept when it is due now, and a late one does not put off the next. Recordings that are made already keep
+  their gaps. Another `interval` counts from the moment in which it is set. The universal client has a recorder of its own and is not concerned.
+- **A time in which nothing came is a break of a recording**, though the connection stood: the computer slept, or the program stood still. It was a straight line on the graph. Longer than five seconds and than three
+  readings are apart it has its band and its entry in the list now, "nothing came", and the line ends where it begins. Only what is known makes a break: an answer that takes long, up to the 30 s that a request has, is the
+  pace of the device and its line, and no silence; nor is it one when the program or the computer stands still for less than those 30 s while a request is on its way. Nor have values one that the device sends only when they change, for nobody knows when the next one is due (`WatchFrame::periodMs` is -1 there, *may still change*).
+  Recordings that are there stay as they are, and older programs read the new ones, without the reason. A recorder of a program's own has the rule in `RecordingPace` (*may still change*).
+- **A name typed in haste finds the nearest one, where nothing is found:** `mtrspd` lists `motor/Speed` under the word *Similar*, in the "+ Add" rows of the Watchlist, the Batch and the Plot and in *+ Value* of what was recorded.
+  The letters stand in the name in their order; those that begin a part of the path or a word in a name count more, and so do letters side by side. Similar rows never stand beside found ones, and neither Enter
+  nor Tab takes one that you have not gone to. The Device tree finds as before and offers the nearest one as a link. In code it is `PathFind.nearest(names, text)`, and `similar` of a `PathCompletion` (*may still change*).
+- After a break a Command that had no answer said "Not executed yet" on a device without an ID, while Problems said that it may have run. Both say the same now; and where the device
+  holds what was sent, *Details* says that, in place of offering it once more.
 
 ## 1.13.0, with SDK 1.5.0 (January 2027)
 

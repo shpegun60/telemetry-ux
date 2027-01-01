@@ -306,6 +306,7 @@ header Telemetry/Recording/LocalPath.hpp
 header Telemetry/Recording/RecordedTraces.hpp
 header Telemetry/Recording/RecordedValues.hpp
 header Telemetry/Recording/RecordingHistory.hpp
+header Telemetry/Recording/RecordingPace.hpp
 header Telemetry/Recording/RecordingStop.hpp
 header Telemetry/Recording/RecordingStore.hpp
 header Telemetry/Recording/TableSaver.hpp
@@ -359,6 +360,7 @@ header Telemetry/UX/Motion.hpp
 header Telemetry/UX/PanelFacet.hpp
 header Telemetry/UX/PanelProvider.hpp
 header Telemetry/UX/PathCompletion.hpp
+header Telemetry/UX/PathFind.hpp
 header Telemetry/UX/PathGrammar.hpp
 header Telemetry/UX/PathValue.hpp
 header Telemetry/UX/PlotFeed.hpp
@@ -958,6 +960,7 @@ member Telemetry.UX Telemetry.UX/DragImages 1.0 method directory() -> QString
 member Telemetry.UX Telemetry.UX/DragImages 1.0 method nextPath() -> QString
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method closeValue()
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method defaultsUnder(row: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method path(row: QString) -> QString
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method replyProperties(row: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method resetDefaultsUnder(row: QString) -> int
@@ -1125,6 +1128,7 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property browsing: bool read
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property exact: QString readonly
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property exactKind: QString readonly
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property limit: int
+member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property similar: bool readonly
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property source: QObject pointer
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property target: Target
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property text: QString
@@ -1134,6 +1138,9 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal listed()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal sourceChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal targetChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal textChanged()
+member Telemetry.UX Telemetry.UX/PathFind 1.0 method nearest(names: QStringList, text: QString) -> QVariantList
+member Telemetry.UX Telemetry.UX/PathFind 1.0 method nearest(names: QStringList, text: QString, most: int) -> QVariantList
+member Telemetry.UX Telemetry.UX/PathFind 1.0 method rows(paths: QStringList, text: QString) -> int
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method addPaths(lines: QStringList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method checkPath(text: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::PlotFeed
@@ -3194,6 +3201,7 @@ qmldir Telemetry.UX ModbusMapView 1.0 ModbusMapView.qml
 qmldir Telemetry.UX PathLabel 1.0 PathLabel.qml
 qmldir Telemetry.UX ProgressLine 1.0 ProgressLine.qml
 qmldir Telemetry.UX ServicePanel 1.0 ServicePanel.qml
+qmldir Telemetry.UX SimilarHeading 1.0 SimilarHeading.qml
 qmldir Telemetry.UX TablePane 1.0 TablePane.qml
 qmldir Telemetry.UX TextPane 1.0 TextPane.qml
 qmldir Telemetry.UX ThemedPane 1.0 ThemedPane.qml
@@ -3328,6 +3336,7 @@ type Telemetry.UX Telemetry.UX/Motion 1.0 reference prototype=QObject isSingleto
 type Telemetry.UX Telemetry.UX/PanelFacet 1.0 reference prototype=QObject uncreatable
 type Telemetry.UX Telemetry.UX/PanelProvider 1.0 reference prototype=QObject uncreatable
 type Telemetry.UX Telemetry.UX/PathCompletion 1.0 reference prototype=QAbstractListModel
+type Telemetry.UX Telemetry.UX/PathFind 1.0 reference prototype=QObject isSingleton uncreatable
 type Telemetry.UX Telemetry.UX/PlotFeed 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/ToolIcon 1.0 reference prototype=QQuickPaintedItem
 type Telemetry.UX Telemetry.UX/TraceView 1.0 reference prototype=QQuickPaintedItem

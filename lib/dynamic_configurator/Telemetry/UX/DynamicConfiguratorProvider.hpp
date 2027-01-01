@@ -462,6 +462,9 @@ public:
 	// What was typed before the break (detailsStatus().typedBefore) put in as if typed now;
 	// nothing is sent. May still change.
 	bool useTyped();
+	// It is left out (detailsStatus().typedWaits): the Log has it, and a call is as it starts.
+	// May still change.
+	bool dropTyped();
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
@@ -639,8 +642,9 @@ Q_SIGNALS:
 	// stays the Watchlist's (a recording records the Watchlist).
 	void plotReadCompleted(const telemetry::ux::WatchFrame& frame);
 	void readFinished(bool published);
-	// The binding is about to retire and the draft still takes text: a panel
-	// closes the cell being typed into (EndpointDetails::closing()).
+	// The binding is about to retire, or something else has changed the device and
+	// the view is about to go; the draft still takes text: a panel closes the cell
+	// being typed into (EndpointDetails::closing()).
 	void detailsClosing();
 	void applyFinished(bool confirmed);
 	void commandFinished(bool executed, bool accepted);

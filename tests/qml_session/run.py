@@ -23,8 +23,9 @@ with Installed(__doc__) as check:
     check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 600)
     # The Watchlist behind others who fill the session's queue; it waits half a minute for its turn.
     check.run_check('check', 'telemetry_qml_session_check', 'Qml session crowded', 15, '--crowded')
-    # What Details and the Batch keep and say when the link ends (DE-5).
-    check.run_check('check', 'telemetry_qml_kept_details', 'Kept details', 490)
+    # What Details and the Batch keep and say when the link ends (DE-5). Most scenarios wait
+    # for a break and the connection after it: one process is too slow for all of them under a sanitizer.
+    check.run_scenarios('check', 'telemetry_qml_kept_details', 'Kept details', 490)
     # What was sent and not answered: in Problems until it is settled, and asked about before it goes again.
     check.run_check('check', 'telemetry_qml_unanswered', 'Unanswered', 100)
     # The arrays' pictures, and what sends an array to them.

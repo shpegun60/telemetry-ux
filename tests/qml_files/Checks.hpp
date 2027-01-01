@@ -131,5 +131,7 @@ const std::vector<std::pair<const char*, void (*)()>>& lookScenarios();
 // What is written to this disk, and when (disk.cpp); and a program that ends in the way argv[2] as it has given some of it to be written.
 const std::vector<std::pair<const char*, void (*)()>>& diskScenarios();
 int endsSo(int argc, char** argv);
+// What a recorder keeps (recorder.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& recordScenarios();
 } // namespace files
 #endif

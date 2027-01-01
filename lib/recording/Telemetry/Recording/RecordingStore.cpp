@@ -645,11 +645,12 @@ bool RecordingStore::reset()
     Q_EMIT changed();
     return true;
 }
-qint64 RecordingStore::slept()
+qint64 RecordingStore::sleptNs() const
 {
+    if (run_.isEmpty()) return 0;
     // The two clocks are not read in one moment: a difference of less than that is none.
-    if (const auto now = sleptNow() - sleptBefore_; now - slept_ > 10'000'000) slept_ = now;
-    return slept_;
+    const auto now = sleptNow() - sleptBefore_;
+    return now - slept_ > 10'000'000 ? now : slept_;
 }
 bool RecordingStore::beginSession(RecordedSession session)
 {

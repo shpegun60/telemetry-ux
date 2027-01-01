@@ -23,7 +23,7 @@ set(_qml
     files/JsonView.qml files/DecodedTreeView.qml trees/HouseTree.qml files/UnsavedChangesDialog.qml
     controls/IconToolButton.qml files/FileEditTools.qml details/ValueCell.qml details/GridCells.qml
     details/FoldMemory.qml trees/ColumnHeader.qml undo/UndoNotice.qml undo/UndoButtons.qml
-    controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml
+    controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml controls/SimilarHeading.qml
     device_tree/KindsMenuItem.qml controls/TypeLabel.qml device_tree/DragBadge.qml
     device_tree/DropGhost.qml LogLine.qml trees/TreeGuides.qml trees/TreeBranch.js trees/TreeKeys.js
     controls/RowMenu.qml controls/RowMenuItem.qml controls/RowMenuSeparator.qml
@@ -34,7 +34,7 @@ set(_headers
     BatchList.hpp
     controls/Clipboard.hpp controls/ToolIcon.hpp controls/PathCompletion.hpp controls/Motion.hpp
     controls/Wording.hpp
-    trees/TreeFilter.hpp trees/LazyTreeModel.hpp trees/TreeFind.hpp trees/ColumnArrangement.hpp
+    trees/TreeFilter.hpp trees/PathFind.hpp trees/LazyTreeModel.hpp trees/TreeFind.hpp trees/ColumnArrangement.hpp
     device_tree/DeviceTree.hpp device_tree/TreePreviews.hpp device_tree/TreeDrops.hpp
     details/ValueDeclarations.hpp details/EndpointDetails.hpp details/FieldActions.hpp
     details/CallActions.hpp
@@ -48,7 +48,7 @@ set(_sources
     PresentationOverlay.cpp QmlTypes.cpp
     controls/Clipboard.cpp controls/ToolIcon.cpp controls/PathCompletion.cpp controls/Motion.cpp
     controls/Wording.cpp controls/Listeners.cpp controls/Listeners.hpp controls/LeaveGuard.cpp controls/LeaveGuard.hpp
-    trees/TreeFilter.cpp trees/ColumnArrangement.cpp
+    trees/TreeFilter.cpp trees/PathFind.cpp trees/ColumnArrangement.cpp
     device_tree/DragImages.cpp device_tree/DragImages.hpp device_tree/DeviceTree.cpp
     watchlist/WatchCoverage.cpp watchlist/WatchRows.cpp watchlist/WatchValues.cpp
     plot/WatchTraces.cpp plot/TraceView.cpp plot/TraceFrame.cpp plot/FollowEdge.hpp

@@ -151,7 +151,8 @@ class EndpointDetails : public PanelFacet {
 	// (bool), `busy` is this endpoint's own Read, Apply, Execute or Call, which
 	// its button then says ("Reading..."): false while something else, a Batch,
 	// runs. Without it every `busy` is taken for its own; typedBefore (bool), the line
-	// speaks of what was typed before a break, and useTyped() puts it in.
+	// speaks of what was typed before a break, or before something else changed the device,
+	// and useTyped() puts it in; typedWaits (bool), dropTyped() leaves it out.
 	Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
 	// Words under a write's table ("Starts from the last value read."); empty
 	// on other kinds.
@@ -234,6 +235,8 @@ public:
 	// is the same one, put into the values as if typed now: nothing is sent. Default false.
 	// May still change.
 	Q_INVOKABLE virtual bool useTyped() { return false; }
+	// May still change.
+	Q_INVOKABLE virtual bool dropTyped() { return false; }
 	// The path of a `values` row in the one grammar, from the model's own
 	// pathOf(): the key ValueDeclarations::properties() takes. Default: the
 	// row's, unchanged.
@@ -251,7 +254,8 @@ public:
 Q_SIGNALS:
 	// A Read ended; `published` when its values are in the tables.
 	void readFinished(bool published);
-	// The connection is about to go and the draft still takes text: the panel
+	// The connection is about to go, or what is shown because something else has
+	// changed the device, and the draft still takes text: the panel
 	// closes the cell being typed into, so what is kept is what stands there.
 	void closing();
 };

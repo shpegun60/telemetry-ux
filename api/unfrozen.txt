@@ -11,12 +11,23 @@
 # two devices of one kind has worked with it.
 header Telemetry/UX/SameDevice.hpp
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 
 # What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
 # pulled a cable with them. Without a line of their own: `changes` and `why` in
 # operationOutcome() and batchOutcome(), setUnanswered(), callRepeatWords(), WatchTraces::setDevice() and Pause::next.
 member Telemetry Telemetry/ProblemsModel 1.0 method raiseSaid(*
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method repeatWords() -> QString
+
+# When nothing came, for a recorder of a program's own: new in 1.14.0, the client's is the first one.
+header Telemetry/Recording/RecordingPace.hpp
+
+# Finding in a list of paths: new in 1.14.0, until a program's own list has worked with it.
+type Telemetry.UX Telemetry.UX/PathFind*
+member Telemetry.UX Telemetry.UX/PathFind*
+header Telemetry/UX/PathFind.hpp
+member Telemetry.UX Telemetry.UX/PathCompletion 1.0 property similar*
+qmldir Telemetry.UX SimilarHeading *
 
 # The defaults under a table (1.4.0): no backend but the library's own answers them yet.
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int

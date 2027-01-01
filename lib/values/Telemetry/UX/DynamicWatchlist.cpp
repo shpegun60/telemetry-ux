@@ -243,6 +243,15 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	{
 		return push.active ? int(push.fields.size()) : 0;
 	}
+	// WatchFrame::periodMs of the list as it is read now: of what the device sends by its own clock
+	// that one's, which may be slower than what was asked for.
+	qint32 periodOf() const
+	{
+		const bool all = push.active && push.fields.size() == model.count();
+		if (!running || (all && push.changed))
+			return -1;
+		return !push.active || push.changed ? intervalMs : all ? push.periodMs : (std::max)(push.periodMs, intervalMs);
+	}
 
 	// Asks the device for the pushable rows, in row order, as many as one
 	// watch takes; the rest stay polled. Unchanged rows keep the watch made.
@@ -452,6 +461,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 				frame.phase = WatchCompletionPhase::Current;
 				frame.pushed = true;
 				frame.unsolicited = incoming.unasked;
+				frame.periodMs = periodOf();
 				frame.membership = membership;
 				const auto count = (std::min)(std::size_t(32), value.members.size() - at);
 				frame.count = int(count);
@@ -1288,6 +1298,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		                  : completed.kind == Portion::Kind::Batch ? WatchOperation::Batch
 		                                                           : WatchOperation::FieldRead;
 		frame.urgent = completed.urgent;
+		frame.periodMs = periodOf();
 		frame.membership = completed.membership;
 		return frame;
 	}

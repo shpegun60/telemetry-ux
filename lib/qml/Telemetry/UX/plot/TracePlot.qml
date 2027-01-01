@@ -654,12 +654,16 @@ FocusScope {
     // It is said a frame later: a host's words are true a turn after the values are plotted, and
     // what is read at once needs none.
     Timer { id: waitingWords; interval: 20; running: plot.waiting }
-    // "UTC+01:00": this PC's offset, for the time axis' tooltip.
+    // "UTC+01:00": this PC's offset at the time in view, for the time axis' tooltip; both where the clocks change in it.
     function utcOffset() {
-        const minutes = -new Date().getTimezoneOffset()
-        const sign = minutes < 0 ? "−" : "+"
-        const whole = Math.abs(minutes)
-        return "UTC" + sign + String(Math.floor(whole / 60)).padStart(2, "0") + ":" + String(whole % 60).padStart(2, "0")
+        const at = ms => {
+            const minutes = -new Date(ms).getTimezoneOffset()
+            const whole = Math.abs(minutes)
+            return "UTC" + (minutes < 0 ? "−" : "+") + String(Math.floor(whole / 60)).padStart(2, "0") + ":" + String(whole % 60).padStart(2, "0")
+        }
+        const right = view.rightUtcMs > 0 ? view.rightUtcMs : Date.now()
+        const from = at(right - here.inView * 1000), till = at(right)
+        return from === till ? till : qsTr("%1, then %2").arg(from).arg(till)
     }
     // The spans the header offers; keys 1 to 4 choose them on the graph.
     readonly property var spans: here.spanScale >= 0 ? here.longSpans.slice(here.spanScale, here.spanScale + 3).concat(here.longSpans.slice(5)) : [
@@ -2627,7 +2631,7 @@ FocusScope {
                                    : plot.recording ? qsTr("Time axis: from run start") : qsTr("Time axis: from the start of reading")
                     ToolTip.visible: hovered || visualFocus
                     ToolTip.delay: 700
-                    ToolTip.text: !view.fromStart ? qsTr("Time this PC received each reading (local time, %1)").arg(plot.utcOffset())
+                    ToolTip.text: !view.fromStart ? qsTr("Time this PC received each reading (local time, %1)").arg(ToolTip.visible ? plot.utcOffset() : "")
                                 : plot.recording ? qsTr("Time since the run started, at %1 on this PC's clock").arg(plot.clockText(view.originUtcMs))
                                                  : qsTr("Time since reading started, at %1 on this PC's clock").arg(plot.clockText(view.originUtcMs))
                     onClicked: axisMenu.popup(timeAxis, 0, -axisMenu.implicitHeight)

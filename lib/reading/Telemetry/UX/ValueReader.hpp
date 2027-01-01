@@ -59,6 +59,7 @@ public:
 	// Those of its paths the device connected now has, in its order, when they
 	// change; none while no device is connected.
 	virtual void placed(const QList<PathValue>& values) = 0;
+	// Every answer on this connection, in its order, also one with none of those values.
 	virtual void arrived(const WatchFrame& frame) = 0;
 };
 

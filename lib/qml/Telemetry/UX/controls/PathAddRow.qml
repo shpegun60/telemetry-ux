@@ -630,7 +630,7 @@ FocusScope {
                 margins: 0
                 x: field.x
                 width: Math.min(addRow.popupMaxWidth, Math.max(Type.bodyPixels * 18, field.width))
-                height: Math.min(listView.count, 8) * Type.rowHeight + topPadding + bottomPadding
+                height: Math.min(listView.count, 8) * Type.rowHeight + (completion.similar ? Type.rowHeight : 0) + topPadding + bottomPadding
                 padding: 1
                 focus: false
                 closePolicy: Popup.CloseOnPressOutsideParent
@@ -650,6 +650,14 @@ FocusScope {
                     onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    // Nothing is found: these are only near, and say so.
+                    headerPositioning: ListView.OverlayHeader
+                    header: SimilarHeading {
+                        objectName: addRow.namePrefix + "Similar"
+                        width: listView.width
+                        height: completion.similar ? Type.rowHeight : 0
+                        visible: completion.similar
+                    }
                     delegate: PathAddRowCandidate {
                         width: listView.width
                         row: addRow
@@ -701,7 +709,7 @@ FocusScope {
                     if (words.length === 0)
                         return ""
                     const parts = [words]
-                    if (!checkRow.refused && addRow.check.way && addRow.check.way.length > 0)
+                    if ((!checkRow.refused || completion.similar) && addRow.check.way && addRow.check.way.length > 0)
                         parts.push(addRow.check.way)
                     if (completion.total > completion.limit && addRow.listView.count > 0)
                         parts.push(qsTr("%L1 of %L2 shown · type more of the path").arg(addRow.listView.count).arg(completion.total))

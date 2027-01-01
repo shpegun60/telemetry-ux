@@ -493,15 +493,14 @@ void ValueReader::arrived(const WatchFrame& frame)
 		if (failure.isEmpty() || frame.phase != WatchCompletionPhase::Drained)
 			take(keyOf(*row), row->value, failure, frame.startedNs);
 	}
-	for (const auto& each : std::as_const(clients_))
-		if (std::any_of(frame.rows.cbegin(), last, [&each](const WatchFrameRow& row) { return each.keys.contains(keyOf(row)); })) {
-			frames_.append(frame);
-			lookLater();
-			break;
-		}
+	// Also one with none of theirs: that something came is news to whoever records.
+	if (std::any_of(clients_.cbegin(), clients_.cend(), [](const Client& each) { return !each.keys.isEmpty(); })) {
+		frames_.append(frame);
+		lookLater();
+	}
 }
 
-// The frames since the last turn, in their order, to everyone who has a row.
+// The frames since the last turn, in their order, to everyone who has a value here.
 void ValueReader::deliver()
 {
 	const QPointer<ValueReader> alive(this);

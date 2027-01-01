@@ -1,8 +1,8 @@
 // Details' status line (DE-3): what happened last, or what is happening, once,
 // on a line of its own under the title at every width. It keeps the height of
-// one line, a longer text takes a second, and past two the tooltip has the
-// whole. A failure has its glyph and the reason in the primary text colour. What was
-// typed before a break has a link beside it that takes it over. MIT.
+// one line, a longer text takes a second, beside links more, and past those
+// the tooltip has the whole. A failure has its glyph and the reason in the primary text colour. What was
+// typed and has no place now has two links beside it: one puts it in, one leaves it out. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -15,11 +15,16 @@ RowLayout {
     property bool warning: false
     property string tip: ""
     property bool typedBefore: false
+    property bool typedWaits: false
     signal typedTaken()
+    signal typedLeft()
     // An action that ended says its time once more in the accent.
     readonly property bool canFlash: statusTime.text.length > 0 && statusTime.fits
     readonly property bool flashing: statusFlash.running
     function flash() { statusFlash.restart() }
+
+    // A link is taller than a line of the words: the sign, the first line and the links have one middle.
+    readonly property real firstRow: typedWaits ? Math.max(statusLine.lineHeightPixels, leaveLink.implicitHeight) : statusLine.lineHeightPixels
 
     spacing: Type.spacing
     ErrorGlyph {
@@ -27,17 +32,20 @@ RowLayout {
         visible: status.failed || status.warning
         color: status.warning ? Theme.warning : Theme.error
         Layout.alignment: Qt.AlignTop
-        Layout.topMargin: Math.max(0, (statusLine.lineHeightPixels - height) / 2)
+        Layout.topMargin: Math.max(0, (status.firstRow - height) / 2)
     }
     Label {
         id: statusLine
         objectName: "endpointStatusLine"
         Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Layout.topMargin: Math.round((status.firstRow - lineHeightPixels) / 2)
         Layout.minimumHeight: Math.ceil(lineHeightPixels)
         readonly property real lineHeightPixels: statusMetrics.height
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        maximumLineCount: 2
+        // Beside the links it is narrow, and what they are about is read before one is pressed.
+        maximumLineCount: status.typedWaits ? 5 : 2
         elide: Text.ElideRight
         font.pointSize: Type.caption
         text: status.words
@@ -117,6 +125,21 @@ RowLayout {
             delay: 700
             visible: parent.hovered
             text: qsTr("As if typed now. Nothing is sent.")
+        }
+    }
+    LinkButton {
+        id: leaveLink
+        objectName: "dropTypedButton"
+        visible: status.typedWaits
+        text: qsTr("Leave it out")
+        font.pointSize: Type.caption
+        Layout.alignment: Qt.AlignTop
+        Accessible.description: qsTr("It goes from here, and stays in the Log.")
+        onClicked: status.typedLeft()
+        PlainToolTip {
+            delay: 700
+            visible: parent.hovered
+            text: qsTr("It goes from here, and stays in the Log.")
         }
     }
 }

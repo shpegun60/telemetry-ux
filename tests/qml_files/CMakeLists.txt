@@ -15,7 +15,7 @@ set(lines "${CMAKE_MATCH_1}")
 set(ofText "${CMAKE_MATCH_2}")
 configure_file(firmware.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/firmware.cpp" @ONLY)
 
-qt_add_executable(telemetry_qml_files_check main.cpp copies.cpp edges.cpp orders.cpp panels.cpp leaving.cpp writes.cpp disk.cpp looks.cpp Address.cpp Poison.cpp Checks.hpp Program.hpp Shown.hpp
+qt_add_executable(telemetry_qml_files_check main.cpp copies.cpp edges.cpp orders.cpp panels.cpp leaving.cpp writes.cpp disk.cpp looks.cpp recorder.cpp Address.cpp Poison.cpp Checks.hpp Program.hpp Shown.hpp
     "${CMAKE_CURRENT_BINARY_DIR}/firmware.cpp")
 target_link_libraries(telemetry_qml_files_check PRIVATE TelemetryUX::qml TelemetryUX::qml_recording Telemetry::qt_device_server Telemetry::modbus_server Qt6::Network Qt6::QuickControls2 Qt6::Test)
 target_include_directories(telemetry_qml_files_check PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

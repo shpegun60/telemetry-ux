@@ -263,6 +263,8 @@ void panelSaves(const QString& folder);
 void panelStops(const QString& folder);
 void panelDays(const QString& folder);
 void panelEmpties(const QString& folder);
+void panelClocks(const QString& folder);
+void panelFinds(const QString& folder);
 void panelLaid(const QString& folder);
 void panelChanges(const QString& folder);
 void panelFolds(const QString& folder);

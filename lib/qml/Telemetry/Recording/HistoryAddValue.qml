@@ -167,7 +167,11 @@ Button {
                 placeholderText: qsTr("Filter values")
                 selectByMouse: true
                 Accessible.name: qsTr("Filter the recorded values")
-                Keys.onDownPressed: list.forceActiveFocus(Qt.TabFocusReason)
+                Keys.onDownPressed: {
+                    if (list.currentIndex < 0 && list.count > 0)
+                        list.currentIndex = 0
+                    list.forceActiveFocus(Qt.TabFocusReason)
+                }
             }
             // Before a grey box is pressed in vain.
             Label {
@@ -180,12 +184,21 @@ Button {
                 font.pointSize: Type.caption
                 wrapMode: Text.Wrap
             }
+            Label {
+                objectName: "trendValuesSimilar"
+                visible: add.stage !== 1 && list.similar
+                Layout.fillWidth: true
+                leftPadding: Type.tight
+                text: qsTr("No recorded value matches. Similar:")
+                color: Theme.textSecondary
+                wrapMode: Text.Wrap
+            }
             ListView {
                 id: list
                 objectName: "trendValues"
                 visible: add.stage !== 1
                 Layout.fillWidth: true
-                Layout.preferredHeight: add.stage === 1 ? 0 : Math.min(contentHeight, Type.rowHeight * 12)
+                Layout.preferredHeight: add.stage === 1 ? 0 : Math.ceil(Math.min(contentHeight, Type.rowHeight * 12))
                 clip: true
                 // One Tab stop however many values: the arrows go through them.
                 activeFocusOnTab: true
@@ -199,18 +212,26 @@ Button {
                 cacheBuffer: 0
                 // The filter and the run the rows are of: with others the list begins at its first.
                 property string rowsOf: ""
-                readonly property var valuesNow: {
+                readonly property var valuesNow: finding.values
+                // Nothing is found, and these are only near.
+                readonly property bool similar: finding.similar
+                readonly property var finding: {
                     // Rows only while the list is shown: every change of what is
                     // plotted makes them again, and a resize fits every row's
                     // path again - work a closed list did for nothing, enough to
                     // hold the Trend's header back from folding in a narrow dock.
                     if (!values.visible)
-                        return []
-                    const words = filter.text.trim().toLowerCase()
+                        return ({ values: [], similar: false })
+                    const text = filter.text.trim()
                     // Another run's values may be read first: they are here when runs says so.
                     const runs = add.history.runs
                     const all = add.stage === 2 && runs.length > 0 ? add.history.valuesOf(add.source) : add.history.values
-                    return words.length === 0 ? all : all.filter(value => value.path.toLowerCase().indexOf(words) >= 0)
+                    // As the Device tree finds, and with the best match first.
+                    const paths = all.map(value => value.path), found = text.length === 0 ? all : PathFind.rows(paths, text).map(at => all[at])
+                    if (found.length > 0 || text.length === 0)
+                        return ({ values: found, similar: false })
+                    const near = PathFind.nearest(paths, text).map(each => all[each.at])
+                    return ({ values: near, similar: near.length > 0 })
                 }
                 HistoryRows {
                     id: valueRows
@@ -227,7 +248,8 @@ Button {
                             return
                         list.rowsOf = of
                         begin()
-                        list.currentIndex = entries.length > 0 ? 0 : -1
+                        // None of those that are only near is gone to by itself.
+                        list.currentIndex = entries.length > 0 && !list.finding.similar ? 0 : -1
                     }
                 }
                 delegate: CheckBox {

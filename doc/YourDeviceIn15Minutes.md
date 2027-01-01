@@ -12,7 +12,7 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 
 ### The archive
 
-1. Take `telemetry-ux-1.13.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+1. Take `telemetry-ux-1.14.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
 2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
@@ -394,8 +394,8 @@ afterwards. The time between is a band with its reason, *Not recorded 14:20–14
 before is safe, what was missed is lost. A device is known by its ID; one that says none is taken for the same one at the same port or address,
 and the band says that it may be another. A run that is *cut short* was not ended: the program or the computer stopped, or the disk was full to the end. All until then is there.
 
-**A silence while the device is connected is no band.** If it answers nothing for ten minutes and stays connected, the graph draws a straight line over them, and in the CSV
-the times of two rows lie ten minutes apart; nothing marks it. A long straight piece where the value never is quiet is worth a look from close by.
+**A silence while the device is connected is a band too,** *nothing came*, once it is longer than five seconds and than three readings are apart: the computer slept, or the
+program stood still. A shorter one is a straight line, and so is the time your device takes for one answer, which is its own pace. In the CSV the times of two rows lie that far apart; nothing marks it there.
 
 **A day of a week** is a press on its name under the graph. Page Up and Page Down go to the day before and after.
 
