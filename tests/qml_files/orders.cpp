@@ -504,7 +504,8 @@ void killed()
 	mine << "the settings of a person";
 	const auto latest = device + QStringLiteral("/device versions/latest") + files::settings;
 	for (; kills < of("TELEMETRY_KILLS", 40); ++kills) {
-		if (kills % 2 == 0) {
+		// Not over one of his own that no child has come to yet: then it is this that has lost it.
+		if (kills % 2 == 0 && !mine.contains(files::read(latest))) {
 			const auto tag = "a version of a person " + QByteArray::number(kills);
 			CHECK(files::write(latest, tag));
 			mine << tag;
