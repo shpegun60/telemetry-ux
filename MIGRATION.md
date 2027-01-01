@@ -12,7 +12,8 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 ## Not released yet
 
-Compatible: an application changes nothing.
+Compatible: an application changes nothing, but one that reads a Field again with `refresh()` after something else has changed the device, while
+an edit of that Field was not applied: what was typed stands over the values of that read now, and `cancelEdit()` leaves what the device holds.
 
 - **The time under a plot is a clock's on the wall, also over the day the clocks change.** All of an axis had the distance from UTC of its right end: in a recording
   from 24 to 26 October 2026 "12:00" of the first day stood at 13:00, and its day began at 01:00, an hour beside the cursor, which was right. Each mark has the distance of

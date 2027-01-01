@@ -1021,6 +1021,13 @@ void outdatedByOthers()
 			const double right = last ? last->mapToScene(QPointF(last->width(), 0)).x() : 1e9;
 			std::printf("  %d px: %d lines%s, the last link ends at %.0f\n", width, line->property("lineCount").toInt(), line->property("truncated").toBool() ? ", CUT" : "", right);
 			wrong += line->property("truncated").toBool() || right > width || !offers(bench);
+			// The sign, the first line of the words and the links stand on one line.
+			const auto middle = [](const QQuickItem* item, double height) { return item ? item->mapToScene(QPointF(0, height / 2)).y() : -1e9; };
+			const double words = middle(line, line->property("contentHeight").toDouble() / line->property("lineCount").toInt());
+			const auto* sign = visual(bench.details, "endpointStatusGlyph");
+			const double off = sign ? middle(sign, sign->height()) - words : 1e9, link = last ? middle(last, last->height()) - words : 1e9;
+			std::printf("  the sign is %.1f px under the middle of the first line, the links %.1f px\n", off, link);
+			wrong += std::abs(off) > 1 || std::abs(link) > 1;
 			if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 				bench.window->grabWindow().save(shots + QStringLiteral("/typed-%1.png").arg(width));
 		}

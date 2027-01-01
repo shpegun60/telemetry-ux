@@ -23,18 +23,23 @@ RowLayout {
     readonly property bool flashing: statusFlash.running
     function flash() { statusFlash.restart() }
 
+    // A link is taller than a line of the words: the sign, the first line and the links have one middle.
+    readonly property real firstRow: typedWaits ? Math.max(statusLine.lineHeightPixels, leaveLink.implicitHeight) : statusLine.lineHeightPixels
+
     spacing: Type.spacing
     ErrorGlyph {
         objectName: "endpointStatusGlyph"
         visible: status.failed || status.warning
         color: status.warning ? Theme.warning : Theme.error
         Layout.alignment: Qt.AlignTop
-        Layout.topMargin: Math.max(0, (statusLine.lineHeightPixels - height) / 2)
+        Layout.topMargin: Math.max(0, (status.firstRow - height) / 2)
     }
     Label {
         id: statusLine
         objectName: "endpointStatusLine"
         Layout.fillWidth: true
+        Layout.alignment: Qt.AlignTop
+        Layout.topMargin: Math.round((status.firstRow - lineHeightPixels) / 2)
         Layout.minimumHeight: Math.ceil(lineHeightPixels)
         readonly property real lineHeightPixels: statusMetrics.height
         textFormat: Text.PlainText
@@ -123,6 +128,7 @@ RowLayout {
         }
     }
     LinkButton {
+        id: leaveLink
         objectName: "dropTypedButton"
         visible: status.typedWaits
         text: qsTr("Leave it out")
