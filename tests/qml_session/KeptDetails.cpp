@@ -1415,6 +1415,71 @@ void typedOn()
 		bench.settle();
 		check("Escape over it", !cell->property("open").toBool() && bench.text("") == QLatin1String(last) && !bench.provider->editing(), bench);
 	}
+	// It was edited before the cell was opened: Escape puts that back, and not what the device holds.
+	for (const bool typed : {true, false}) {
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		auto* cell = bench.openCell("gain");
+		if (typed)
+			bench.keys("5");
+		config.gain = 9;
+		batch(bench, "control/Setpoint = 2500");
+		bench.settle();
+		QTest::keyClick(bench.window, Qt::Key_Escape);
+		bench.settle();
+		check("Escape to the edit before", !cell->property("open").toBool() && bench.text("gain", ux::ValueModel::EditorTextRole) == QStringLiteral("4.25") && bench.at("gain", Unsent).toBool() && bench.provider->canApply(), bench);
+	}
+	// The bar of an open list goes with the value, as what nobody has typed yet does, until somebody moves it.
+	for (const char* member : {"enabled", "mode"}) {
+		for (const bool moved : {false, true}) {
+			Bench bench;
+			bench.provider->setAllowMutations(true);
+			bench.pick("device/Config");
+			const bool flag = QLatin1String(member) == QLatin1String("enabled");
+			auto* cell = bench.openCell(member);
+			auto* list = visual(cell, "valueChoice");
+			CHECK(list && await([&] { return list->property("popup").value<QObject*>()->property("opened").toBool(); }, 2000));
+			const auto was = list->property("highlightedIndex").toInt();
+			if (moved)
+				QTest::keyClick(bench.window, flag ? Qt::Key_Up : Qt::Key_Down);
+			const auto bar = list->property("highlightedIndex").toInt();
+			CHECK((bar != was) == moved);
+			config.enabled = false;
+			config.mode = Mode::Run;
+			batch(bench, "control/Setpoint = 2500");
+			bench.settle();
+			if (moved) { // ... and back: the other one is what was chosen
+				config = {};
+				batch(bench, "control/Setpoint = 2600");
+				bench.settle();
+			}
+			const auto now = list->property("highlightedIndex").toInt();
+			std::printf("  %s: the bar was on %d, went to %d, is on %d; the value is on %d\n", member, was, bar, now, list->property("currentIndex").toInt());
+			QTest::keyClick(bench.window, Qt::Key_Return);
+			bench.settle();
+			const auto wanted = flag ? QStringLiteral("false") : QStringLiteral("1");
+			check(moved ? "the bar where somebody put it" : "the bar that nobody moved", !cell->property("open").toBool() && now == (moved ? bar : list->property("currentIndex").toInt()) && bench.text(member, ux::ValueModel::EditorTextRole) == wanted && bench.provider->editing() == moved, bench);
+		}
+	}
+	// A code without a name gets a row of its own in the list, and the bar stands on that.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Config");
+		auto* cell = bench.openCell("mode");
+		auto* list = visual(cell, "valueChoice");
+		for (const int code : {7, 1, 9}) {
+			config.mode = Mode(code);
+			batch(bench, "control/Setpoint = 2500");
+			bench.settle();
+			check("the bar on a code", list && list->property("highlightedIndex").toInt() == list->property("currentIndex").toInt() && list->property("currentText").toString().contains(QStringLiteral("(%1)").arg(code)), bench);
+		}
+		QTest::keyClick(bench.window, Qt::Key_Return);
+		bench.settle();
+		check("and kept", !cell->property("open").toBool() && bench.text("mode", ux::ValueModel::EditorTextRole) == QStringLiteral("9") && !bench.provider->editing(), bench);
+	}
 	// A value that goes between 0 and 1, in a struct.
 	{
 		Bench bench;

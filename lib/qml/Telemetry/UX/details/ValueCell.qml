@@ -238,7 +238,7 @@ Item {
         if (!open || draftMode)
             return
         given.overtaken = given.typed
-        if (deviceText.length > 0)
+        if (deviceText.length > 0 && !given.edited)
             startText = deviceText
     }
     // The row has another text, and not from here. Nothing typed yet, the editor has
@@ -292,6 +292,7 @@ Item {
             return false
         startText = editorText
         given.typed = given.overtaken = false
+        given.edited = deviceText.length > 0 && editorText !== deviceText
         refusal = ""
         checkError = ""
         checkPreview = ""
@@ -349,8 +350,11 @@ Item {
         // person's until it is closed, whatever the device's value does meanwhile:
         // goes past it, or through it.
         property bool typed: false
-        // What the device holds has changed since then. Escape leaves that.
+        // What the device holds has changed since then. Escape leaves that,
         property bool overtaken: false
+        // but for a row that was edited before the cell was opened: that edit is the
+        // person's too, and Escape puts it back.
+        property bool edited: false
         // One was taken, and the value from before is not back yet: whose it
         // is and how it shows, should that come later.
         property bool standing: false
@@ -1069,6 +1073,33 @@ Item {
                 valueRole: "text"
                 model: cell.options
                 currentIndex: cell.optionIndex
+                // The bar of an open list goes with the value until somebody moves
+                // it: what it stands on is what Enter takes.
+                QtObject {
+                    id: bar
+                    property bool moved: false
+                    property bool follows: false
+                    function follow() {
+                        if (cell.draftMode || moved || !choice.popup.visible)
+                            return
+                        follows = true
+                        for (let i = choice.count; i > 0 && choice.highlightedIndex !== choice.currentIndex; --i) {
+                            if (choice.highlightedIndex < choice.currentIndex)
+                                choice.incrementCurrentIndex()
+                            else
+                                choice.decrementCurrentIndex()
+                        }
+                        follows = false
+                    }
+                }
+                onHighlightedIndexChanged: {
+                    if (popup.visible && !bar.follows && highlightedIndex >= 0 && highlightedIndex !== currentIndex)
+                        bar.moved = true
+                }
+                onCurrentIndexChanged: bar.follow()
+                // A code without a name has a row of its own, and comes and goes.
+                onModelChanged: Qt.callLater(bar.follow)
+                popup.onAboutToShow: bar.moved = false
                 // A choice, the current one in bold; the device's default says
                 // so at its right in the secondary ink, and in its spoken name.
                 delegate: ItemDelegate {
