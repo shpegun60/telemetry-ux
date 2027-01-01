@@ -62,20 +62,21 @@ public:
 };
 
 // An event as C++ gives it to LogModel::post(); LogModel::record() says what
-// each is. May still change.
+// each is. May still change. Name those that there are, log.post({.source = "Pump", .text = "started"}):
+// the others are as they stand here, and no compiler has a word about them.
 struct LogEvent {
 	int severity = Severity::Info;
 	// Decides the severity where there is one.
-	std::optional<Outcome> result;
-	QString source, text, kind, path, values, key;
-	QStringList items;
+	std::optional<Outcome> result = {};
+	QString source = {}, text = {}, kind = {}, path = {}, values = {}, key = {};
+	QStringList items = {};
 	// One of several that may follow each other quickly, a slider's writes: it joins the
 	// line of the one before - the same path, the same words, less than joinedWithinMs
 	// ago, and nothing but such lines since. That line then says how many and when the
 	// last was. A refusal, a `result`, has a line of its own always.
 	bool join = false;
 	// When it happened; now, when it is not said.
-	QDateTime time;
+	QDateTime time = {};
 };
 
 class LogModel : public QAbstractListModel {
