@@ -10,6 +10,16 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Not released yet
+
+Compatible: an application changes nothing.
+
+- **The time under a plot is a clock's on the wall, also over the day the clocks change.** All of an axis had the distance from UTC of its right end: in a recording
+  from 24 to 26 October 2026 "12:00" of the first day stood at 13:00, and its day began at 01:00, an hour beside the cursor, which was right. Each mark has the distance of
+  its own time now. In the night of March 02:00 is not there, in that of October it is there twice, and a day's name leads to the day from midnight to midnight. The tip of the axis
+  says the distance at the time in view, "UTC+02:00, then UTC+01:00" over the change; it was that of today. In a saved table nothing
+  changed: its time was a clock's all along, and the seconds since the start beside it tell the two 02:30 of that night apart.
+
 ## 1.13.0, with SDK 1.5.0 (January 2027)
 
 Compatible: an application changes nothing. All that is new *may still change*.

@@ -4028,6 +4028,11 @@ int main(int argc, char** argv)
 	QStandardPaths::setTestModeEnabled(true);
 	QCoreApplication::setOrganizationName(QStringLiteral("Telemetry checks"));
 	QCoreApplication::setApplicationName(QStringLiteral("qml-recording-%1").arg(QCoreApplication::applicationPid()));
+#ifndef Q_OS_WIN
+	// A place where the clocks change, wherever this runs; on Windows it is the computer's own.
+	if (argc > 1 && std::strcmp(argv[1], "panel-clocks") == 0)
+		qputenv("TZ", "Europe/Berlin");
+#endif
 	QGuiApplication application(argc, argv);
 	// Numbers are compared as text: "20,000", also where the computer has no language of its own.
 	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
@@ -4112,6 +4117,7 @@ int main(int argc, char** argv)
 	    {"panel-stops", inFolder(panelStops)},
 	    {"panel-days", inFolder(panelDays)},
 	    {"panel-empties", inFolder(panelEmpties)},
+	    {"panel-clocks", inFolder(panelClocks)},
 	    {"panel-laid", inFolder(panelLaid)},
 	    {"panel-changes", inFolder(panelChanges)},
 	    {"panel-folds", inFolder(panelFolds)},

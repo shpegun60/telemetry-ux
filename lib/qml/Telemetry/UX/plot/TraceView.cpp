@@ -98,6 +98,50 @@ constexpr std::array<qint64, 35> timeSteps{
     15000,  30000,  60000,   120000,  300000,  600000,  900000,  1800000,  3600000,  7200000,  10800000, 21600000, 43200000,
     dayMs,  2 * dayMs, 3 * dayMs, 7 * dayMs, 14 * dayMs, 28 * dayMs, 56 * dayMs, 112 * dayMs, 364 * dayMs};
 
+// What a clock on the wall is before UTC, at a time.
+qint64 wallOffset(qint64 utcMs)
+{
+	return qint64(QDateTime::fromMSecsSinceEpoch(utcMs).offsetFromUtc()) * 1000;
+}
+
+// The times at which a clock on the wall shows a multiple of a step, within a part of time: each by the distance from UTC of
+// its own moment. Where the clocks go forward a multiple may be skipped, and where they go back be there twice.
+// each(utcMs, localMs) says with false that it is enough.
+template<class Each>
+void wallTimes(double fromMs, double toMs, qint64 step, Each&& each)
+{
+	if (step >= dayMs) {
+		// By days: where the day begins, which is not midnight where the clocks go forward at midnight.
+		const qint64 days = step / dayMs;
+		const auto dayOf = [](qint64 day) { return QDate(1970, 1, 1).addDays(day).startOfDay().toMSecsSinceEpoch(); };
+		const qint64 first = QDate(1970, 1, 1).daysTo(QDateTime::fromMSecsSinceEpoch(qint64(std::floor(fromMs))).date());
+		qint64 day = qint64(std::ceil(double(first) / double(days))) * days;
+		for (int looked = 0; looked < 1000; ++looked, day += days)
+			if (const qint64 at = dayOf(day); double(at) > toMs || (double(at) >= fromMs && !each(at, day * dayMs)))
+				return;
+		return;
+	}
+	// Clocks are changed weeks apart at the least: what is between two looks with one distance has that one.
+	constexpr qint64 look = 7 * dayMs;
+	const qint64 end = qint64(std::floor(toMs));
+	for (qint64 at = qint64(std::ceil(fromMs)); at <= end;) {
+		const qint64 offset = wallOffset(at);
+		qint64 until = std::min(at + look, end + 1);
+		if (wallOffset(until - 1) != offset) {
+			qint64 same = at;
+			for (--until; until - same > 1;) {
+				const qint64 middle = same + (until - same) / 2;
+				(wallOffset(middle) == offset ? same : until) = middle;
+			}
+		}
+		const qint64 local = at + offset;
+		for (qint64 mark = (local >= 0 ? (local + step - 1) / step : local / step) * step; mark - offset < until; mark += step)
+			if (!each(mark - offset, mark))
+				return;
+		at = until;
+	}
+}
+
 QString clockText(qint64 localMs, qint64 step)
 {
 	const auto time = QTime::fromMSecsSinceStartOfDay(int(((localMs % dayMs) + dayMs) % dayMs));
@@ -2521,9 +2565,6 @@ void TraceView::compose()
 	// This PC's clock: the anchor's UTC plus the steady clock's difference,
 	// kept in fractions of a millisecond so short spans place ticks exactly.
 	const auto utcOf = [&anchor](qint64 ns) { return double(anchor.utcMs) + double(ns - anchor.monotonicNs) / double(msNs); };
-	// The local time of the time in view, not of now.
-	const qint64 offsetMs =
-	    qint64(QDateTime::fromMSecsSinceEpoch(qint64(utcOf(right))).offsetFromUtc()) * 1000;
 	const QStringList plotted = traces_ ? traces_->plotted() : QStringList{};
 	// Numbers share the value axis; a bool or an enum has a lane.
 	QStringList numbers, lanes;
@@ -2775,10 +2816,12 @@ void TraceView::compose()
 				break;
 		}
 	} else if (anchor.monotonicNs) {
-		const double leftLocal = utcOf(left) + double(offsetMs), rightLocal = utcOf(right) + double(offsetMs);
+		const double leftMs = utcOf(left);
 		qint64 previousDay = std::numeric_limits<qint64>::min();
-		for (qint64 local = qint64(std::ceil(leftLocal / double(timeStep))) * timeStep; double(local) <= rightLocal; local += timeStep) {
-			const qreal x = std::round(area.left() + (double(local) - leftLocal) * pxPerMs) + 0.5;
+		qint64 previousAt = 0;
+		qreal written = 0; // where the label before ends
+		wallTimes(leftMs, utcOf(right), timeStep, [&](qint64 at, qint64 local) {
+			const qreal x = std::round(area.left() + (double(at) - leftMs) * pxPerMs) + 0.5;
 			painter->setPen(grid);
 			painter->drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
 			const qint64 day = local >= 0 ? local / dayMs : (local - dayMs + 1) / dayMs;
@@ -2793,7 +2836,12 @@ void TraceView::compose()
 				text += QLatin1Char('\n') + dayText(QStringLiteral("d MMM"));
 			const auto time = text.section(QLatin1Char('\n'), 0, 0), named = text.section(QLatin1Char('\n'), -1);
 			const bool wide = dated_ && metrics.horizontalAdvance(named) > metrics.horizontalAdvance(time);
-			const bool stands = timeLabel(x, text, wide ? named : time);
+			// Where an hour is there twice two marks may be closer than a step, and there is no room for the second time.
+			const bool closer = previousAt && at - previousAt < timeStep && x - (metrics.horizontalAdvance(wide ? named : time) + pad) / 2 < written;
+			const bool stands = !closer && timeLabel(x, text, wide ? named : time);
+			previousAt = at;
+			if (stands)
+				written = timeLabelRects.back().toRectF().right();
 			if (stands && dated_ && (under || timeStep >= dayMs)) {
 				// Where the day itself stands: under the time, or alone.
 				auto box = timeLabelRects.back().toRectF();
@@ -2808,9 +2856,8 @@ void TraceView::compose()
 			// One that the edge cut has said nothing: the next one says the day.
 			if (stands || !dated_)
 				previousDay = day;
-			if (++ticks > 400)
-				break;
-		}
+			return ++ticks <= 400;
+		});
 	}
 
 	// The lines: raw while two readings or fewer fall on each device pixel,

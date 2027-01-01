@@ -839,6 +839,110 @@ TelemetryWindow {
 	CHECK(good);
 }
 
+// The clocks go forward in spring and back in autumn: each mark of the axis stands where a clock on the wall said its time,
+// before the change and after it. An hour that there was not has no mark, one that there was twice has both.
+void panelClocks(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath();
+	const auto zone = QTimeZone::systemTimeZone();
+	const auto local = [](double utcMs) { return QDateTime::fromMSecsSinceEpoch(qint64(utcMs)); };
+	auto from = QDateTime(QDate(2026, 1, 15), QTime(12, 0));
+	if (!zone.nextTransition(from).atUtc.isValid()) {
+		std::printf("the clocks do not change here\n");
+		return;
+	}
+	Shown shown(R"(
+TelemetryWindow {
+    id: window
+    width: 1200; height: 420; visible: true
+    property string file
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.file }
+    TelemetryHistoryPanel { objectName: "panel"; anchors.fill: parent; history: past; paths: ["load/V0000"] }
+}
+)", {});
+	bool good = true;
+	for (int nth = 0; nth < 2; ++nth) {
+		const auto change = zone.nextTransition(from);
+		CHECK(change.atUtc.isValid());
+		from = change.atUtc.addDays(1);
+		const auto at = change.atUtc.toMSecsSinceEpoch();
+		const auto day = local(double(at)).date();
+		const auto file = QStringLiteral("clocks%1.sqlite").arg(nth);
+		CHECK(wrote(folder, file, day.addDays(-3).startOfDay().toMSecsSinceEpoch(), 7 * 86400, 60));
+		shown.window->setProperty("file", QDir(folder).filePath(file));
+		CHECK(await([&] { return shown.look().databasePath().endsWith(file) && shown.look().runs().size() == 1; }) && shown.settled());
+		auto& graph = shown.graph();
+		const int moved = change.offsetFromUtc - zone.offsetFromUtc(change.atUtc.addSecs(-1));
+		std::printf("%s: the clocks go %s\n", qPrintable(day.toString(Qt::ISODate)), moved > 0 ? "forward" : "back");
+		// As much as there is, and then less and less of it, with the change in the middle and near either end.
+		for (const double hours : {168.0, 72.0, 30.0, 24.0, 12.0, 9.0, 6.0, 3.0, 1.0, 0.3})
+			for (const double before : {0.5, 0.1, 0.9}) {
+				const double left = double(at) - hours * before * 3'600'000, right = left + hours * 3'600'000;
+				graph.showBetween(left, right);
+				QTest::qWait(60);
+				const auto area = graph.plotArea();
+				const double perPx = graph.spanSeconds() * 1000 / area.width(), begins = graph.rightUtcMs() - graph.spanSeconds() * 1000;
+				const auto labels = graph.timeLabels();
+				const auto rects = graph.timeLabelRects();
+				QStringList wrong;
+				for (qsizetype i = 0; i < labels.size(); ++i) {
+					const auto box = rects[i].toRectF();
+					const auto time = local(begins + (box.center().x() - area.left()) * perPx);
+					const auto text = labels[i].section(QLatin1Char('\n'), 0, 0);
+					// The time on the label, or the day, and how far from there it stands.
+					const auto clock = QTime::fromString(text, text.size() > 5 ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm"));
+					const auto midnight = clock.isValid() ? 0 : std::min(std::abs(time.date().startOfDay().msecsTo(time)), std::abs(time.date().addDays(1).startOfDay().msecsTo(time)));
+					const auto off = clock.isValid() ? std::abs(time.time().msecsSinceStartOfDay() - clock.msecsSinceStartOfDay()) : int(midnight);
+					if (std::min(off, 86'400'000 - off) > 2 * perPx)
+						wrong << QStringLiteral("%1 at %2").arg(labels[i].simplified(), time.toString(QStringLiteral("d MMM HH:mm:ss")));
+					if (i && box.left() < rects[i - 1].toRectF().right())
+						wrong << QStringLiteral("%1 over %2").arg(labels[i].simplified(), labels[i - 1].simplified());
+				}
+				// A day's link is the day, from midnight to midnight, and stands under a time of it.
+				const auto places = graph.dayLabels();
+				for (const auto& each : places) {
+					const auto link = each.toMap();
+					const auto under = local(begins + (link[QStringLiteral("rect")].toRectF().center().x() - area.left()) * perPx + 2 * perPx).date();
+					if (QLocale().toString(under, QStringLiteral("d MMM")) != link[QStringLiteral("text")].toString().section(QLatin1Char(' '), 0, 1) ||
+					    link[QStringLiteral("utcMs")].toDouble() != double(under.startOfDay().toMSecsSinceEpoch()) ||
+					    link[QStringLiteral("untilUtcMs")].toDouble() != double(under.addDays(1).startOfDay().toMSecsSinceEpoch()))
+						wrong << QStringLiteral("the link %1 under %2").arg(link[QStringLiteral("text")].toString(), under.toString(Qt::ISODate));
+				}
+				// By the hour every hour is there, by what a clock said at each.
+				if (hours == 9.0 || hours == 12.0) {
+					QStringList said, all;
+					for (const auto& label : labels)
+						said << label.section(QLatin1Char('\n'), 0, 0);
+					for (qint64 hour = qint64(std::ceil(begins / 3'600'000)) * 3'600'000; double(hour) <= graph.rightUtcMs(); hour += 3'600'000)
+						all << local(double(hour)).toString(QStringLiteral("HH:mm"));
+					// The edge may cut the first and the last.
+					const auto inside = all.join(QLatin1Char(' ')), seen = said.join(QLatin1Char(' '));
+					if (said.size() < all.size() - 2 || !inside.contains(seen))
+						wrong << QStringLiteral("the hours are %1, and the axis has %2").arg(inside, seen);
+				}
+				if (!wrong.isEmpty() || (hours == 9.0 && before == 0.5))
+					std::printf("  %g h, %g of them before: %s%s\n", hours, before, qPrintable(labels.join(QStringLiteral(" | ")).replace(QLatin1Char('\n'), QLatin1Char(' '))),
+					            wrong.isEmpty() ? "" : qPrintable(QStringLiteral("\n    WRONG: ") + wrong.join(QStringLiteral("; "))));
+				good = good && wrong.isEmpty() && !labels.isEmpty();
+			}
+		shown.picture(nth ? "clocks-autumn" : "clocks-spring");
+		// The axis says how far from UTC the time in view is, and both where the clocks change in it.
+		const auto distance = [&](double left, double right) {
+			graph.showBetween(left, right);
+			QTest::qWait(60);
+			QVariant said;
+			CHECK(QMetaObject::invokeMethod(shown.find("historyPlot"), "utcOffset", Q_RETURN_ARG(QVariant, said)));
+			return said.toString();
+		};
+		const auto words = [&](qint64 utcMs) { return QStringLiteral("UTC") + local(double(utcMs)).toOffsetFromUtc(local(double(utcMs)).offsetFromUtc()).toString(Qt::ISODate).right(6).replace(QLatin1Char('-'), QChar(0x2212)); };
+		constexpr double hour = 3'600'000;
+		const auto before = distance(double(at) - 30 * hour, double(at) - 6 * hour), over = distance(double(at) - 6 * hour, double(at) + 6 * hour), after = distance(double(at) + 6 * hour, double(at) + 30 * hour);
+		std::printf("  the axis: %s; %s; %s\n", qPrintable(before), qPrintable(over), qPrintable(after));
+		good = good && before == words(at - 1) && after == words(at) && over == QStringLiteral("%1, then %2").arg(before, after) && before != after;
+	}
+	CHECK(good);
+}
+
 // A value of an earlier run laid over this one: both from their start by themselves, for by the clock they are days apart, and a
 // line says so with the way back. With the last of them the axis goes back, but not where a person has chosen it since.
 void panelLaid(const QString& root)
