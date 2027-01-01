@@ -225,7 +225,11 @@ static void independentFieldsAndRefusal()
 	CHECK(!b.busy() && b.connected() && c.connected());
 	CHECK(b.refresh() && c.refresh());
 	h.pump();
-	CHECK(scalar(b.values(), "limit") == QStringLiteral("77"));
+	// What was typed stands over what this read brought, until it is left out (ID-2).
+	CHECK(b.editing() && scalar(b.values(), "limit") == QStringLiteral("22"));
+	CHECK(b.values()->data(member(b.values(), "limit"), ValueModel::NoteRole).toString() == QStringLiteral("Not applied \u00b7 device holds 77"));
+	b.cancelEdit();
+	CHECK(!b.editing() && scalar(b.values(), "limit") == QStringLiteral("77") && device.writes == writes + 1);
 }
 
 static void exactAndOwnedValues()
