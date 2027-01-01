@@ -45,7 +45,8 @@ holds, the copy, and what was kept of the device's.
 | `look-not` | not without an ID, not of another device, not a third time, not where it takes more than ten seconds or a piece of it 0.3 s; stopped by whatever a person opens, and by *Cancel* |
 | `look-goodbye` | the session taken away by whoever hears of it, while the file is read and as it is judged |
 | `look-readers` | twelve ways to read values, the library's and the program's own, there before the connection or begun in the middle: counted at the other end of the line, no piece of the file is asked for while one of them reads. Where nobody does it is read |
-| `look-late` | a line that is slower than before the write, or stops answering: the button, or ten seconds and no more, and the button's time is of this line; a file that the device never keeps |
+| `look-late` | a line that is slower than before the write, or stops answering: the button, or ten seconds and no more; a file that the device never keeps |
+| `look-times` | what that button says, by answers of given times: a time that holds, what it took before the write, or none. No clock is asked |
 | `disk-later`, `disk-first`, `disk-refuses`, `disk-ends` | what is kept on this computer while the disk is busy: this thread waits for none of it, what is known is known at once, no byte goes to the device before the old file is on the disk, whatever comes meanwhile; a disk that refuses; a program that ends in that moment, 96 times in six ways: all of it is there, and none stands. One that did would be ended by the check |
 | `copy-kept` | *Make it your copy*: what a person had there and never sent is kept, once; and one is taken as its tab shows it |
 | `folder-beside` | a person's copy of the device's folder beside it, and the device gets another name |

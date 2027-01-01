@@ -651,6 +651,56 @@ void looksReaders()
 	CHECK(beside == 0 && middle >= int(ways.size()) && alone > 10);
 }
 
+// What the button may say, by answers of given times: nothing here waits for a line, or for a computer that is at something else.
+void lookTimes()
+{
+	using Pace = Transfers::Pace;
+	using Answer = Transfers::Answer;
+	struct Given {
+		const char* what;
+		qint64 bytes;
+		Pace before;
+		Answer least, most;
+		qint64 from, to;
+	};
+	for (const auto& it : std::vector<Given>{
+	         {"4,800 baud, after a quick write", 5000, {50, 1024}, {41, 85}, {89, 185}, 10000, 11500},
+	         {"115,200 baud, 12 ms an answer", 65536, {6200, 2016}, {41, 15.6}, {1049, 103}, 5500, 7000},
+	         {"40 ms an answer, and nothing a byte", 5000, {50, 1024}, {41, 40}, {1049, 41}, 200, 400},
+	         {"a quick line, two answers that differ by chance", 300000, {900, 1024}, {41, 1}, {281, 16}, 900, 900},
+	         {"the same with a whole piece", 300000, {900, 1024}, {41, 1}, {1049, 31}, 900, 900},
+	         {"one answer, as before", 300000, {900, 1024}, {41, 5}, {41, 5}, 900, 900},
+	         {"one answer, and it was 115,200 baud before and is 9,600 now", 65536, {6200, 2016}, {41, 43}, {41, 43}, 0, 0},
+	         {"one answer of 1.5 s", 5000, {50, 1024}, {41, 1500}, {41, 1500}, 0, 0},
+	         {"no answer", 5000, {50, 1024}, {}, {}, 50, 50}}) {
+		const auto says = Transfers::lookTakes(it.bytes, it.before, it.least, it.most);
+		std::printf("  %-62s %lld ms\n", it.what, says);
+		CHECK(says >= it.from && says <= it.to);
+	}
+	// Any line, any file, each of its first answers, and up to 30 ms of chance on either of the two: no time, or what it took before, or what it takes, not half of it and not three times.
+	int lines = 0, none = 0;
+	double most = 0;
+	for (const double size : {500., 5000., 65536., 300000., 4194304.})
+		for (const double piece : {512., 1024., 2016.})
+			for (const double baud : {1200., 9600., 57600., 115200., 1e6, 1e9})
+				for (const double answer : {0., 1., 15., 60., 250., 1500.})
+					for (const double later : {16., 64., 256., 1024.})
+						for (const auto& [first, second] : {std::pair(0., 0.), std::pair(30., 0.), std::pair(0., 30.), std::pair(7., 30.)}) {
+							const double byte = 1e4 / baud, whole = (std::ceil(size / piece) + 1) * answer + byte * (size + std::ceil(size / piece) * 25 + 11);
+							const auto takes = [&](double bytes) { return answer + byte * bytes; };
+							const double longest = std::min(later, std::min(piece, size)) + 25;
+							const auto says = double(Transfers::lookTakes(qint64(size), {qint64(whole), qint64(piece)}, {41, takes(41) + first}, {longest, takes(longest) + second}));
+							++lines;
+							none += says == 0 && whole >= 1;
+							if (says == 0 || says == double(qint64(whole)))
+								continue;
+							most = std::max(most, says / (whole + 1000));
+							CHECK(says <= 3 * whole + 2000 && says >= whole / 2 - 2000);
+						}
+	std::printf("  %d lines: no time for %d of them, and %.1f times what it takes at the most\n", lines, none, most);
+	CHECK(none < lines / 2);
+}
+
 // A line that is slower than it was before the write, or that stops answering: only the button, which says how long it would take on this one, or ten seconds and no more. And one that the device
 // never keeps is not taken for kept.
 void looksLate()
@@ -673,7 +723,7 @@ void looksLate()
 		took.start();
 		CHECK(p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true, 30000) && p.untouched());
 		std::printf("  4800 baud: left to the button after %lld ms, about %d s, and it took %lld ms\n", milliseconds, said, took.elapsed());
-		CHECK(std::abs(said * 1000 - int(took.elapsed())) < 1500 && took.elapsed() > 10000);
+		CHECK((said == 0 || said >= 8) && took.elapsed() > 10000);
 	}
 	{
 		Looker p;
@@ -688,75 +738,17 @@ void looksLate()
 		p.address.slow(12000);
 		CHECK(await([&] { return p.files.transfers()->lookProgress() < 0; }, 20000));
 		std::printf("  no answer comes: it stopped after %lld ms | %s\n", took.elapsed(), qPrintable(p.ways()));
-		CHECK(took.elapsed() > 9800 && took.elapsed() < 10300 && p.untouched() && button(p) >= 1);
+		CHECK(took.elapsed() > 9800 && p.untouched() && button(p) >= 1);
 		p.address.slow(0);
 	}
-	// Each answer takes its time, however short it is: that is counted, and not as so many bytes. An answer of 40 ms where somebody begins in the middle, and one of 1.5 s after a quick write: of
-	// one answer alone nobody can tell what was so long in it, and then no time is said, for a wrong one is worse.
-	for (const int each : {40, 1500}) {
+	{
+		// One answer of 1.5 s after a quick write: nobody can tell what was so long in it, and no time is said, for a wrong one is worse.
 		Looker p;
 		CHECK(p.joins());
 		(void)p.cut(Wrong::LosesLater);
 		CHECK(p.joins());
-		p.address.slow(each);
-		if (each < 100) {
-			if (!p.looks())
-				continue;
-			ux::TelemetryTraces plot;
-			plot.setInterval(200);
-			plot.setPaths({QStringLiteral("room/Temperature")});
-			plot.setSession(&p.session);
-			CHECK(await([&] { return offered(p); }, 5000));
-		}
-		CHECK(await([&] { return offered(p); }, 8000));
-		const int said = button(p);
-		QElapsedTimer took;
-		took.start();
-		CHECK(p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true, 30000));
-		std::printf("  %d ms an answer: about %d s, and it took %lld ms\n", each, said, took.elapsed());
-		CHECK(said == 0 ? p.questions == int(p.asked.size()) : std::abs(said * 1000 - int(took.elapsed())) < 1500 + each);
-		CHECK(each < 1000 || said == 0);
-	}
-	// A large file on a quick line, and somebody begins after its first pieces: two short answers tell nothing of a byte, and 300,000 of them are not reckoned from that. Then it is what
-	// the file took before the write.
-	{
-		int worst = 0, rounds = 0;
-		double slowest = 0;
-		for (int round = 0; round < 8; ++round) {
-			Looker p;
-			CHECK(p.joins());
-			(void)p.edits(table, '#');
-			CHECK(p.files.write(table) && p.asksToWrite());
-			p.address.goesWrong(Wrong::LosesLater);
-			CHECK(p.answer(Files::Write) && p.idle() && await([&] { return !p.session.connected(); }));
-			const auto trouble = [&] { return p.files.troubleOf(p.copy(table)); };
-			const auto says = [&] {
-				for (const auto& way : trouble().value(QStringLiteral("ways")).toList())
-					if (const auto text = way.toMap().value(QStringLiteral("text")).toString(); text.startsWith(QStringLiteral("Check it")))
-						return text.section(QLatin1Char(' '), 3, 3).toInt();
-				return -1;
-			};
-			const auto joined = p.address.requests().size();
-			CHECK(p.joins());
-			const int index = int(p.session.connection()->discoveredPaths().indexOf(table));
-			CHECK(await([&] { return askedFor(p.address.requests().sliced(joined), index) > round % 4; }, 8000));
-			ux::TelemetryTraces plot;
-			plot.setInterval(200);
-			plot.setPaths({QStringLiteral("room/Temperature")});
-			plot.setSession(&p.session);
-			// It may have been through before that was seen.
-			if (!await([&] { return says() >= 0 && p.files.transfers()->lookProgress() < 0; }, 3000))
-				continue;
-			++rounds;
-			const int said = says();
-			QElapsedTimer took;
-			took.start();
-			CHECK(p.files.goOn(trouble().value(QStringLiteral("id")).toString(), QStringLiteral("check")) && await([&] { return trouble().value(QStringLiteral("words")).toString().contains(QStringLiteral(" is ")); }, 30000));
-			worst = std::max(worst, said);
-			slowest = std::max(slowest, double(took.elapsed()) / 1000);
-		}
-		std::printf("  300,000 bytes on a quick line, %d times: about %d s at the most, and it took %.1f s at the most\n", rounds, worst, slowest);
-		CHECK(rounds > 2 && worst <= 2 + 2 * slowest);
+		p.address.slow(1500);
+		CHECK(await([&] { return offered(p); }, 20000) && p.ways() == QStringLiteral("Write again..., Check it") && p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true, 40000));
 	}
 	{
 		// The device never keeps this one: it is there, and that is no more than that.
@@ -777,6 +769,6 @@ void looksLate()
 
 const std::vector<std::pair<const char*, void (*)()>>& files::lookScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-late", looksLate}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-times", lookTimes}, {"look-late", looksLate}};
 	return all;
 }

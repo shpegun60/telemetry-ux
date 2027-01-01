@@ -353,6 +353,11 @@ public:
 		QString why{};
 	};
 	bool look(const QString& path, int fileIndex, qulonglong size, Pace before, std::function<bool()> free, std::function<void(const Look&)> done);
+	// The takesMs of a file of so many bytes: by the shortest and the longest answer that came, as they are on the line, 0 bytes for none. May still change.
+	struct Answer {
+		double bytes = 0, ms = 0;
+	};
+	static qint64 lookTakes(qint64 bytes, Pace before, Answer least, Answer most);
 	// How many requests of it are on their way: one or none.
 	int lookPending() const;
 	void stopLook();

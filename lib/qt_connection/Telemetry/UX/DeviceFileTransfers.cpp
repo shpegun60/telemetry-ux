@@ -1407,6 +1407,23 @@ int DeviceFileTransfers::lookPending() const
 	return looking_ && (looking_->job->reader->inFlight() || (looking_->probe && !looking_->probe->over)) ? 1 : 0;
 }
 
+qint64 DeviceFileTransfers::lookTakes(qint64 bytes, Pace before, Answer least, Answer most)
+{
+	if (least.bytes <= 0)
+		return before.took;
+	// Each answer takes its time, however short it is, and each byte. Two answers differ by chance as well, by some 30 ms on a busy computer, and that is multiplied by how much larger the
+	// file is than what they differ by: so it holds where that makes no second, or not the half of it.
+	const double size = double(bytes), pieces = std::ceil(size / double(std::max<qint64>(before.piece, 1))), more = most.bytes - least.bytes;
+	if (more > 0) {
+		const double byte = std::max(0.0, (most.ms - least.ms) / more), answer = std::max(0.0, least.ms - byte * least.bytes);
+		const double takes = (pieces + 1) * answer + byte * (size + pieces * readBytes + statBytes) + 1, chance = 30 * size / more;
+		if (chance <= 1000 || takes >= 2 * chance)
+			return qint64(takes);
+	}
+	// Else it is what it took before, unless the line is another one by now.
+	return least.ms > double(before.took) * least.bytes / std::max(size, 1.0) + 20 ? 0 : before.took;
+}
+
 void DeviceFileTransfers::lookStep()
 {
 	if (!looking_)
@@ -1429,18 +1446,7 @@ void DeviceFileTransfers::lookStep()
 		return;
 	}
 	const auto piece = std::min<qint64>(std::max<qint64>(0, qint64(job.size) - job.device.size()), at.before.piece > 0 ? at.before.piece : qint64(files::maxReplyBytes));
-	// All of it would take so long: each answer its time, however short it is, and each byte. Two answers of nearly one length differ by chance, so what a byte takes is known by some hundred of
-	// them more, or where a few more make a difference that no computer makes. Else it is what it took before, unless the line is another one by now; then nobody knows.
-	const auto late = [&] {
-		const double size = double(job.size), pieces = std::ceil(size / double(std::max<qint64>(at.before.piece, 1)));
-		double takes = double(at.before.took) * msNs;
-		if (at.mostBytes - at.fewBytes >= 200 || at.mostNs - at.fewNs >= 50.0 * msNs) {
-			const double byte = std::max(0.0, (at.mostNs - at.fewNs) / (at.mostBytes - at.fewBytes)), answer = std::max(0.0, at.fewNs - byte * at.fewBytes);
-			takes = (pieces + 1) * answer + byte * (size + pieces * readBytes + statBytes) + msNs;
-		} else if (at.fewNs > takes * at.fewBytes / std::max(size, 1.0) + 20.0 * msNs)
-			takes = 0;
-		looked(Look{.late = true, .takesMs = qint64(takes / msNs)});
-	};
+	const auto late = [&] { looked(Look{.late = true, .takesMs = lookTakes(qint64(job.size), at.before, {at.fewBytes, at.fewNs / msNs}, {at.mostBytes, at.mostNs / msNs})}); };
 	// By itself no longer than that, whatever it is waiting for.
 	if (!at.pressed && elapsed >= lookMostMs)
 		return late();
