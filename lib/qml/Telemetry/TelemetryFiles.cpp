@@ -253,7 +253,7 @@ TelemetryFiles::TelemetryFiles(TelemetrySession& session, TelemetryLog& log, boo
 	connect(log_.problems(), &ProblemsModel::fixAsked, this, &TelemetryFiles::tryAgain);
 	connect(log_.problems(), &ProblemsModel::alsoAsked, this, [this](const QString& key) {
 		if (const auto ways = raised_.contains(key) ? troubleAt(idOf(key)).ways : QList<std::pair<QString, QString>>{}; ways.size() > 1)
-			(void)pressed([this, id = idOf(key), way = ways[1].first] { return goOn(id, way); });
+			(void)pressed(idOf(key), [this, id = idOf(key), way = ways[1].first] { return goOn(id, way); });
 	});
 	// After a break everything else has its turn first: who it is, its list. And a program that asks by itself every two seconds or more often has been seen by then.
 	checkSoon_.setSingleShot(true);
@@ -412,7 +412,7 @@ DeviceFileTransfers* TelemetryFiles::transfers()
 		transfers_->setMayOpen([this](const QString&, const QString& file) { return mayOpen(file); });
 		transfers_->setBeforeReplace([this](const QString& id, const QString& file) { return keepEarlier(id, file); });
 		transfers_->setBeforeWrite([this](const QString& id, const QString& file, const QString& path, const QByteArray& device) { return keepBefore(id, file, path, device); });
-		transfers_->setWriteAgain([this](const QString& id) { return writing_.contains(id) ? std::optional(pressed([this, id] { return writeAgain(id); })) : std::nullopt; });
+		transfers_->setWriteAgain([this](const QString& id) { return writing_.contains(id) ? std::optional(pressed(id, [this, id] { return writeAgain(id); })) : std::nullopt; });
 		connect(transfers_.get(), &DeviceFileTransfers::finished, this, &TelemetryFiles::ended);
 		connect(transfers_.get(), &DeviceFileTransfers::allowChangesChanged, this, [this] {
 			const QPointer<TelemetryFiles> alive(this);
@@ -493,8 +493,9 @@ TelemetryFiles::Listed TelemetryFiles::find(const QString& path) const
 bool TelemetryFiles::refuse(const QString& why)
 {
 	const QPointer<TelemetryFiles> alive(this);
+	// Pressed again and again it is one line that counts.
 	if (!why.isEmpty() && says_)
-		log_.error(why, tr("Files"));
+		log_.lines()->post({.severity = Severity::Error, .source = tr("Files"), .text = why, .join = true});
 	if (!alive)
 		return false;
 	refusal_ = why;
@@ -503,13 +504,15 @@ bool TelemetryFiles::refuse(const QString& why)
 }
 
 // In a list of problems or of transfers, where nobody hears what a call answers: it asks, or begins, or says why not.
-bool TelemetryFiles::pressed(const std::function<bool()>& way)
+bool TelemetryFiles::pressed(const QString& id, const std::function<bool()>& way)
 {
 	const QPointer<TelemetryFiles> alive(this);
+	const auto at = writing_.constFind(id);
+	const auto copy = at == writing_.cend() ? QString{} : copyNow(*at);
 	(void)refuse({});
 	const bool begun = alive && way();
 	if (alive && !begun && !refusal_.isEmpty())
-		Q_EMIT refused(refusal_);
+		Q_EMIT refused(refusal_, copy);
 	return begun;
 }
 
@@ -2528,7 +2531,7 @@ void TelemetryFiles::tryAgain(const QString& key)
 		return;
 	if (writing_.contains(idOf(key))) {
 		if (const auto ways = troubleAt(idOf(key)).ways; !ways.isEmpty())
-			(void)pressed([this, id = idOf(key), way = ways[0].first] { return goOn(id, way); });
+			(void)pressed(idOf(key), [this, id = idOf(key), way = ways[0].first] { return goOn(id, way); });
 		return;
 	}
 	const int row = transfers_->rowOfId(idOf(key));

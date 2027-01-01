@@ -189,6 +189,18 @@ void joined()
 	log.post(alone);
 	turn();
 	CHECK(log.count() == 11);
+	// A press that comes to nothing, again and again: nobody was asked, so it is no refusal of the device's, and one line counts them.
+	LogEvent press;
+	press.severity = Severity::Error;
+	press.source = QStringLiteral("Files");
+	press.text = QStringLiteral("plan.csv was not written: changes to the device are locked.");
+	press.join = true;
+	for (int each = 0; each < 10; ++each) {
+		press.time = noon.addSecs(140 + each);
+		log.post(press);
+	}
+	turn();
+	CHECK(log.count() == 12 && log.errorCount() == 3 && line(log, 0) == QStringLiteral("plan.csv was not written: changes to the device are locked. 10 times, last at 12:02:29"));
 }
 
 // An operation is told once: when its outcome is known, also when its line stood there under way (F9).

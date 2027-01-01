@@ -92,6 +92,8 @@ ThemedPane {
                  : whole ? qsTr("%1 Tried %L2 times.").arg(said).arg(tries) : qsTr("%1, tried %L2 times.").arg(said).arg(tries)
         }
         property bool asks: false
+        // A press asks, here or by the host's own hand: then its words say so.
+        readonly property bool dots: asks || !!transfersPane.transfers && transfersPane.transfers.asksFirst === true
         function writeAgain(row, overwrite) {
             if (asks)
                 transfersPane.writeAgainRequested(transfersPane.transfers.idAt(row), overwrite)
@@ -358,7 +360,7 @@ ThemedPane {
                         id: retryLink
                         objectName: "deviceFileTransferRetry"
                         visible: transferRow.tryAgain
-                        text: qsTr("Try again")
+                        text: transferRow.upload && own.dots ? qsTr("Try again…") : qsTr("Try again")
                         Accessible.name: qsTr("Try %1 again").arg(transferRow.name)
                         enabled: transferRow.permitted
                         Accessible.description: enabled ? "" : qsTr("Changes to the device are locked.")
@@ -370,7 +372,8 @@ ThemedPane {
                         id: writeLink
                         objectName: "deviceFileTransferWriteAnyway"
                         visible: transferRow.writeAnyway
-                        text: transferRow.outcome === transfersPane.outcomePartial ? qsTr("Write again") : qsTr("Write anyway")
+                        text: transferRow.outcome === transfersPane.outcomePartial ? (own.dots ? qsTr("Write again…") : qsTr("Write again"))
+                                                                                   : own.dots ? qsTr("Write anyway…") : qsTr("Write anyway")
                         Accessible.name: transferRow.outcome === transfersPane.outcomePartial
                                          ? qsTr("Write %1 to the device again").arg(transferRow.name)
                                          : qsTr("Write %1 to the device anyway").arg(transferRow.name)

@@ -1354,7 +1354,7 @@ void writes()
 	CHECK(await([&] { return !shown.item("filesQuestionCancel"); }));
 	// It says so still, over the file and in Transfers; and there a press asks, and sends nothing.
 	std::printf("  %s\n", qPrintable(shown.text("fileTrouble", "words")));
-	CHECK(shown.text("fileTrouble", "words").contains(QStringLiteral("part old, part new")) && !shown.item("fileTabsNotice") && shown.item("deviceFileTransferWriteAnyway"));
+	CHECK(shown.text("fileTrouble", "words").contains(QStringLiteral("part old, part new")) && !shown.item("fileTabsNotice") && shown.text("deviceFileTransferWriteAnyway") == QStringLiteral("Write again\u2026"));
 	shown.picture(QStringLiteral("write-after"));
 	const auto sent = shown.address.written();
 	shown.click("deviceFileTransferWriteAnyway");

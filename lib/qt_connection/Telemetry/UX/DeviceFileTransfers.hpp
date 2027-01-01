@@ -65,6 +65,8 @@ class DeviceFileTransfers final : public QAbstractListModel {
 	// end, for a file part old, part new helps nobody. Downloads change nothing there and go on.
 	// May still change.
 	Q_PROPERTY(bool allowChanges READ allowChanges WRITE setAllowChanges NOTIFY allowChangesChanged)
+	// retry() of an upload asks a person before anything is written, setWriteAgain(): a button for it ends in "…". May still change.
+	Q_PROPERTY(bool asksFirst READ asksFirst CONSTANT)
 public:
 	enum class State {
 		Waiting,
@@ -330,6 +332,7 @@ public:
 	// written here. Without a value it is no upload of the host's, and is tried again as any. May still change.
 	using WriteAgain = std::function<std::optional<bool>(const QString& id)>;
 	void setWriteAgain(WriteAgain again) { writeAgain_ = std::move(again); }
+	bool asksFirst() const { return !!writeAgain_; }
 	// upload() of bytes that the caller has read: they go, whatever stands in localFile by then. May still change.
 	int uploadBytes(const QString& path, int fileIndex, const QString& localFile, const QByteArray& bytes, const QString& deviceFolder, bool overwrite, QObject* viewer);
 	// The largest piece that a file is written in to the device that is connected, 0 without one: each is there whole or not at all. May still change.

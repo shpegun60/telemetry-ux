@@ -635,7 +635,7 @@ ThemedPane {
         function onFolderChanged() { own.wake() }
         function onUsedChanged() { own.wake() }
         // Pressed among the problems or in a list of transfers.
-        function onRefused(why) { notice.say(why, "", null, { failed: true }) }
+        function onRefused(why, copy) { notice.say(why, "", null, { failed: true }) }
         // Not replaced after all. And what became of a write that was ordered here, where no list is on show that has it.
         function onFinished(path, problem) {
             if (problem.length > 0)

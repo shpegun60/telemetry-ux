@@ -275,7 +275,8 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 	};
 
 	for (auto& event : events) {
-		const bool joins = event.join;
+		// What was answered with a refusal has a line of its own always.
+		const bool joins = event.join, answered = event.result.has_value();
 		auto entry = entryOf(std::move(event));
 
 		std::ptrdiff_t place = -1;
@@ -316,7 +317,7 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 				continue;
 			}
 		}
-		if (joins && entry.severity < Severity::Error) {
+		if (joins && (entry.severity < Severity::Error || !answered)) {
 			for (std::ptrdiff_t at = 0; at < std::min<std::ptrdiff_t>(std::ssize(fresh) + lines, joinedAcross); ++at) {
 				const auto& there = entryAt(at);
 				// What happened in between keeps its place: only other lines of the

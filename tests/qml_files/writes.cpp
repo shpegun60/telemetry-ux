@@ -995,7 +995,11 @@ void writeRefused()
 	QStringList said;
 	Writer p;
 	CHECK(p.joins());
-	QObject::connect(&p.files, &Files::refused, &p.files, [&](const QString& why) { said << why; });
+	const auto its = p.copy(plan);
+	QObject::connect(&p.files, &Files::refused, &p.files, [&](const QString& why, const QString& copy) {
+		said << why;
+		CHECK(copy == its);
+	});
 	// From its first line to its last, so that it is part old, part new.
 	const auto mine = p.edits(plan, '#').replace("20.5", "20.4");
 	CHECK(files::write(p.copy(plan), mine));
@@ -1027,6 +1031,13 @@ void writeRefused()
 	CHECK(p.closes() && p.joins() && files::sees(p.files, p.copy(plan), [&] { return p.troubles().value(0).contains(QStringLiteral("is part old, part new")); }));
 	p.files.transfers()->setAllowChanges(false);
 	presses("locked", QStringLiteral("changes to the device are locked"), 3);
+	// Pressed again and again it is one line of the log that counts.
+	const auto before = lines(p.session.log()).size();
+	for (int press = 0; press < 10; ++press)
+		p.presses();
+	QTest::qWait(20);
+	std::printf("  %s\n", qPrintable(lines(p.session.log()).value(0)));
+	CHECK(lines(p.session.log()).size() <= before + 1 && lines(p.session.log()).value(0).contains(QStringLiteral("changes to the device are locked. 1")) && lines(p.session.log()).value(0).contains(QStringLiteral(" times, last at ")));
 	p.files.transfers()->setAllowChanges(true);
 	said.clear();
 	p.presses();

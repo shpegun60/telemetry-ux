@@ -233,8 +233,9 @@ Q_SIGNALS:
 	void opening(const QString& path, const QString& file, const QString& view, bool beside);
 	// A file that a call here took has come to its end; problem is "" when it went well.
 	void finished(const QString& path, const QString& problem);
-	// A way on that was pressed among the problems, or in a list of transfers, came to nothing: why, a sentence. Whoever calls a function here hears that from it, and from `problem`.
-	void refused(const QString& why);
+	// A way on that was pressed among the problems, or in a list of transfers, came to nothing: why, a sentence; and the place of the copy that it was about. Whoever calls a
+	// function here hears that from it, and from `problem`.
+	void refused(const QString& why, const QString& copy);
 	// The device has another firmware than the one its copied descriptor is from; or it is another device, where it does not say which one it is. That copy is kept as a device version:
 	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
 	void otherFirmware(const QVariantMap& facts);
@@ -432,7 +433,7 @@ private:
 	// All that waits.
 	void drop(const QString& why);
 	bool refuse(const QString& why);
-	bool pressed(const std::function<bool()>& way);
+	bool pressed(const QString& id, const std::function<bool()>& way);
 	void tell();
 	Wanted takeQuestion();
 	void connectionChanged();
