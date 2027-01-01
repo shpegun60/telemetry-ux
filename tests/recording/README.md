@@ -1,6 +1,6 @@
 # Recordings
 
-[`run.py`](run.py) builds the store's, the reader's, the size, the reader-against-the-book and the tables' checks against the installed
+[`run.py`](run.py) builds the store's, the reader's, the size, the reader-against-the-book, the tables' and the ends' checks against the installed
 component `recording`, with no device and no window:
 
 ```sh
@@ -30,6 +30,11 @@ characters, written as one session and read back by the catalogue, whole; every 
 session listed however few values the catalogue may bring, one session's values by
 themselves, a path in every run, and the bounds of each; one reader for many consumers with lanes and
 cancelling; a file removed under it; names past Windows' 260 characters.
+
+`EndsCheck.cpp`: a program that calls `exit()` in the first moments of a recording, or of reading one, ends. SQLite's
+driver is in the program before the thread that uses it begins, and that thread has ended before the statics have gone:
+both are asked for certain. And 120 such programs end, one that stands by the handle that the check has of it. On Windows
+one writer in a hundred and one reader in thirty stood.
 
 `SizeCheck.cpp`: what a recording costs on disk. It writes recordings shaped like the
 emulator's (`RealisticRecording.hpp`: the measured mixture of batches of 3, 32, 21, 22

@@ -1,5 +1,6 @@
 // Recording storage. No SDK, QML, provider or transport dependency. MIT.
 #include "RecordingStore.hpp"
+#include "RecordingThreads.hpp"
 
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -559,6 +560,15 @@ struct RecordingStore::Shared {
     Progress progress;
     bool stop = false, destroying = false, notified = false, readyPending = false, finishedPending = false;
     QString stopReason;
+    // Nobody is there to stop it any more.
+    void abandon()
+    {
+        QMutexLocker lock(&mutex);
+        destroying = true;
+        stop = true;
+        stopReason = QStringLiteral("owner destroyed before explicit stop");
+        wake.wakeOne();
+    }
     // Under the mutex: another item finds a place in the queue, by count and by bytes.
     bool room(qint64 bytes) const
     {
@@ -570,14 +580,8 @@ struct RecordingStore::Shared {
 RecordingStore::RecordingStore(QObject* parent) : QObject(parent), state_(std::make_shared<Shared>()) {}
 RecordingStore::~RecordingStore()
 {
-    {
-        QMutexLocker lock(&state_->mutex);
-        state_->destroying = true;
-        state_->stop = true;
-        state_->stopReason = QStringLiteral("owner destroyed before explicit stop");
-        state_->wake.wakeOne();
-    }
-    if (thread_) { thread_->wait(); delete thread_; }
+    state_->abandon();
+    detail::end(thread_);
 }
 RecordingStore::Progress RecordingStore::progress() const
 {
@@ -594,7 +598,7 @@ bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
     Q_ASSERT(QThread::currentThread() == thread());
     // A run that is over has only its thread's exit left: waited for, not refused.
     if (thread_ && thread_->isRunning() && !over(progress().state)) return false;
-    if (thread_) { thread_->wait(); delete thread_; thread_ = nullptr; }
+    detail::end(thread_);
     auto next = std::make_shared<Shared>();
     next->limits = limits;
     const auto uuid = QUuid::fromString(context.runId);
@@ -628,7 +632,7 @@ bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
     state_ = next;
     next->progress.state = State::Starting;
     thread_ = QThread::create([this, next, context = std::move(context)]() mutable { worker(next, std::move(context)); });
-    thread_->start();
+    detail::begin(thread_, [next] { next->abandon(); });
     Q_EMIT changed();
     return true;
 }
@@ -638,7 +642,7 @@ bool RecordingStore::reset()
     const auto state = progress().state;
     if ((thread_ && thread_->isRunning() && !over(state)) ||
         (state != State::Idle && state != State::Finished && state != State::Failed)) return false;
-    if (thread_) { thread_->wait(); delete thread_; thread_ = nullptr; }
+    detail::end(thread_);
     // A notification still queued for the old run finds another state_ and stops.
     state_ = std::make_shared<Shared>();
     widths_.clear();

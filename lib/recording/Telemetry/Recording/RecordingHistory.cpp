@@ -2,6 +2,7 @@
 #include "RecordingHistory.hpp"
 #include "LocalPath.hpp"
 #include "RecordingSql.hpp"
+#include "RecordingThreads.hpp"
 #include "RecordingTable.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
@@ -603,9 +604,10 @@ auto rowKey(const QVariantList& row) { return std::tuple(row[0].toLongLong(), ro
 // order and the limit. Bound as page() binds it; historyStatements() asks the same text.
 const QString& pageTail()
 {
-    static const QString tail = QStringLiteral(
-        ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?");
-    return tail;
+    // Never deleted: a static object that is would be made under a lock that exit() holds (RecordingThreads.hpp).
+    static const auto* const tail = new QString(QStringLiteral(
+        ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?"));
+    return *tail;
 }
 // A page of the range after a key. The samples' statement is held to [first, last] of the
 // series and is not run when that is empty (a value silent for most of the run costs nothing
@@ -995,19 +997,22 @@ struct HistoryReader::Shared {
     bool stop = false;
     int idleCloseMs = HistoryReader::defaultIdleCloseMs;
     Statistics statistics;
+    // Nobody is there any more to hear of it.
+    void abandon()
+    {
+        QMutexLocker lock(&mutex);
+        stop = true;
+        for (const auto& job : queue) job->cancelled.store(true, std::memory_order_relaxed);
+        if (running) running->cancelled.store(true, std::memory_order_relaxed);
+        wake.wakeOne();
+    }
 };
 
 HistoryReader::HistoryReader(QObject* parent) : QObject(parent), shared_(std::make_shared<Shared>()) {}
 HistoryReader::~HistoryReader()
 {
-    {
-        QMutexLocker lock(&shared_->mutex);
-        shared_->stop = true;
-        for (const auto& job : shared_->queue) job->cancelled.store(true, std::memory_order_relaxed);
-        if (shared_->running) shared_->running->cancelled.store(true, std::memory_order_relaxed);
-        shared_->wake.wakeOne();
-    }
-    if (thread_) { thread_->wait(); delete thread_; }
+    shared_->abandon();
+    detail::end(thread_);
     // Results posted to consumers that are still there, and not yet run, are dropped
     // with this reader. That is legal teardown (an owning consumer's reader goes in
     // its destructor, while the consumer is still a live pointer), so never fatal: it
@@ -1132,7 +1137,7 @@ quint64 HistoryReader::enqueue(QObject* consumer, std::shared_ptr<Job> job, Deli
     if (!thread_) {
         thread_ = QThread::create([shared = shared_, this] { run(shared, this); });
         thread_->setObjectName(QStringLiteral("history-reader"));
-        thread_->start();
+        detail::begin(thread_, [shared = shared_] { shared->abandon(); });
     }
     if (replaced) dropped(replaced, true);
     return job->token;

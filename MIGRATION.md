@@ -20,6 +20,8 @@ Compatible: an application changes nothing.
 - **A break of a recording is as long as nothing came.** It was counted from the last request, also from one that came back without a value: of a device that stopped answering, whose connection is given up after half a minute, the list said
   "1.9 s, no connection" for a hole of 34, and after a night that cost the connection "0 s". Now it is counted, and its band drawn, from the last value to the next one, in recordings that are there already too. In code it is
   `HistoryRun::firstValueNs` and `lastValueNs` (*may still change*).
+- **A program that calls `exit()` ends, and its recording is whole.** In the first tenth of a second of its first recording, or of reading one, it could stand for ever on Windows: one end of a hundred there. A return from `main()` and
+  `Qt.quit()` never had that. The thread is told to end now and waited for, ten seconds at the most, so what was read before is in the file. What it needs the first time is made before it begins, which takes 4 ms, once.
 
 ## 1.14.0, with SDK 1.5.0 (January 2027)
 
