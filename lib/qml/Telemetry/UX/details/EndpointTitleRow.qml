@@ -54,10 +54,10 @@ Item {
     // buttons stay meanwhile, and it is Apply that says what is going on.
     readonly property bool applying: panel.providerBusy && panel.selectedCategory === 1
         && draftOf.length > 0 && draftOf === panel.selection
-    // A Command or a Service with its start values is not sent beside what was typed before
-    // a break: that is put in first, or a value typed.
+    // A Command or a Service with its start values is not sent beside what was typed for it:
+    // that is put in first or left out, or a value typed.
     readonly property bool typedWaits: panel.statusInfo.typedBefore === true
-    readonly property string typedFirst: qsTr("Put in what was typed before the break, or type a value. As it stands it has its start values.")
+    readonly property string typedFirst: qsTr("Put in what was typed, leave it out, or type a value. As it stands it has its start values.")
     readonly property bool drafting: ownActions && fieldShown && (panel.editing || applying || inputRefused)
     // The endpoint edited when the provider was last free.
     property string draftOf: ""

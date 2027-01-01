@@ -462,6 +462,9 @@ public:
 	// What was typed before the break (detailsStatus().typedBefore) put in as if typed now;
 	// nothing is sent. May still change.
 	bool useTyped();
+	// It is left out (detailsStatus().typedWaits): the Log has it, and a call is as it starts.
+	// May still change.
+	bool dropTyped();
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a

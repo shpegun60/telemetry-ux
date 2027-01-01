@@ -535,6 +535,8 @@ struct DynamicConfiguratorProvider::Impl {
 		// When it was sent and not answered; "" while it never was, or the
 		// device refused it.
 		QString sentAt;
+		// Something else changed the device over it: the Field is read again before it can be applied.
+		bool outdated = false;
 		bool isEmpty() const { return typed.isEmpty(); }
 	} waiting;
 	// The one read after a refused Apply runs, which the status line does not
@@ -827,14 +829,50 @@ struct DynamicConfiguratorProvider::Impl {
 	// DE-5: what Details keeps of the picked endpoint when the link ends. The
 	// session takes its schema, its tree and its views with it, so all of this
 	// is this program's own.
-	// What was typed before the break, on a device that does not say which one it is:
-	// beside what this one holds, until a person takes it over (useTyped).
+	// What was typed and has no place now, until a person takes it over or leaves it out
+	// (useTyped, dropTyped): typed before the break, on a device that does not say which one
+	// it is, and shown beside what this one holds; or the arguments of a call that something
+	// else has outdated by changing the device.
 	struct TypedBefore {
 		QHash<QString, QString> texts;
 		QString sentAt, line; // when it was sent and not answered; as the Log writes it
 		DeviceSaid who;
+		bool outdated = false; // on this connection, and not by a break
+		bool held = false;     // a Field's: the device holds all of it, by the last read
 	};
 	std::optional<TypedBefore> typedBefore;
+	// Something else changes the device, and the view goes with what is typed in it. A Field's
+	// edits wait for its next read, and a call's arguments are offered.
+	void outdate()
+	{
+		if (category == 1) {
+			if (!state->view.editing() || busy()) {
+				holdTexts();
+				return;
+			}
+			// What was read is held since the edit began: the table has the typed texts now.
+			waiting.typed = values.unsentTexts();
+			waiting.shown = only(values.shownTexts(), waiting.typed);
+			waiting.sentAt.clear();
+			waiting.outdated = true;
+			applyRefused = false;
+			return;
+		}
+		if (busy() || category == 0)
+			return;
+		const auto changed = changedTexts();
+		// What went out from here has its line in the Log.
+		if (!requestChanged() || changed.isEmpty() || (sentHere() && wentOut(changed)))
+			return;
+		if (!typedBefore)
+			typedBefore.emplace().outdated = true;
+		if (typedBefore->outdated)
+			typedBefore->who = who;
+		typedBefore->texts.insert(changed);
+		auto all = values.texts();
+		all.insert(typedBefore->texts);
+		typedBefore->line = values.callLine(all);
+	}
 	struct Kept {
 		QString device, at; // the descriptor's fingerprint; when the link ended
 		DeviceSaid who;
@@ -1063,7 +1101,7 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 	// What was typed for a device and never sent, and has no place now: each value once in
 	// the Log, with whose it was.
-	void tellLeft(const DeviceSaid& whose, int of, const QString& path, const QString& values, const QString& sentAt = {})
+	void tellLeft(const DeviceSaid& whose, int of, const QString& path, const QString& values, const QString& sentAt = {}, bool outdated = false)
 	{
 		auto from = whose.words(), here = who.words();
 		// Two boards of one kind have one name as a rule: their IDs tell them apart.
@@ -1075,7 +1113,8 @@ struct DynamicConfiguratorProvider::Impl {
 			here = both(who);
 		}
 		const auto kind = of == 1 ? QStringLiteral("value") : of == 2 ? QStringLiteral("command") : QStringLiteral("service");
-		const auto text = !sentAt.isEmpty()                 ? from.isEmpty() ? said("sent %1 before the break, no answer").arg(sentAt)
+		const auto text = outdated                          ? said("typed and not sent")
+		                  : !sentAt.isEmpty()               ? from.isEmpty() ? said("sent %1 before the break, no answer").arg(sentAt)
 		                                                                     : said("sent to %1 at %2, no answer").arg(from, sentAt)
 		                  : from.isEmpty()                  ? said("typed before the break and not sent")
 		                  : here.isEmpty() || here == from ? said("typed for %1 and not sent").arg(from)
@@ -1103,7 +1142,7 @@ struct DynamicConfiguratorProvider::Impl {
 			return;
 		// A call's own line says all of it, but for what lies in a struct or an array.
 		if (of != 1 && !nested(typed.line)) {
-			tellLeft(typed.who, of, path, typed.line);
+			tellLeft(typed.who, of, path, typed.line, {}, typed.outdated);
 			return;
 		}
 		constexpr int most = 8, joined = 64;
@@ -1111,7 +1150,7 @@ struct DynamicConfiguratorProvider::Impl {
 		paths.sort();
 		const auto one = [&](const QString& at) { return QStringLiteral("= ") + left.value(at); };
 		for (const auto& at : std::as_const(paths).first(std::min<qsizetype>(most, paths.size())))
-			tellLeft(typed.who, of, path + memberSuffix(at), one(at), typed.sentAt);
+			tellLeft(typed.who, of, path + memberSuffix(at), one(at), typed.sentAt, typed.outdated);
 		if (paths.size() <= most)
 			return;
 		QStringList rest;
@@ -1119,7 +1158,7 @@ struct DynamicConfiguratorProvider::Impl {
 			rest << paths[i] + QLatin1Char(' ') + one(paths[i]);
 		if (paths.size() > most + joined)
 			rest << QStringLiteral("\u2026");
-		tellLeft(typed.who, of, path, said("and %L1 more: %2").arg(paths.size() - most).arg(rest.join(QStringLiteral(", "))), typed.sentAt);
+		tellLeft(typed.who, of, path, said("and %L1 more: %2").arg(paths.size() - most).arg(rest.join(QStringLiteral(", "))), typed.sentAt, typed.outdated);
 	}
 	// callLine() names a struct and an array by a mark alone.
 	static bool nested(const QString& line) { return line.contains(QChar(0x2026)); }
@@ -1184,6 +1223,9 @@ struct DynamicConfiguratorProvider::Impl {
 			auto texts = from.category == 1 ? from.waiting.typed : from.changed;
 			if (!texts.isEmpty())
 				typedBefore = TypedBefore{std::move(texts), from.category == 1 ? from.waiting.sentAt : QString{}, from.typedLine, from.who};
+			// A call without an answer may have run: "Not executed yet" would deny what Problems says.
+			if (from.category != 1 && from.onItsWay != DynamicViewState::Action::None && !from.said.text.isEmpty())
+				finished(said("%1 · this device does not say which one it is").arg(from.said.text), from.said.failed, from.said.tip, true);
 			if (from.category != 1 || !info().value(QStringLiteral("readable"), true).toBool() || !q->refresh())
 				notify();
 			return;
@@ -1214,6 +1256,12 @@ struct DynamicConfiguratorProvider::Impl {
 		updating = false;
 		if (from.category != 1 || !info().value(QStringLiteral("readable"), true).toBool() || !q->refresh())
 			notify();
+	}
+	// The request on show takes values: one that something else has outdated is made anew, at
+	// its start values. A Field needs none.
+	bool prepared()
+	{
+		return category == 1 || (state->view.editing() && !state->staleData) || (q->selectEndpoint(selectedIndex) && state->view.editing());
 	}
 	// Typed texts put back into a request, through the editor as typing does.
 	void putTexts(const QHash<QString, QString>& texts)
@@ -2821,6 +2869,10 @@ struct DynamicConfiguratorProvider::Impl {
 						valuesKept = values.rowCount() > 0 && !values.shape();
 						heldValues.clear();
 						changedSince = false;
+						if (typedBefore)
+							typedBefore->held = std::all_of(typedBefore->texts.keyValueBegin(), typedBefore->texts.keyValueEnd(), [this](const auto& text) {
+								return values.data(values.indexOfPath(text.first), ValueModel::EditorTextRole).toString() == text.second;
+							});
 					}
 					responses.resetServiceResponse(state->view);
 					values.dropUpdate();
@@ -3400,7 +3452,7 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 		if (p->state) {
 			p->state->losing = [weak = std::weak_ptr(p)] {
 				if (const auto held = weak.lock())
-					held->holdTexts();
+					held->outdate();
 			};
 			p->state->closing = [weak = std::weak_ptr(p)] {
 				if (const auto held = weak.lock())
@@ -7501,15 +7553,21 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		const auto what = p.category != 1 && !Impl::nested(typed.line) ? typed.line
 		                  : typed.texts.size() == 1 ? typed.texts.cbegin().value()
 		                                            : said("%L1 values").arg(typed.texts.size());
-		auto out = line((typed.sentAt.isEmpty() ? said("Typed before the break: %1 · this device does not say which one it is").arg(what)
-		                                        : said("Sent %1 before the break, no answer: %2 · this device does not say which one it is")
-		                                              .arg(typed.sentAt, what)),
+		const auto which = typed.held ? said("%1 · this device holds it, and does not say which one it is")
+		                              : said("%1 · this device does not say which one it is");
+		auto out = line(typed.outdated           ? said("Typed and not sent: %1 · something else has changed the device since").arg(what)
+		                : typed.sentAt.isEmpty() ? which.arg(said("Typed before the break: %1").arg(what))
+		                                         : which.arg(said("Sent %1 before the break, no answer: %2").arg(typed.sentAt, what)),
 		                false, {}, true);
-		// Where a value takes it: a Field that was read, a request that is not outdated.
-		out.insert(QStringLiteral("typedBefore"), p.selectable() && (p.category == 1 ? p.state->view.snapshotInfo().ready
-		                                                                             : p.state->view.editing() && !p.state->staleData));
+		// Where a value takes it: a Field that was read and has another one, a request, prepared anew if need be.
+		out.insert(QStringLiteral("typedBefore"), p.selectable() && (p.category != 1 || (p.state->view.snapshotInfo().ready && !typed.held)));
+		out.insert(QStringLiteral("typedWaits"), p.selectable());
 		return out;
 	}
+	if (p.category == 1 && p.waiting.outdated)
+		return line(p.waiting.typed.size() == 1 ? said("Edited, not applied · 1 change · something else has changed the device since: Read, then Apply")
+		                                        : said("Edited, not applied · %L1 changes · something else has changed the device since: Read, then Apply").arg(p.waiting.typed.size()),
+		            false, {}, true);
 	// A refused Apply's draft, kept as it was: the refusal, said once (WL-9
 	// C4); and what was typed, until a read says what the device holds.
 	if (p.category == 1 && editing() && (p.applyRefused || !p.waiting.isEmpty())) {
@@ -7648,6 +7706,7 @@ bool DynamicConfiguratorProvider::refresh()
 	}
 	state->action = DynamicViewState::Action::Read;
 	state->staleData = false;
+	p->waiting.outdated = false;
 	state->submittedSession = state->view.session();
 	state->sequence = submitted.handle.sequence;
 	state->eventReported = false;
@@ -7711,7 +7770,7 @@ void DynamicConfiguratorProvider::cancelEdit()
 bool DynamicConfiguratorProvider::useTyped()
 {
 	auto p = d;
-	if (!detailsStatus().value(QStringLiteral("typedBefore")).toBool())
+	if (!detailsStatus().value(QStringLiteral("typedBefore")).toBool() || !p->prepared())
 		return false;
 	const auto typed = std::exchange(p->typedBefore, std::nullopt);
 	auto left = typed->texts;
@@ -7726,6 +7785,19 @@ bool DynamicConfiguratorProvider::useTyped()
 	p->settleEdit(changed);
 	// One that no value took is in the Log.
 	p->tellTyped(*typed, p->category, p->selection, left);
+	if (p->publishLogged())
+		p->notify();
+	return true;
+}
+
+bool DynamicConfiguratorProvider::dropTyped()
+{
+	auto p = d;
+	if (!detailsStatus().value(QStringLiteral("typedWaits")).toBool())
+		return false;
+	p->leaveTyped();
+	// A call is as it starts then, and can be sent.
+	(void)p->prepared();
 	if (p->publishLogged())
 		p->notify();
 	return true;

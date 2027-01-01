@@ -938,6 +938,7 @@ member Telemetry.UX Telemetry.UX/DragImages 1.0 method directory() -> QString
 member Telemetry.UX Telemetry.UX/DragImages 1.0 method nextPath() -> QString
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method closeValue()
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method defaultsUnder(row: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method path(row: QString) -> QString
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method replyProperties(row: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method resetDefaultsUnder(row: QString) -> int

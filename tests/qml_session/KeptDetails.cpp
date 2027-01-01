@@ -973,6 +973,204 @@ void batchStays()
 }
 } // namespace
 
+// Something else changes the device over what is typed: a Batch, or a Command from another place. Nothing goes without a
+// word: the arguments of a call are offered, a Field's edits wait for its next read, and no typed text is said to be read.
+void outdatedByOthers()
+{
+	unsigned wrong = 0;
+	const auto check = [&](const char* what, bool right, Bench& bench) {
+		std::printf("%s %s: \"%s\"; Log: %s\n", right ? "ok " : "BAD", what, qPrintable(bench.status()), qPrintable(logged(bench).filter(QStringLiteral("sent")).join(QStringLiteral(" | "))));
+		wrong += !right;
+	};
+	const auto batch = [](Bench& bench) {
+		auto& provider = *bench.provider;
+		CHECK(await([&] { return provider.batchSupported(); }));
+		provider.setAllowMutations(true);
+		(void)provider.clearBatch();
+		CHECK(provider.addBatchPaths({QStringLiteral("control/Setpoint = 2500")}).value(QStringLiteral("refused")).toList().isEmpty());
+		const auto before = writes;
+		CHECK(provider.executeBatch());
+		bench.settle();
+		CHECK(await([&] { return !provider.batchPending(); }) && writes == before + 1);
+		calm(bench.window);
+	};
+	const auto editor = [](Bench& bench, const char* path) { return bench.text(path, ux::ValueModel::EditorTextRole); };
+	const auto push = [](Bench& bench, const char* name) {
+		auto* button = visual(bench.details, name);
+		if (!button || !button->isVisible() || !button->isEnabled())
+			return false;
+		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+		bench.settle();
+		return true;
+	};
+	const auto offers = [](Bench& bench) { return visual(bench.details, "useTypedButton") && visual(bench.details, "dropTypedButton"); };
+	// A Command's arguments, put in again and sent.
+	{
+		Bench bench;
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		bench.type("times", "7");
+		batch(bench);
+		check("the arguments are offered", bench.status() == QStringLiteral("Typed and not sent: (2000, 7) \u00b7 something else has changed the device since") && offers(bench) && !bench.provider->canExecute() && bench.provider->selectionRequiresDiscard(), bench);
+		// All of it is read at every width, and both links are there.
+		for (const int width : {320, 480, 900}) {
+			bench.window->resize(width, 900);
+			calm(bench.window);
+			auto* line = visual(bench.details, "endpointStatusLine");
+			auto* last = visual(bench.details, "dropTypedButton");
+			const double right = last ? last->mapToScene(QPointF(last->width(), 0)).x() : 1e9;
+			std::printf("  %d px: %d lines%s, the last link ends at %.0f\n", width, line->property("lineCount").toInt(), line->property("truncated").toBool() ? ", CUT" : "", right);
+			wrong += line->property("truncated").toBool() || right > width || !offers(bench);
+			if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+				bench.window->grabWindow().save(shots + QStringLiteral("/typed-%1.png").arg(width));
+		}
+		// Another change meanwhile takes nothing of it.
+		batch(bench);
+		check("and after another change", bench.status().contains(QStringLiteral("(2000, 7)")), bench);
+		check("put in", push(bench, "useTypedButton") && editor(bench, "rate") == QStringLiteral("2000") && editor(bench, "times") == QStringLiteral("7") && !offers(bench) && bench.provider->canExecute() && logged(bench).filter(QStringLiteral("not sent")).isEmpty(), bench);
+		check("sent", push(bench, "executeButton") && starts == 1 && startedAt == 2000, bench);
+		// It went out: something else that changes the device offers nothing of it.
+		batch(bench);
+		check("nothing of what was sent", !offers(bench) && !bench.status().contains(QStringLiteral("not sent")), bench);
+	}
+	// Left out: in the Log, once, and the Command is as it starts.
+	{
+		Bench bench;
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		batch(bench);
+		check("left out", push(bench, "dropTypedButton") && !offers(bench) && editor(bench, "rate") == QStringLiteral("0") && bench.provider->canExecute() && logged(bench).filter(QStringLiteral("(2000, 0)")).size() == 1 &&
+		                      logged(bench).filter(QStringLiteral("typed and not sent")).size() == 1 && !bench.provider->selectionRequiresDiscard(), bench);
+	}
+	// Something else is picked: in the Log.
+	{
+		Bench bench;
+		bench.pick("control/Scale");
+		bench.type("value", "3");
+		batch(bench);
+		check("a Service's", bench.status().startsWith(QStringLiteral("Typed and not sent: (3, 0)")) && offers(bench), bench);
+		bench.pick("control/Start");
+		check("another one is picked", logged(bench).filter(QStringLiteral("typed and not sent")).filter(QStringLiteral("(3, 0)")).size() == 1 && !offers(bench), bench);
+	}
+	// A Field's edit is not what was read: it says so, waits for the next read and is applied after that.
+	{
+		Bench bench;
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		batch(bench);
+		check("an edit", bench.status().startsWith(QStringLiteral("Edited, not applied \u00b7 1 change \u00b7 something else has changed the device since")) && bench.text("gain", Note) == QStringLiteral("Not applied \u00b7 last read 1.5") && bench.at("gain", Unsent).toBool() &&
+		                     bench.text("enabled") == QStringLiteral("true") && bench.provider->editing() && !bench.provider->canApply() && !bench.pressable("applyButton") && bench.pressable("refreshButton"), bench);
+		config.enabled = false;
+		check("read again", push(bench, "refreshButton") && editor(bench, "gain") == QStringLiteral("4.25") && editor(bench, "enabled") == QStringLiteral("false") && bench.text("gain", Note) == QStringLiteral("Not applied \u00b7 device holds 1.5") && bench.status() == QStringLiteral("Edited, not applied \u00b7 1 change"), bench);
+		check("applied", push(bench, "applyButton") && config.gain == 4.25F && !config.enabled, bench);
+	}
+	{
+		Bench bench;
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		batch(bench);
+		bench.provider->cancelEdit();
+		calm(bench.window);
+		check("an edit cancelled", bench.text("gain") == QStringLiteral("1.5") && !bench.provider->editing() && !bench.at("gain", Unsent).toBool(), bench);
+	}
+	// Over a break with the same device the arguments are back as they were typed.
+	{
+		Bench bench;
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		batch(bench);
+		bench.cut();
+		bench.open(bench.address);
+		check("after a break, too", editor(bench, "rate") == QStringLiteral("2000") && !offers(bench), bench);
+	}
+	// What a break had left waiting and what was typed since are one line, and one line in the Log.
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		bench.cut();
+		bench.open(bench.address);
+		bench.provider->setAllowMutations(true);
+		bench.type("times", "7");
+		batch(bench);
+		check("both in one line", bench.status() == QStringLiteral("Typed before the break: (2000, 7) \u00b7 this device does not say which one it is") && offers(bench), bench);
+		check("both put in", push(bench, "useTypedButton") && editor(bench, "rate") == QStringLiteral("2000") && editor(bench, "times") == QStringLiteral("7"), bench);
+	}
+	CHECK(wrong == 0);
+}
+
+// The line of Details, what Problems keeps account of and what a question asks are of one thing and say one thing of it:
+// over a break with a device that does not say which one it is, which is where they could differ. And there is a no.
+void oneStory()
+{
+	unsigned wrong = 0;
+	const auto push = [](Bench& bench, const char* name) {
+		auto* button = visual(bench.details, name);
+		if (!button || !button->isVisible())
+			return false;
+		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint());
+		bench.settle();
+		return true;
+	};
+	const auto problems = [](Bench& bench) {
+		QStringList out;
+		auto* model = bench.session->log()->problems();
+		for (int row = 0; row < model->rowCount(); ++row)
+			out << model->index(row, 0).data(ux::ProblemsModel::TextRole).toString();
+		return out;
+	};
+	const auto check = [&](const char* what, bool right, Bench& bench) {
+		std::printf("%s %s: \"%s\"; Problems: %s\n", right ? "ok " : "BAD", what, qPrintable(bench.status()), qPrintable(problems(bench).join(QStringLiteral(" | "))));
+		wrong += !right;
+	};
+	// A Command that may have run.
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		onCall = bench.cutter();
+		CHECK(bench.provider->executeCommand());
+		bench.gone();
+		onCall = {};
+		bench.open(bench.address);
+		check("a Command without an answer", says(bench.status(), "Unknown: sent #, no answer. The device may have executed it \u00b7 this device does not say which one it is") && problems(bench).size() == 1 &&
+		                                         problems(bench)[0].contains(QStringLiteral("control/Start (2000, 0), the reply was lost, and it may have run")), bench);
+		bench.provider->setAllowMutations(true);
+		bench.type("rate", "2000");
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		check("sent again", bench.status().startsWith(QStringLiteral("Executed")) && problems(bench).isEmpty(), bench);
+	}
+	// A write that arrived: there is nothing to put in, and nobody says that it did not arrive.
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Setpoint");
+		bench.type("", "2000");
+		onWrite = bench.cutter();
+		CHECK(bench.provider->apply());
+		bench.gone();
+		onWrite = {};
+		bench.open(bench.address);
+		check("a write the device holds", says(bench.status(), "Sent # before the break, no answer: 2000 \u00b7 this device holds it, and does not say which one it is") && !visual(bench.details, "useTypedButton") &&
+		                                      visual(bench.details, "dropTypedButton"), bench);
+		check("left out", push(bench, "dropTypedButton") && says(bench.status(), "Read #*") && bench.text("") == QStringLiteral("2000"), bench);
+	}
+	// One that did not arrive: put in or left out.
+	for (const bool puts : {true, false}) {
+		Bench bench(nullptr);
+		bench.pick("control/Setpoint");
+		bench.type("", "2000");
+		bench.cut();
+		bench.open(bench.address);
+		bench.provider->setAllowMutations(true);
+		calm(bench.window);
+		const auto* name = puts ? "useTypedButton" : "dropTypedButton";
+		check(name, push(bench, name) && bench.text("", ux::ValueModel::EditorTextRole) == (puts ? QStringLiteral("2000") : QStringLiteral("1000")) && bench.provider->editing() == puts && !visual(bench.details, "dropTypedButton") &&
+		                logged(bench).filter(QStringLiteral("= 2000")).size() == (puts ? 0 : 1) && writes == 0, bench);
+	}
+	CHECK(wrong == 0);
+}
+
 int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
@@ -991,7 +1189,8 @@ int main(int argc, char** argv)
 	    {"the-curve", theCurve},             {"the-curve-not-read", theCurveNotRead},
 	    {"breaks-again", breaksAgain},       {"picked-on-connect", pickedOnConnect},
 	    {"same-name", sameName},             {"host-swaps", hostSwaps},
-	    {"left-in-the-log", leftInTheLog},
+	    {"left-in-the-log", leftInTheLog}, {"outdated-by-others", outdatedByOthers},
+	    {"one-story", oneStory},
 	    {"old-calls", oldCalls},
 	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

@@ -2303,7 +2303,9 @@ ThemedPane {
                     warning: !past && panel.statusInfo.warning === true
                     tip: typeof panel.statusInfo.tip === "string" ? panel.statusInfo.tip : ""
                     typedBefore: !past && panel.statusInfo.typedBefore === true && typeof panel.details.useTyped === "function"
+                    typedWaits: !past && panel.statusInfo.typedWaits === true && typeof panel.details.dropTyped === "function"
                     onTypedTaken: panel.details.useTyped()
+                    onTypedLeft: panel.details.dropTyped()
                 }
                 // What it is, under what happened (the news first), where the
                 // table leaves no room beside it.

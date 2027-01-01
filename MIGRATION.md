@@ -19,6 +19,13 @@ Compatible: an application changes nothing.
   its own time now. In the night of March 02:00 is not there, in that of October it is there twice, and a day's name leads to the day from midnight to midnight. The tip of the axis
   says the distance at the time in view, "UTC+02:00, then UTC+01:00" over the change; it was that of today. In a saved table nothing
   changed: its time was a clock's all along, and the seconds since the start beside it tell the two 02:30 of that night apart.
+- **What you typed stays yours when something else changes the device.** A Batch, or a Command from another place, took the arguments typed for a Command or a Service without a word, and
+  a Field's edit, not applied, stood in the table like a value that was read. *Details* says it now: "Typed and not sent: (2000, 7) · something else has changed the device since", with *Put it in*, and of an edit
+  "Read, then Apply": it waits for that read and stands over what the device holds.
+- ***Leave it out*, beside *Put it in*.** What was typed before a break, on a device that does not say which one it is, went only by being put in or by another value. Left out it is in the Log, and the
+  Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
+- After a break a Command that had no answer said "Not executed yet" on a device without an ID, while Problems said that it may have run. Both say the same now; and where the device
+  holds what was sent, *Details* says that, in place of offering it once more.
 
 ## 1.13.0, with SDK 1.5.0 (January 2027)
 
