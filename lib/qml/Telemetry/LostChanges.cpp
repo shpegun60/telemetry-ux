@@ -304,7 +304,7 @@ void LostChanges::look()
 			put(Lost(lost));
 			continue;
 		}
-		if (lost.device.reading || lost.byId || here_.reading || lost.device.id.isEmpty() || lost.device.id == here_.id || lost.device.name != here_.name)
+		if (lost.device.reading || lost.byId || here_.reading || lost.device.id.isEmpty() || lost.device.id == here_.id || lost.device.shown() != here_.shown())
 			continue;
 		lost.byId = true;
 		put(Lost(lost));

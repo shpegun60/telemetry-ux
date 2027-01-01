@@ -11,6 +11,7 @@
 # two devices of one kind has worked with it.
 header Telemetry/UX/SameDevice.hpp
 header Telemetry/UX/DeviceHere.hpp
+header Telemetry/UX/DeviceNames.hpp
 member Telemetry Telemetry/TelemetrySession 1.0 property shownName*
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool

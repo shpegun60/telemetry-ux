@@ -120,6 +120,11 @@ where, and leaves once that device is back and was read again, the Log then sayi
 settles nothing (`does-not-say`); a lost read is not there (`a-read`). Nothing is ever sent again by itself.
 `TELEMETRY_SHOTS=<folder>` keeps the question.
 
+What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
+changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, and why is said
+(`refused`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost (`two-writers`); in a session the log, the words and the sign, another program's name at
+the next connection, and the folder, which keeps the device's own (`called-here`); a device that keeps its name is called by that (`its-own`); no ID, no name, and a name never says which device it is (`never-the-device`).
+
 Where Details' parts stand (`telemetry_qml_details_places`, DE-3): the buttons, the
 facts and the first row at the same place in every state, at 700 and 1,100 px and in
 the Batch's pane; the same three buttons there while the device has a write; nothing in

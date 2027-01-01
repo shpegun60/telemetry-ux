@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'support'))
 from installed import ROOT, Installed
 from one_name import outside
+from own_names import LIST, unguarded
 
 EXAMPLE = ROOT / 'examples/qml_session'
 # Where the name that the device says is the right one.
@@ -25,6 +26,11 @@ with Installed(__doc__) as check:
     past = outside(ROOT, ['lib'], SAYS)
     if past:
         raise RuntimeError("A device's name is taken past deviceHere() and shownName:\n" + '\n'.join(past))
+    # No check has the list of names of whoever runs it: each runner sets another one before it starts anything.
+    if open_to := unguarded(HERE.parent):
+        raise RuntimeError('These start programs with the list of names of the person who runs them, and want `import own_names`:\n' + '\n'.join(open_to))
+    if Path(check.environment['TELEMETRY_DEVICE_NAMES']) != LIST or LIST.exists():
+        raise RuntimeError('The list of names of this run is not its own: ' + check.environment['TELEMETRY_DEVICE_NAMES'])
     for name, source in (('example', EXAMPLE), ('check', HERE)):
         build = check.build(name, source)
         if 'Qt6Sql' in (build / 'build.ninja').read_text(encoding='utf8'):
@@ -41,6 +47,8 @@ with Installed(__doc__) as check:
     check.run_scenarios('check', 'telemetry_qml_kept_details', 'Kept details', 490)
     # What was sent and not answered: in Problems until it is settled, and asked about before it goes again.
     check.run_check('check', 'telemetry_qml_unanswered', 'Unanswered', 100)
+    # What a device is called, and the list of names that all programs of a person share.
+    check.run_scenarios('check', 'telemetry_device_names', 'Device names', 700, timeout=400)
     # The arrays' pictures, and what sends an array to them.
     check.run_scenarios('check', 'telemetry_qml_array_panel', 'Array panel', 750)
     # Where Details' buttons, facts and columns stand, in every state (DE-3), and

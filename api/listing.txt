@@ -337,6 +337,7 @@ header Telemetry/UX/DeviceFileLive.hpp
 header Telemetry/UX/DeviceFileTransfers.hpp
 header Telemetry/UX/DeviceFilesModel.hpp
 header Telemetry/UX/DeviceHere.hpp
+header Telemetry/UX/DeviceNames.hpp
 header Telemetry/UX/DeviceTree.hpp
 header Telemetry/UX/DynamicBatch.hpp
 header Telemetry/UX/DynamicConfiguratorBinding.hpp

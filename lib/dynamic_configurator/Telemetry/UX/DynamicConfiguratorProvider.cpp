@@ -1229,7 +1229,7 @@ struct DynamicConfiguratorProvider::Impl {
 		// Two boards of one kind have one name as a rule: their IDs tell them apart.
 		if (from == here && whose.id != who.id) {
 			const auto both = [](const DeviceSaid& one) {
-				return one.name.isEmpty() || one.id.isEmpty() ? one.words() : QStringLiteral("%1 (%2)").arg(one.name, one.id);
+				return one.shown().isEmpty() || one.id.isEmpty() ? one.words() : QStringLiteral("%1 (%2)").arg(one.shown(), one.id);
 			};
 			from = both(whose);
 			here = both(who);
@@ -3627,18 +3627,26 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 
 void DynamicConfiguratorProvider::setDeviceIdentity(const QString& id, const QString& name, bool reading)
 {
+	setDeviceIdentity(DeviceSaid{.id = id, .name = name, .reading = reading, .keeps = !name.isEmpty()});
+}
+
+void DynamicConfiguratorProvider::setDeviceIdentity(const DeviceSaid& told)
+{
+	const auto& [id, name, description, reading, keeps] = told;
+	Q_UNUSED(description)
 	auto p = d;
 	auto& who = p->who;
 	// The device that is here says once which one it is, and may change its name after that.
 	// All else is of the next one: what is kept of this one stays under its own ID.
 	if (!p->current() || (p->whoTold && !who.reading && who.id != id)) {
-		p->next = DeviceSaid{id, name, {}, reading};
+		p->next = told;
 		return;
 	}
 	p->next.reset();
 	const bool said = (!std::exchange(p->whoTold, true) || who.reading) && !reading;
 	who.reading = reading;
 	who.id = id;
+	who.keeps = keeps;
 	if (!name.isEmpty())
 		who.name = name;
 	if (!said)

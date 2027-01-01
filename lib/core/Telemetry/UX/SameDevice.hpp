@@ -27,10 +27,17 @@ struct DeviceSaid {
 	QString description{}; // its description's fingerprint
 	// It has not said yet: ask again once it has.
 	bool reading = false;
-	// What it is called, wherever a person reads it; "" for one without a name. Nobody asks
-	// the device's own name for that, and nobody fills this by hand: deviceHere() does, in
-	// <Telemetry/UX/DeviceHere.hpp>.
-	QString shown() const { return name; }
+	// Its name is its own and outlives a restart (ConnectionSession::keepsName()): nobody gives
+	// it another one here. Else the name is its firmware's, the same in every board of it.
+	bool keeps = false;
+	// What it is called, wherever a person reads it: by itself where it keeps a name, else as a
+	// person called it on this computer (DeviceNames), else as its firmware says; "" for one
+	// without a name. Nobody asks the device's own name for that, and nobody fills this by hand:
+	// deviceHere() does, in <Telemetry/UX/DeviceHere.hpp>.
+	QString shown() const;
+	// Its ID for the eye (DeviceNames::shortId()) where that name does not tell which one it is:
+	// one that is its firmware's alone, or that another one has too; "" else, and without an ID.
+	QString sign() const;
 	// ... and where something has to stand there: the ID of one without a name; "" for one
 	// that says neither.
 	QString words() const { return shown().isEmpty() ? id : shown(); }

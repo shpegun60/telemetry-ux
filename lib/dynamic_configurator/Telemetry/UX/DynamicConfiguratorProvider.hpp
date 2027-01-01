@@ -273,6 +273,9 @@ public:
 	// that does not say: to go on with the same device over another binding, leave the old one
 	// first (setBinding(nullptr)), then tell, then bind. May still change.
 	void setDeviceIdentity(const QString& id, const QString& name, bool reading);
+	// The same of all that is known of it (deviceHere()); the one above takes the name as the
+	// device's own word. May still change.
+	void setDeviceIdentity(const DeviceSaid& said);
 	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
 	// and plotting it, as a drop does - read by the Plot's own reader where
 	// the Watchlist does not hold it (RD-1a): {status: adds or refused, words, count, values,

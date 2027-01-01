@@ -10,6 +10,19 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Not released yet
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A device has the name you give it, also one that keeps none**, as the boards of the SDK's examples, whose name is in their firmware and the same in each. Given once in the universal client, *Device › Rename the device…*,
+  it is there in every program of yours on this computer, without a line: in the log, in the panels' words, in "Looking for Pump 3 on COM6…" and "Connected to Pump 3". For a title of your own write `Device.shownName`;
+  `Device.deviceName` stays what the device says. A device that keeps its name is called by that one, on every computer.
+  A name belongs to the device's ID and decides nothing: without an ID there is none, and which device it is its whole ID alone says, as before. It is on this computer only, in one file, written when somebody presses *Rename*,
+  and never on the wire. A program that you give away finds none there and says what the device says.
+- **The sign of a device**, `Device.device.sign`: its ID for the eye, "1D003F0012…3333", to stand beside `shownName` where that does not tell which one it is, for it is the firmware's or another one's too; `""` where it does.
+- In C++ `<Telemetry/UX/DeviceNames.hpp>` is the list of names, for a dialog of your own, and `<Telemetry/UX/DeviceHere.hpp>` who a connection's device is, with what it is called.
+  In a check of your own set `TELEMETRY_DEVICE_NAMES` to another file: the list is its person's.
+
 ## 1.15.0, with SDK 1.6.0 (January 2027)
 
 Compatible: an application changes nothing. All that is new *may still change*.

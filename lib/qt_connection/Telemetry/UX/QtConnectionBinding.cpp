@@ -107,8 +107,7 @@ BatchSource batchSource(integration::qt::ConnectionSession* value)
 // Which device it is, for what a provider keeps over a break.
 void tellDevice(const integration::qt::ConnectionSession& session, DynamicConfiguratorProvider& provider)
 {
-	const auto here = deviceHere(session);
-	provider.setDeviceIdentity(here.id, here.name, here.reading);
+	provider.setDeviceIdentity(deviceHere(session));
 }
 } // namespace
 

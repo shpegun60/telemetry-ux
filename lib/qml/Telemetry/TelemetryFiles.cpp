@@ -1613,12 +1613,13 @@ QString TelemetryFiles::keptWords(const Writing& writing) const
 QString TelemetryFiles::named(const DeviceSaid& device, const QString& folder) const
 {
 	const auto name = device.words();
-	if (device.id.isEmpty() || device.name.isEmpty())
+	if (device.id.isEmpty() || device.shown().isEmpty())
 		return name;
 	const auto byId = tr("%1, ID %2").arg(name, device.id);
-	if (const auto now = here(); there() && now.name == device.name && now.id != device.id)
+	if (const auto now = here(); there() && now.shown() == name && now.id != device.id)
 		return byId;
-	if (folder.isEmpty())
+	// A folder is called as its device calls itself: of a name given here it says nothing.
+	if (folder.isEmpty() || name != device.name)
 		return name;
 	// "Pump 3 [L-0001]" and "Pump 3 [L-0002]".
 	const QFileInfo own(folder);
@@ -1693,7 +1694,7 @@ bool TelemetryFiles::writeAgain(const QString& id)
 	const auto now = here();
 	if (there() && known() && writing.connection != number_ && sameDevice(writing.device, now) == SameDevice::No) {
 		// Two of one kind have one name as a rule.
-		const auto said = [](const DeviceSaid& device) { return device.id.isEmpty() ? tr("a device without an ID") : device.name.isEmpty() ? device.id : tr("%1, ID %2").arg(device.name, device.id); };
+		const auto said = [](const DeviceSaid& device) { return device.id.isEmpty() ? tr("a device without an ID") : device.shown().isEmpty() ? device.id : tr("%1, ID %2").arg(device.shown(), device.id); };
 		return refuse(notBegun(wanted, tr("it was ordered for %1, and this is %2").arg(said(writing.device), said(now))));
 	}
 	return want(std::move(wanted));

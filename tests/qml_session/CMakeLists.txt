@@ -38,6 +38,16 @@ foreach(kept telemetry_qml_kept_details telemetry_qml_unanswered)
         Qt6::QuickControls2 Qt6::Network Qt6::Test)
 endforeach()
 
+# What a device is called: the list of names that all programs of one person share, and a session over it.
+qt_add_executable(telemetry_device_names DeviceNames.cpp)
+target_compile_features(telemetry_device_names PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_device_names PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_device_names PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_device_names PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_device_names PRIVATE TelemetryUX::qml Telemetry::qt_device_server Qt6::Network Qt6::Test)
+
 # The arrays' pictures: TelemetryArrayPanel, and what sends an array to it.
 qt_add_executable(telemetry_qml_array_panel ArrayPanel.cpp)
 qt_add_qml_module(telemetry_qml_array_panel URI ArrayPanel VERSION 1.0 NO_CACHEGEN

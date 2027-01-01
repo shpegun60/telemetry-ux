@@ -96,8 +96,11 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY stateChanged)
 	// The name the device says it has; empty when it says none.
 	Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
-	// What it is called, for people: for a window's title or a line. Every panel and the log
-	// call it so. "" where it has no name. May still change.
+	// What it is called, for people: for a window's title or a line. By itself where it keeps a
+	// name; else as a person has called it on this computer, in any program of the library
+	// (<Telemetry/UX/DeviceNames.hpp>); else as its firmware says, which is the same in every
+	// board of it: then `device.sign` tells them apart. Every panel and the log call it so. ""
+	// where it has no name. It never stands for the device: that is its ID. May still change.
 	Q_PROPERTY(QString shownName READ shownName NOTIFY deviceChanged)
 	// The paths that elements of this session name - fields, arrays, Commands,
 	// Services, a plot's curves, a recorder's values - and the device connected
@@ -136,8 +139,9 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_PROPERTY(bool saved READ saved NOTIFY stateChanged)
 	// Who the device is that is connected or was refused: { name, model, firmware, fingerprint },
 	// each "" where it is not known, and of a refused one builtFor too, the fingerprint of the
-	// description the types were made from. A fingerprint is short for a whole description. May
-	// still change.
+	// description the types were made from. A fingerprint is short for a whole description. Of
+	// a connected one `sign` is its ID for the eye, "1D003F0012…3333", to stand beside
+	// shownName where that does not tell which one it is; "" where it does. May still change.
 	Q_PROPERTY(QVariantMap device READ device NOTIFY deviceChanged)
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.

@@ -12,6 +12,7 @@
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/DeviceHere.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/NumberArrays.hpp>
 #include <Telemetry/UX/SessionProblems.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
@@ -116,6 +117,19 @@ void TelemetrySession::prepareOver(TelemetryLog* log)
 
 void TelemetrySession::prepare(TelemetryLog* log)
 {
+	// One that keeps no name is called as a person has called it on this computer, in whichever program
+	// that was: known before anybody here hears who it is.
+	connect(&session_, &ConnectionSession::identityChanged, this, [this] {
+		if (session_.identityState() == ConnectionSession::IdentityState::Known && !session_.keepsName())
+			DeviceNames::instance().reload();
+	});
+	// The name of another one counts too: two that are called the same have their sign.
+	connect(&DeviceNames::instance(), &DeviceNames::changed, this, [this] {
+		if (session_.deviceId().isEmpty())
+			return;
+		note();
+		Q_EMIT deviceChanged();
+	});
 	// Before whoever hears of the state: with a device its arrays are there.
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::findArrays);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::remember);
@@ -447,8 +461,10 @@ QVariantMap TelemetrySession::device() const
 	};
 	if (!refused_) {
 		const auto storage = session_.ready() ? session_.storage() : nullptr;
-		return described(session_.deviceName(), session_.deviceModel(), session_.deviceFirmware(),
-		                 storage ? groupsOf(storage->schema.fingerprint()) : QString{});
+		auto here = described(session_.deviceName(), session_.deviceModel(), session_.deviceFirmware(),
+		                      storage ? groupsOf(storage->schema.fingerprint()) : QString{});
+		here.insert(QStringLiteral("sign"), deviceHere(session_).sign());
+		return here;
 	}
 	const auto& device = refused_->device;
 	auto known = described(device.name, device.model, device.firmware, fingerprintOf(device.descriptor));

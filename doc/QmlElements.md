@@ -119,6 +119,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
 | `deviceName` | the name the device says it has |
+| `shownName` | what it is called, for a title or a line: by itself where it keeps a name, else [as you called it](#what-it-is-called), else as its firmware says. `device.sign` is its ID for the eye where that name does not tell which one it is. Both may still change |
 | `allowChanges` | whether this program may change a device at all; off by default. The elements and the panels ask it; C++ through `connection` has to ask it itself |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `log` | what happened and what is wrong, from the session's first moment: [the log](#the-log-and-what-is-wrong-now). **May still change** |
@@ -153,7 +154,19 @@ a session of its own in it. So give each device an ID of its own: the microcontr
 own number does, `identity.set(telemetry::protocol::identity::hexId(uid, text), name, model, firmware)`. The same ID in every board, written into the firmware by hand, is
 worse than none: they are one device to the program then, and what was typed for one stands in the next, one *Apply* from being written.
 
-In the library's own code there is one function for the question, `sameDevice()` in [`SameDevice.hpp`](../lib/core/Telemetry/UX/SameDevice.hpp). Whoever keeps something of a
+#### What it is called
+
+Most boards have their name from the firmware, the same in each, and keep no other. Such a one is called as you called it on this computer: once, in the universal client (*Device › Rename the
+device…*), and it is there in every program of yours, in the log and in all words of the panels. `Device.shownName` is that name for a title of your own. A device that keeps its name, for its firmware lets it be written and saves it,
+is called by that one everywhere, and a name given here counts no more.
+
+A name belongs to the ID. Without one there is none, it never says which device it is, and it does not leave this computer: the device's folder is called as the device calls itself, so that a project is the same for
+your colleague. Where a name is the firmware's, or two devices have the same, `Device.device.sign` stands beside it: `1D003F0012…3333`, the first ten signs of the ID and the last four, or all of one that has sixteen or less.
+
+The names are in `Telemetry/device-names.json` where the system keeps settings (on Windows `%LOCALAPPDATA%`, on Linux `~/.config`), and nothing writes there but that press. `TELEMETRY_DEVICE_NAMES` in the environment is another file, for a check.
+In C++ it is [`DeviceNames`](../lib/core/Telemetry/UX/DeviceNames.hpp).
+
+In the library's own code there is one function for the question which one it is, `sameDevice()` in [`SameDevice.hpp`](../lib/core/Telemetry/UX/SameDevice.hpp). Whoever keeps something of a
 device that can act on one asks it, and compares neither fingerprints nor addresses for that.
 And one for what a device is called, `deviceHere()` in [`DeviceHere.hpp`](../lib/qt_connection/Telemetry/UX/DeviceHere.hpp) with `shown()` and `words()` of what it gives. Nobody takes the
 name from a connection beside it; [`tests/support/one_name.py`](../tests/support/one_name.py) finds who does.
