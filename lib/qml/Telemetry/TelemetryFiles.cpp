@@ -1184,7 +1184,7 @@ bool TelemetryFiles::takeBack(const QString& file)
 	return true;
 }
 
-void TelemetryFiles::saveLater(const QString& file, const QByteArray& bytes, std::function<void(const QString& why)> done)
+void TelemetryFiles::saveLater(const QString& file, const QByteArray& bytes, const QString& copy, std::function<void(const QString& why)> done)
 {
 	disk::later([file, bytes] {
 		const auto folder = QFileInfo(file).absolutePath();
@@ -1192,23 +1192,32 @@ void TelemetryFiles::saveLater(const QString& file, const QByteArray& bytes, std
 			return tr("the folder %1 cannot be made").arg(nativeOf(folder));
 		QSaveFile out(file);
 		return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit() ? QString{} : out.errorString();
-	}, this, std::move(done));
+	}, this, std::move(done), copy);
 }
 
 // What the copy was, among "your versions", unless it is one of them already.
 void TelemetryFiles::keepCopy(const QString& folder, const QString& path, const QByteArray& bytes)
 {
-	disk::finish();
+	const auto copy = folder + path;
+	(void)disk::finish(copy);
 	const auto same = [&](const QString& place) {
 		QFile there(place);
 		return there.size() == bytes.size() && there.open(QIODevice::ReadOnly) && there.readAll() == bytes;
 	};
-	for (const auto& each : versionsOf(folder + path))
+	for (const auto& each : versionsOf(copy))
 		if (same(each.toMap().value(QStringLiteral("file")).toString()))
 			return;
-	saveLater(versionFile(folder, path, QDateTime::currentDateTime(), true, true), bytes, [this, path](const QString& why) {
-		if (!why.isEmpty())
-			(void)refuse(tr("What your copy of %1 was could not be kept on this computer: %2. Undo leads back to it until its tab is closed.").arg(nameOf(path), why));
+	const QPointer<FileContent> content(opened()->contentFor(copy));
+	saveLater(versionFile(folder, path, QDateTime::currentDateTime(), true, true), bytes, copy, [this, copy, path, content, step = content ? content->history()->undoSerial() : 0](const QString& why) {
+		if (why.isEmpty())
+			return;
+		(void)disk::finish(copy);
+		const QPointer<TelemetryFiles> alive(this);
+		// It is as before this, where nothing has been done since.
+		const bool back = content && content->history()->undoSerial() == step && content->history()->undo();
+		if (alive)
+			(void)refuse(back ? tr("%1 was not made your copy: what your copy is now could not be kept on this computer first: %2").arg(nameOf(path), why)
+			                  : tr("What your copy of %1 was could not be kept on this computer: %2. Undo leads back to it until its tab is closed.").arg(nameOf(path), why));
 	});
 }
 
@@ -1933,7 +1942,7 @@ DeviceFileTransfers::Stop TelemetryFiles::keepBefore(const QString& id, const QS
 	if (!keeping_.contains(id)) {
 		const auto version = versionFile(into, path, QDateTime::currentDateTime(), false);
 		keeping_.insert(id, {version, std::nullopt});
-		saveLater(version, device, [this, id](const QString& why) {
+		saveLater(version, device, {}, [this, id](const QString& why) {
 			if (const auto at = keeping_.find(id); at != keeping_.end())
 				at->second = why;
 			transfers_->goOnWriting(id);
@@ -2335,8 +2344,8 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 		return;
 	const QPointer<TelemetryFiles> alive(this);
 	const auto copy = copyNow(*at);
-	// The button says what it took then, or by this line, whichever is longer.
-	at->pace.took = std::max(at->pace.took, look.takesMs);
+	// The button says it as this line is now; where that is not sure, what it took then if that was longer.
+	at->pace.took = look.sure ? look.takesMs : std::max(at->pace.took, look.takesMs);
 	if (look.stopped) {
 		// Whatever somebody wanted went before it; it has its turn after that.
 		checkSoon_.start();

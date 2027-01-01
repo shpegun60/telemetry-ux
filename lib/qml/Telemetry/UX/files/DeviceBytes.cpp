@@ -137,8 +137,20 @@ DeviceBytes::Record recordFor(const QString& bytesFile, const QString& devicePat
 	return {bytesFile, devicePath, bytes.size(), readAt, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), written};
 }
 
+// What its second file says.
+QByteArray wordsOf(const DeviceBytes::Record& it)
+{
+	return QJsonDocument(QJsonObject{
+	    {QStringLiteral("devicePath"), it.devicePath},
+	    {QStringLiteral("size"), it.size},
+	    {QStringLiteral("readAt"), it.readAt.toString(Qt::ISODateWithMs)},
+	    {QStringLiteral("written"), it.written},
+	    {QStringLiteral("sha256"), QString::fromLatin1(it.sha256.toHex())},
+	}).toJson();
+}
+
 // Both files of a record, the one with the bytes first: with one of them alone there is none.
-QString put(const QString& deviceFolder, const DeviceBytes::Record& it, const QByteArray& bytes)
+QString put(const QString& deviceFolder, const DeviceBytes::Record& it, const QByteArray& words, const QByteArray& bytes)
 {
 	if (!QDir().mkpath(QFileInfo(it.bytesFile).absolutePath()))
 		return tr("Could not make the folder for %1.").arg(QDir::toNativeSeparators(it.bytesFile));
@@ -146,17 +158,9 @@ QString put(const QString& deviceFolder, const DeviceBytes::Record& it, const QB
 	QSaveFile data(it.bytesFile);
 	if (!data.open(QIODevice::WriteOnly) || data.write(bytes) != bytes.size() || !data.commit())
 		return data.errorString();
-	const QJsonObject record{
-	    {QStringLiteral("devicePath"), it.devicePath},
-	    {QStringLiteral("size"), it.size},
-	    {QStringLiteral("readAt"), it.readAt.toString(Qt::ISODateWithMs)},
-	    {QStringLiteral("written"), it.written},
-	    {QStringLiteral("sha256"), QString::fromLatin1(it.sha256.toHex())},
-	};
 	QSaveFile meta(it.bytesFile + QStringLiteral(".json"));
-	const auto json = QJsonDocument(record).toJson();
 	++recordsChanged;
-	if (!meta.open(QIODevice::WriteOnly) || meta.write(json) != json.size() || !meta.commit())
+	if (!meta.open(QIODevice::WriteOnly) || meta.write(words) != words.size() || !meta.commit())
 		return meta.errorString();
 	return {};
 }
@@ -201,7 +205,8 @@ QString DeviceBytes::keepBytes(const QString& deviceFolder, const QString& local
 	if (const auto refused = placeOf(deviceFolder, localFile, bytesFile); !refused.isEmpty())
 		return refused;
 	settle(bytesFile);
-	return put(deviceFolder, recordFor(bytesFile, devicePath, bytes, readAt, written), bytes);
+	const auto record = recordFor(bytesFile, devicePath, bytes, readAt, written);
+	return put(deviceFolder, record, wordsOf(record), bytes);
 }
 
 QString DeviceBytes::keepLater(const QString& deviceFolder, const QString& localFile, const QString& devicePath, const QByteArray& bytes, const QDateTime& readAt, bool written, QObject* to,
@@ -213,9 +218,9 @@ QString DeviceBytes::keepLater(const QString& deviceFolder, const QString& local
 	const auto record = recordFor(bytesFile, devicePath, bytes, readAt, written);
 	const auto number = waits(bytesFile, record, bytes, false);
 	++recordsChanged;
-	disk::later([deviceFolder, record, bytes, number] {
+	disk::later([deviceFolder, record, words = wordsOf(record), bytes, number] {
 		// The device's folder may have another name by now, or be gone: it is not made anew for that.
-		const auto why = QFileInfo(deviceFolder).isDir() ? put(deviceFolder, record, bytes) : tr("the folder %1 is not there any more").arg(QDir::toNativeSeparators(deviceFolder));
+		const auto why = QFileInfo(deviceFolder).isDir() ? put(deviceFolder, record, words, bytes) : tr("the folder %1 is not there any more").arg(QDir::toNativeSeparators(deviceFolder));
 		if (why.isEmpty())
 			arrived(record.bytesFile, number);
 		else

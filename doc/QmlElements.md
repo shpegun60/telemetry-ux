@@ -684,7 +684,7 @@ It is `true` where nothing is lost. Else it asks, and calls the function once it
 ### What is kept of before
 
 *Earlier versions…* in the `⋯` menu and in the menu of a tab lists what is kept of a file: as the device had it, before a write or when it was read again and was another one; as you wrote it, where the device has forgotten that; and as your copy was. One that is chosen opens in a tab of its own, with what is another in your copy.
-**Make it your copy** puts it in the place of the copy: as an edit that is not saved, which *Undo* takes back. Nothing goes to the device by it; *Write to the device…* asks as ever. It has to be as long as the copy. What your copy was until then is kept too, where the device never had it. When a file that is read again takes the place of what you had written there, a line says so, and leads to it.
+**Make it your copy** puts it in the place of the copy: as an edit that is not saved, which *Undo* takes back. Nothing goes to the device by it; *Write to the device…* asks as ever. It has to be as long as the copy. What your copy was until then is kept too, where the device never had it, and *Save* waits until it is there. When a file that is read again takes the place of what you had written there, a line says so, and leads to it.
 
 | Of `TelemetryFiles` | |
 | --- | --- |

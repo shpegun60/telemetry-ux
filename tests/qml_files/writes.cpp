@@ -440,13 +440,28 @@ void copyKept()
 	CHECK(files::write(place, other) && p.files.takeBack(place) && was().size() == 2);
 	content = p.files.opened()->contentFor(copy);
 	CHECK(content && content->bytes() == shown->bytes() && content->history()->undoText() == QStringLiteral("Take back what your copy was, in note.txt"));
-	// It cannot be kept: that is said, and Undo leads back to it.
+	// Saved in the same moment: what the copy was is on the disk before another one takes its place.
 	content->setEditing(true);
+	const auto there = [&](const QByteArray& bytes) {
+		for (QDirIterator each(p.files.folder() + QLatin1Char('/') + p.folder() + QStringLiteral("/your versions"), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
+			if (files::read(each.next()) == bytes)
+				return true;
+		return false;
+	};
+	for (int at = 0; at < 20; ++at) {
+		const auto work = QByteArray("WORK %1").replace("%1", QByteArray::number(10 + at));
+		CHECK(content->overwrite(0, work) && content->save().isEmpty());
+		const auto before = files::read(copy);
+		CHECK(before.startsWith(work) && p.files.takeBack(theirs) && content->save().isEmpty() && there(before) && files::read(copy) == first);
+	}
+	// It cannot be kept: then it is as it was, and that is said.
 	CHECK(content->history()->undo() && content->overwrite(7, "!"));
 	const auto now = content->bytes();
 	const auto folder = p.files.folder() + QLatin1Char('/') + p.folder() + QStringLiteral("/your versions");
 	CHECK(QDir().rename(folder, folder + QStringLiteral(".away")) && files::write(folder, "a file") && p.files.takeBack(theirs) && content->bytes() == first);
-	CHECK(await([&] { return p.files.problem().contains(QStringLiteral("could not be kept")); }) && content->history()->undo() && content->bytes() == now);
+	CHECK(await([&] { return p.files.problem().startsWith(QStringLiteral("note.txt was not made your copy: what your copy is now could not be kept on this computer first: ")); }) && content->bytes() == now);
+	// Nor is it saved over in that moment.
+	CHECK(p.files.takeBack(theirs) && content->save().contains(QStringLiteral("could not be kept on this computer first")) && files::read(copy) == first && await([&] { return content->bytes() == now; }));
 	std::printf("  %s\n", qPrintable(p.files.problem()));
 }
 

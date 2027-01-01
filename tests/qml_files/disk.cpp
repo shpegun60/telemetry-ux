@@ -163,17 +163,24 @@ void endsKept()
 	QTemporaryDir dir;
 	const auto folder = dir.filePath(QStringLiteral("Store [S-0001]"));
 	CHECK(QDir().mkpath(folder));
+	// Often, for it once stood for ever, one time in eight: the first that it writes is the first of much in Qt.
 	for (const auto* how : {"returns", "exits"}) {
-		QProcess program;
-		program.start(QCoreApplication::applicationFilePath(), {QStringLiteral("keeps"), folder, QLatin1String(how)});
-		CHECK(program.waitForFinished(60000) && program.exitStatus() == QProcess::NormalExit && program.exitCode() == 0);
-		int there = 0;
-		for (int at = 0; at < 20; ++at) {
-			const auto known = ux::DeviceBytes::reference(folder + QStringLiteral("/%1.bin").arg(at));
-			there += known && known->bytes == QByteArray(1024 * 1024, char('a' + at));
+		int least = 20;
+		for (int time = 0; time < 20; ++time) {
+			QProcess program;
+			program.start(QCoreApplication::applicationFilePath(), {QStringLiteral("keeps"), folder, QLatin1String(how)});
+			CHECK(program.waitForFinished(60000) && program.exitStatus() == QProcess::NormalExit && program.exitCode() == 0);
+			int there = 0;
+			for (int at = 0; at < 20; ++at) {
+				const auto known = ux::DeviceBytes::reference(folder + QStringLiteral("/%1.bin").arg(at));
+				CHECK(!known || known->bytes == QByteArray(64 * 1024, char('a' + at)));
+				there += known.has_value();
+			}
+			least = std::min(least, there);
+			CHECK(!QFileInfo::exists(folder + QStringLiteral("/.device-bytes")) || QDir(folder + QStringLiteral("/.device-bytes")).removeRecursively());
 		}
-		std::printf("  a program that %s: %d of 20 are on the disk\n", how, there);
-		CHECK(there == 20 && QDir(folder + QStringLiteral("/.device-bytes")).removeRecursively());
+		std::printf("  a program that %s, 20 times: %d of 20 are on the disk at the least\n", how, least);
+		CHECK(least == 20);
 	}
 }
 } // namespace
@@ -182,7 +189,7 @@ int files::keepsAndEnds(const QStringList& arguments)
 {
 	const auto folder = arguments.value(2);
 	for (int at = 0; at < 20; ++at)
-		(void)ux::DeviceBytes::keepLater(folder, folder + QStringLiteral("/%1.bin").arg(at), QStringLiteral("/a.bin"), QByteArray(1024 * 1024, char('a' + at)), QDateTime::currentDateTime());
+		(void)ux::DeviceBytes::keepLater(folder, folder + QStringLiteral("/%1.bin").arg(at), QStringLiteral("/a.bin"), QByteArray(64 * 1024, char('a' + at)), QDateTime::currentDateTime());
 	if (arguments.value(3) == QStringLiteral("exits"))
 		std::exit(0);
 	return 0;

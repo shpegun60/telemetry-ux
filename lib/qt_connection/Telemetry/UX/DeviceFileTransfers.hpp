@@ -347,8 +347,9 @@ public:
 		// `whole`: `bytes` is all of it. Else one of these: there is more than was reckoned with; its connection ended; a row, or stopLook(), was before it; it was not
 		// free, or its time is over; or `why` it could not be read, in words.
 		bool whole = false, longer = false, lost = false, stopped = false, late = false;
-		// How long all of it would take on this line, in milliseconds, 0 where that is not known.
+		// How long all of it would take on this line, in milliseconds, 0 where nothing has come. `sure`, when answers of two lengths have shown what each of them takes and what a byte does.
 		qint64 takesMs = 0;
+		bool sure = false;
 		QByteArray bytes{};
 		QString why{};
 	};

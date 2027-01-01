@@ -148,9 +148,10 @@ struct DeviceFileTransfers::Looking {
 	qint64 probes = 16;
 	// When it was asked for, and the last of it left, which is -1 while nothing is on its way; and how much had come before that.
 	qint64 askedMs = 0, sentNs = -1, had = 0;
-	// How long a byte on the line takes, by the last that came, and that it was one of the file.
+	// How long a byte on the line takes, by the last that came.
 	double byteNs = 0;
-	bool shown = false;
+	// The shortest exchange and the longest, in bytes and in time.
+	double fewBytes = 0, fewNs = 0, mostBytes = 0, mostNs = 0;
 };
 
 class DeviceFileTransfers::Job::Orphan final : public QObject {
@@ -1428,10 +1429,12 @@ void DeviceFileTransfers::lookStep()
 		return;
 	}
 	const auto piece = std::min<qint64>(std::max<qint64>(0, qint64(job.size) - job.device.size()), at.before.piece > 0 ? at.before.piece : qint64(files::maxReplyBytes));
-	// All of it would take so long, as quick as the last of it came.
+	// All of it would take so long: each answer its time, however short it is, and each byte.
 	const auto late = [&] {
-		const auto whole = qint64(job.size) + readBytes * (qint64(job.size) / std::max<qint64>(at.before.piece, 1) + 1);
-		looked(Look{.late = true, .takesMs = at.shown ? qint64(at.byteNs * double(whole) / msNs) + 1 : 0});
+		const double size = double(job.size), pieces = std::ceil(size / double(std::max<qint64>(at.before.piece, 1)));
+		const bool sure = at.mostBytes > at.fewBytes;
+		const double byte = sure ? std::max(0.0, (at.mostNs - at.fewNs) / (at.mostBytes - at.fewBytes)) : 0, answer = std::max(0.0, at.fewNs - byte * at.fewBytes);
+		looked(Look{.late = true, .takesMs = at.mostBytes > 0 ? qint64(((pieces + 1) * answer + byte * (size + pieces * readBytes + statBytes)) / msNs) + 1 : 0, .sure = sure});
 	};
 	// By itself no longer than that, whatever it is waiting for.
 	if (!at.pressed && elapsed >= lookMostMs)
@@ -1448,8 +1451,12 @@ void DeviceFileTransfers::lookStep()
 	if (at.sentNs >= 0) {
 		const auto took = double(clock_.nsecsElapsed() - at.sentNs);
 		const auto bytes = at.probe ? at.probe->bytes : job.device.size() - at.had;
-		at.byteNs = took / double(bytes > 0 ? readBytes + bytes : statBytes);
-		at.shown = bytes > 0;
+		const auto line = double(bytes > 0 ? readBytes + bytes : statBytes);
+		at.byteNs = took / line;
+		if (at.fewBytes == 0 || line < at.fewBytes)
+			at.fewBytes = line, at.fewNs = took;
+		if (line >= at.mostBytes)
+			at.mostBytes = line, at.mostNs = took;
 		at.probe.reset();
 		at.sentNs = -1;
 		const QPointer<DeviceFileTransfers> alive(this);

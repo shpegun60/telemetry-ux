@@ -448,7 +448,7 @@ private:
 	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt, bool yours, bool copy = false);
 	void keepCopy(const QString& folder, const QString& path, const QByteArray& bytes);
 	// In another thread, after all that was to be written before it.
-	void saveLater(const QString& file, const QByteArray& bytes, std::function<void(const QString& why)> done);
+	void saveLater(const QString& file, const QByteArray& bytes, const QString& copy, std::function<void(const QString& why)> done);
 	// Why a file is not to be read into that copy: the folder is another by now, or none.
 	QString mayOpen(const QString& file) const;
 	// Before a file that was read takes its place: what was there out of the way, or why it stays.

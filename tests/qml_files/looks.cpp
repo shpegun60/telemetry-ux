@@ -215,7 +215,7 @@ void looks()
 // When it does not look by itself, and what makes it stop.
 void looksNot()
 {
-	const auto maybe = [](Looker& p, const char* why) { return p.comes(QStringLiteral("plan.csv may be part old, part new.%1").arg(QLatin1String(why)), "Write again..., Check it (about 1 s)", true); };
+	const auto maybe = [](Looker& p, const char* why, const char* with = "Write again..., Check it (about 1 s)") { return p.comes(QStringLiteral("plan.csv may be part old, part new.%1").arg(QLatin1String(why)), with, true); };
 	const auto part = [](Looker& p) { return p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true); };
 	// Where the computer was too busy for it to be read by itself, once more.
 	const auto tries = [](const std::function<bool()>& it) {
@@ -308,10 +308,11 @@ void looksNot()
 		++p.tabs;
 		// A piece takes too long now for one that nobody waits for; a person does.
 		p.address.slow(300);
-		CHECK(maybe(p, "") && p.goes("check") && await([&] { return p.words().startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && p.ways() == QStringLiteral("Cancel") && p.trouble().value(QStringLiteral("checking")).toBool() && p.trouble().value(QStringLiteral("error")).toBool());
+		const auto* const two = "Write again..., Check it (about 2 s)";
+		CHECK(maybe(p, "", two) && p.goes("check") && await([&] { return p.words().startsWith(QStringLiteral("Checking plan.csv, ")); }, 8000) && p.ways() == QStringLiteral("Cancel") && p.trouble().value(QStringLiteral("checking")).toBool() && p.trouble().value(QStringLiteral("error")).toBool());
 		std::printf("  %s\n", qPrintable(p.words()));
 		CHECK(lines(p.session.log()).filter(QStringLiteral("Checking")).isEmpty() && await([&] { return p.result().startsWith(QStringLiteral("Checking, ")) && p.troubles() == QStringList{p.words()}; }, 300));
-		CHECK(p.goes("cancel") && maybe(p, "") && p.result().startsWith(QStringLiteral("Writing stopped")) && p.files.transfers()->lookProgress() < 0);
+		CHECK(p.goes("cancel") && maybe(p, "", two) && p.result().startsWith(QStringLiteral("Writing stopped")) && p.files.transfers()->lookProgress() < 0);
 		QTest::qWait(400);
 		p.address.slow(0);
 		const auto before = p.address.received();
@@ -683,6 +684,30 @@ void looksLate()
 		std::printf("  no answer comes: it stopped after %lld ms | %s\n", took.elapsed(), qPrintable(p.ways()));
 		CHECK(took.elapsed() > 9800 && took.elapsed() < 10300 && p.untouched() && button(p) >= 1);
 		p.address.slow(0);
+	}
+	// Each answer takes its time, however short it is: that is counted, and not as so many bytes. An answer of 40 ms where somebody begins in the middle, and one of 1.5 s after a quick write.
+	for (const int each : {40, 1500}) {
+		Looker p;
+		CHECK(p.joins());
+		(void)p.cut(Wrong::LosesLater);
+		CHECK(p.joins());
+		p.address.slow(each);
+		if (each < 100) {
+			if (!p.looks())
+				continue;
+			ux::TelemetryTraces plot;
+			plot.setInterval(200);
+			plot.setPaths({QStringLiteral("room/Temperature")});
+			plot.setSession(&p.session);
+			CHECK(await([&] { return button(p) > 0; }, 5000));
+		}
+		CHECK(await([&] { return button(p) > 0 && p.files.transfers()->lookProgress() < 0; }, 8000));
+		const int said = button(p);
+		QElapsedTimer took;
+		took.start();
+		CHECK(p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true, 30000));
+		std::printf("  %d ms an answer: about %d s, and it took %lld ms\n", each, said, took.elapsed());
+		CHECK(std::abs(said * 1000 - int(took.elapsed())) < 1500 + each);
 	}
 	{
 		// The device never keeps this one: it is there, and that is no more than that.

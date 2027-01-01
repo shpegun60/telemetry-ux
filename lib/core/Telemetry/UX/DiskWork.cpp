@@ -1,31 +1,100 @@
 #include "DiskWork.hpp"
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 #include <QtCore/QFuture>
+#include <QtCore/QHash>
+#include <QtCore/QMutex>
 #include <QtCore/QPromise>
+#include <QtCore/QSaveFile>
 #include <QtCore/QThreadPool>
+#include <QtCore/QWaitCondition>
+#include <atomic>
 #include <memory>
 
 namespace telemetry::ux::disk {
 namespace {
-// One thread, so it is in order. What is left is done before it goes, with the statics of the program.
+// One thread, so it is in order. It is waited for as the application object goes: of a program that ends by exit() with its statics, and then exit() holds a lock. Whatever Qt makes the
+// first time it is used needs that lock, and the two would stand for ever. So what is used to write a file is used once here, in a file that is never there.
 QThreadPool& pool()
 {
-	static struct Pool : QThreadPool {
-		Pool() { setMaxThreadCount(1); }
-	} pool;
-	return pool;
+	static auto* const pool = [] {
+		QSaveFile first(QDir::temp().filePath(QStringLiteral("telemetry-%1").arg(QCoreApplication::applicationPid())));
+		(void)QDir().mkpath(QDir::tempPath());
+		if (first.open(QIODevice::WriteOnly)) {
+			(void)first.write(QDateTime::currentDateTime().toString(Qt::ISODateWithMs).toUtf8());
+			first.cancelWriting();
+			(void)first.commit();
+		}
+		auto* made = new QThreadPool;
+		made->setMaxThreadCount(1);
+		return made;
+	}();
+	static const struct Last {
+		~Last() { pool->waitForDone(10000); }
+	} last;
+	return *pool;
+}
+std::atomic<bool> awaited = false;
+// How much is on its way of each file, and why the last of it was refused.
+struct Files {
+	QMutex mutex;
+	QWaitCondition less;
+	QHash<QString, int> open;
+	QHash<QString, QString> refused;
+};
+Files& files()
+{
+	static auto* const all = new Files;
+	return *all;
+}
+QString keyOf(const QString& file)
+{
+	return file.isEmpty() ? QString{} : QDir::cleanPath(QFileInfo(file).absoluteFilePath()).toCaseFolded();
 }
 } // namespace
 
-void later(std::function<QString()> work, QObject* to, std::function<void(const QString&)> done)
+void later(std::function<QString()> work, QObject* to, std::function<void(const QString&)> done, const QString& file)
 {
+	const auto key = keyOf(file);
+	if (!key.isEmpty()) {
+		const QMutexLocker lock(&files().mutex);
+		++files().open[key];
+	}
 	auto promise = std::make_shared<QPromise<QString>>();
 	if (to && done)
 		promise->future().then(to, std::move(done));
 	promise->start();
-	pool().start([promise, work = std::move(work)] {
-		promise->addResult(work());
+	if (QCoreApplication::instance() && !awaited.exchange(true))
+		qAddPostRoutine([] {
+			awaited = false;
+			finish();
+		});
+	pool().start([promise, key, work = std::move(work)] {
+		const auto why = work();
+		if (!key.isEmpty()) {
+			const QMutexLocker lock(&files().mutex);
+			if (--files().open[key] == 0)
+				files().open.remove(key);
+			if (why.isEmpty())
+				files().refused.remove(key);
+			else
+				files().refused.insert(key, why);
+			files().less.wakeAll();
+		}
+		promise->addResult(why);
 		promise->finish();
 	});
+}
+
+QString finish(const QString& file)
+{
+	const auto key = keyOf(file);
+	const QMutexLocker lock(&files().mutex);
+	while (files().open.contains(key))
+		files().less.wait(&files().mutex);
+	return files().refused.take(key);
 }
 
 void finish()

@@ -6,6 +6,7 @@
  */
 #include "FileContent.hpp"
 #include "DeviceBytes.hpp"
+#include <Telemetry/UX/DiskWork.hpp>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -628,6 +629,9 @@ QString FileContent::write(bool over)
 	if (!loaded_ || localFile_.isEmpty())
 		return tr("There is no copy on disk to save to.");
 	const auto name = QFileInfo(localFile_).fileName();
+	// What it was is on the disk first, where that is still on its way there.
+	if (const auto why = disk::finish(localFile_); !why.isEmpty())
+		return tr("Could not save %1: what it was could not be kept on this computer first: %2").arg(name, why);
 	QSaveFile file(localFile_);
 	if (!file.open(QIODevice::WriteOnly) || file.write(bytes_) != bytes_.size())
 		return tr("Could not save %1: %2").arg(name, file.errorString());
