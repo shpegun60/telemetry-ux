@@ -359,6 +359,7 @@ header Telemetry/UX/Motion.hpp
 header Telemetry/UX/PanelFacet.hpp
 header Telemetry/UX/PanelProvider.hpp
 header Telemetry/UX/PathCompletion.hpp
+header Telemetry/UX/PathFind.hpp
 header Telemetry/UX/PathGrammar.hpp
 header Telemetry/UX/PathValue.hpp
 header Telemetry/UX/PlotFeed.hpp
@@ -1110,6 +1111,7 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal listed()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal sourceChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal targetChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal textChanged()
+member Telemetry.UX Telemetry.UX/PathFind 1.0 method rows(paths: QStringList, text: QString) -> int
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method addPaths(lines: QStringList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method checkPath(text: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::PlotFeed
@@ -3286,6 +3288,7 @@ type Telemetry.UX Telemetry.UX/Motion 1.0 reference prototype=QObject isSingleto
 type Telemetry.UX Telemetry.UX/PanelFacet 1.0 reference prototype=QObject uncreatable
 type Telemetry.UX Telemetry.UX/PanelProvider 1.0 reference prototype=QObject uncreatable
 type Telemetry.UX Telemetry.UX/PathCompletion 1.0 reference prototype=QAbstractListModel
+type Telemetry.UX Telemetry.UX/PathFind 1.0 reference prototype=QObject isSingleton uncreatable
 type Telemetry.UX Telemetry.UX/PlotFeed 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/ToolIcon 1.0 reference prototype=QQuickPaintedItem
 type Telemetry.UX Telemetry.UX/TraceView 1.0 reference prototype=QQuickPaintedItem

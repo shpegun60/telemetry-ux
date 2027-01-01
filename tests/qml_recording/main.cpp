@@ -4118,6 +4118,7 @@ int main(int argc, char** argv)
 	    {"panel-days", inFolder(panelDays)},
 	    {"panel-empties", inFolder(panelEmpties)},
 	    {"panel-clocks", inFolder(panelClocks)},
+	    {"panel-finds", inFolder(panelFinds)},
 	    {"panel-laid", inFolder(panelLaid)},
 	    {"panel-changes", inFolder(panelChanges)},
 	    {"panel-folds", inFolder(panelFolds)},

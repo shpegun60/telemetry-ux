@@ -729,6 +729,71 @@ TelemetryWindow {
 	CHECK(good);
 }
 
+// + Value finds as the Device tree and the "+ Add" rows do: by segments, with "/" and "." alike and anything between them, the best
+// match first; and a group's name means the values in it.
+void panelFinds(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath();
+	{
+		Writer run(folder, QStringLiteral("finds.sqlite"), 0, 1, QStringLiteral("Run"));
+		const auto one = run.session.fields.first();
+		run.session.fields.clear();
+		quint64 id = 0;
+		for (const auto* path : {"metrology/harmonics/phaseA/H3", "metrology/harmonics/phaseA/H13", "metrology/harmonics/phaseB/H3", "device/Config.Gain", "device/Config.Mode", "motor/Speed", "motor/MaxSpeed", "speed/Limit"}) {
+			auto field = one;
+			field.id = id++;
+			field.path = QLatin1String(path);
+			run.session.fields.push_back(field);
+		}
+		run.context.initialSession = run.session;
+		CHECK(run.starts());
+		rec::RecordedFrame frame;
+		frame.sequence = ++run.sequence;
+		frame.session = run.session.key;
+		frame.startedNs = frame.completedNs = 1'000'001'000;
+		frame.utcMs = run.context.startedUtcMs + 1000;
+		for (quint64 at = 0; at < id; ++at) {
+			frame.rows[at].field = at;
+			frame.rows[at].width = 4;
+		}
+		frame.count = int(id);
+		CHECK(run.store.submit(frame) == rec::RecordingStore::Submission::Queued && run.ends());
+	}
+	Shown shown(R"(
+TelemetryWindow {
+    id: window
+    width: 880; height: 520; visible: true
+    property string file
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.file }
+    TelemetryHistoryPanel { objectName: "panel"; anchors.fill: parent; history: past; paths: ["motor/Speed"] }
+}
+)", {{QStringLiteral("file"), QDir(folder).filePath(QStringLiteral("finds.sqlite"))}});
+	CHECK(await([&] { return shown.look().runs().size() == 1; }) && shown.settled());
+	shown.press("trendAddValue");
+	auto* filter = shown.object("trendValueFilter");
+	CHECK(await([&] { return shown.open("trendValuePopup") && shown.seen("trendValue_0"); }) && filter);
+	const auto finds = [&](const char* text) {
+		filter->setProperty("text", QString::fromUtf8(text));
+		QTest::qWait(60);
+		QStringList out;
+		for (int row = 0; row < 8; ++row)
+			if (auto* each = shown.seen(qPrintable(QStringLiteral("trendValue_%1").arg(row))))
+				out << each->property("path").toString();
+		std::printf("  \"%s\": %s\n", text, qPrintable(out.join(QStringLiteral(" | "))));
+		return out;
+	};
+	CHECK(finds("").size() == 8);
+	CHECK(finds("metrology / harm.H3") == QStringList({"metrology/harmonics/phaseA/H3", "metrology/harmonics/phaseB/H3"}));
+	CHECK(finds("phaseA/h3") == QStringList({"metrology/harmonics/phaseA/H3"}));
+	CHECK(finds("3") == QStringList({"metrology/harmonics/phaseA/H13", "metrology/harmonics/phaseA/H3", "metrology/harmonics/phaseB/H3"}));
+	// The name that begins with it, then the one that has it, then what is in a group of that name.
+	CHECK(finds("speed") == QStringList({"motor/Speed", "motor/MaxSpeed", "speed/Limit"}));
+	CHECK(finds("device") == QStringList({"device/Config.Gain", "device/Config.Mode"}));
+	CHECK(finds("config") == QStringList({"device/Config.Gain", "device/Config.Mode"}));
+	CHECK(finds("device/Config.Mode") == QStringList({"device/Config.Mode"}));
+	CHECK(finds("/").size() == 8 && finds("nothing like it").isEmpty());
+}
+
 // A day as the names of runs say it: with the year where it is another one than this.
 QString dayNamed(const QDate& day)
 {

@@ -24,6 +24,8 @@ Compatible: an application changes nothing.
   "Read, then Apply": it waits for that read and stands over what the device holds.
 - ***Leave it out*, beside *Put it in*.** What was typed before a break, on a device that does not say which one it is, went only by being put in or by another value. Left out it is in the Log, and the
   Command is as it starts. In code it is `dropTyped()` of `EndpointDetails` and of the provider (*may still change*).
+- ***+ Value* of what was recorded finds as the Device tree does:** `metrology / harm.H3` finds `metrology/harmonics/phaseA/H3`, where it looked for the text as it stood. The best match is
+  first, and a group's name still means the values in it. For a list of a program's own it is `PathFind.rows(paths, text)` of `Telemetry.UX` (*may still change*).
 - After a break a Command that had no answer said "Not executed yet" on a device without an ID, while Problems said that it may have run. Both say the same now; and where the device
   holds what was sent, *Details* says that, in place of offering it once more.
 

@@ -206,11 +206,12 @@ Button {
                     // hold the Trend's header back from folding in a narrow dock.
                     if (!values.visible)
                         return []
-                    const words = filter.text.trim().toLowerCase()
+                    const text = filter.text.trim()
                     // Another run's values may be read first: they are here when runs says so.
                     const runs = add.history.runs
                     const all = add.stage === 2 && runs.length > 0 ? add.history.valuesOf(add.source) : add.history.values
-                    return words.length === 0 ? all : all.filter(value => value.path.toLowerCase().indexOf(words) >= 0)
+                    // As the Device tree finds, and with the best match first.
+                    return text.length === 0 ? all : PathFind.rows(all.map(value => value.path), text).map(at => all[at])
                 }
                 HistoryRows {
                     id: valueRows

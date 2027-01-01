@@ -19,6 +19,11 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 member Telemetry Telemetry/ProblemsModel 1.0 method raiseSaid(*
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method repeatWords() -> QString
 
+# Finding in a list of paths: new after 1.13.0, until a program's own list has worked with it.
+type Telemetry.UX Telemetry.UX/PathFind*
+member Telemetry.UX Telemetry.UX/PathFind*
+header Telemetry/UX/PathFind.hpp
+
 # The defaults under a table (1.4.0): no backend but the library's own answers them yet.
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
