@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
+import "FilesPanels.js" as Panels
 
 ItemDelegate {
     id: row
@@ -57,8 +58,8 @@ ItemDelegate {
         border.width: row.index === 0 && row.focusedList && row.ListView.view.currentIndex < 0 ? 2 : 0
         border.color: Theme.focusRing
     }
-    Accessible.name: qsTr("%1, %2, %3, since %4").arg(severityWord).arg(model.source)
-        .arg(isCurrent && grouped ? words + ", " + detail.split("\n").join(", ") : words).arg(model.sinceText)
+    Accessible.name: Panels.fill(qsTr("%1, %2, %3, since %4"), severityWord, model.source,
+                                 isCurrent && grouped ? words + ", " + detail.split("\n").join(", ") : words, model.sinceText)
     ToolTip.visible: hovered && narrow && !isCurrent
     ToolTip.delay: 600
     ToolTip.text: from

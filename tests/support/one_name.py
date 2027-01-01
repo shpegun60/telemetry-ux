@@ -8,6 +8,15 @@ import re
 ASKED = re.compile(r'(?i)\b(?:\w*(?:session|connection)\w*|device|dev)(?:\(\))?(?:->|\.)deviceName\b|(?<![\w.>:])deviceName\(\)(?!\s*const)')
 # What a device says of itself, filled from a connection by hand.
 FILLED = re.compile(r'DeviceSaid\b[^;{]*\{[^}]*(?:deviceName|deviceId)\(\)\s*,')
+# A device's name in a sentence, and .arg() once more after it: that one goes into a "%1" that a person's name has in it.
+CHAINED = re.compile(r'\.arg\((?:[^()]|\([^()]*\))*\b(?:(?:deviceName|shownName|deviceTitle|titleDevice|lookingFor)\b|it\.device\b|(?:nameAndId|whose|shown|called)(?=\())(?:[^(),]|\([^()]*\))*\)\s*\.arg\(')
+
+
+def chained(root, folders):
+    """Lines that go on with .arg() after a device's name: every value of a sentence goes in at once, or the name last."""
+    return [f'{path.relative_to(root).as_posix()}:{number}: {line.strip()}' for folder in folders for path in sorted((root / folder).rglob('*'))
+            if path.suffix in ('.cpp', '.hpp', '.qml', '.js')
+            for number, line in enumerate(path.read_text(encoding='utf8').splitlines(), 1) if CHAINED.search(line.split('//')[0])]
 
 
 def outside(root, folders, allowed):

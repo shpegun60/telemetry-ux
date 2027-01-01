@@ -29,6 +29,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
 import "ConnectionMemory.js" as Memory
+import "FilesPanels.js" as Panels
 
 ThemedPane {
     id: bar
@@ -596,7 +597,7 @@ ThemedPane {
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
                 : own.held ? qsTr("Connected, without values")
                 : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")
-            text: own.percent < 0 || bar.session.connected || !bar.session.trying ? words : qsTr("%1 %L2 %", "Connecting… 40 %").arg(words).arg(own.percent)
+            text: own.percent < 0 || bar.session.connected || !bar.session.trying ? words : Panels.fill(qsTr("%1 %L2 %", "Connecting… 40 %"), words, own.percent)
             textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
             wrapMode: own.stateAlone ? Text.Wrap : Text.NoWrap

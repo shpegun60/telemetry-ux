@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import Telemetry.UX
+import "FilesPanels.js" as Panels
 
 Item {
     id: line
@@ -83,7 +84,7 @@ Item {
                                 : qsTr("%1. Open the log at this event").arg(time)
         Accessible.role: Accessible.Button
         readonly property string said: qsTr("%1, %2").arg(it.source || "").arg(it.line || "")
-        Accessible.name: newer > 0 ? qsTr("An error nobody has looked at, %1: %2; %L3 newer events").arg(time).arg(said).arg(newer)
+        Accessible.name: newer > 0 ? Panels.fill(qsTr("An error nobody has looked at, %1: %2; %L3 newer events"), time, said, newer.toLocaleString(Qt.locale(), "f", 0))
                        : qsTr("The newest event, %1: %2").arg(time).arg(said)
     }
     Label {

@@ -476,6 +476,18 @@ void folded()
 	shown.key(Qt::Key_Return);
 	CHECK(await([&] { return shown.item("logView") && shown.holds("logView") && shown.open() == QStringLiteral("Reading taken"); }));
 	CHECK(shown.quiet());
+	// A name that somebody gave stands in the sentence as it is.
+	{
+		Shown other(under, 640, 260);
+		other.log->error(QStringLiteral("Pump %1 %3 did not start"));
+		for (int each = 0; each < 3; ++each)
+			other.log->add(QStringLiteral("Reading taken"));
+		CHECK(await([&] { return other.text("logLastNewer") == QStringLiteral("3 newer"); }));
+		auto* last = other.item("logLast");
+		const auto words = QQmlExpression(qmlContext(last), last, QStringLiteral("Accessible.name")).evaluate().toString();
+		std::printf("  %s\n", qPrintable(words));
+		CHECK(words.startsWith(QStringLiteral("An error nobody has looked at, ")) && words.endsWith(QStringLiteral(": Program, Pump %1 %3 did not start; 3 newer events")));
+	}
 }
 
 void clearing()
@@ -1186,6 +1198,9 @@ void spoken()
 	raise(wrong);
 	CHECK(said(wrong.item("problemsList")) == QStringLiteral("Problems, 1 error, 1 warning"));
 	CHECK(said(wrong.row(QStringLiteral("Too hot"), "problemRow")).startsWith(QStringLiteral("Error, Room, Too hot: 31.2 °C, since ")));
+	wrong.log->problems()->raise(QStringLiteral("named"), int(ux::Severity::Error), QStringLiteral("Room"), QStringLiteral("Pump %1 %4 is away"));
+	CHECK(await([&] { return wrong.row(QStringLiteral("is away"), "problemRow"); }) && said(wrong.row(QStringLiteral("is away"), "problemRow")).startsWith(QStringLiteral("Error, Room, Pump %1 %4 is away, since ")));
+	wrong.log->problems()->withdraw(QStringLiteral("named"));
 	CHECK(said(wrong.item("problemFix")) == QStringLiteral("Lower the limit: Too hot: 31.2 °C") && said(wrong.item("problemGoTo")) == QStringLiteral("Go to: Too hot: 31.2 °C"));
 }
 

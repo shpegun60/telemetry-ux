@@ -8,7 +8,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'support'))
 from installed import ROOT, Installed
-from one_name import outside
+from one_name import chained, outside
 from own_names import LIST, unguarded
 
 EXAMPLE = ROOT / 'examples/qml_session'
@@ -26,6 +26,8 @@ with Installed(__doc__) as check:
     past = outside(ROOT, ['lib'], SAYS)
     if past:
         raise RuntimeError("A device's name is taken past deviceHere() and shownName:\n" + '\n'.join(past))
+    if past := chained(ROOT, ['lib', 'examples']):
+        raise RuntimeError('A name may have a %1 of its own, and the next .arg() goes there:\n' + '\n'.join(past))
     # No check has the list of names of whoever runs it: each runner sets another one before it starts anything.
     if open_to := unguarded(HERE.parent):
         raise RuntimeError('These start programs with the list of names of the person who runs them, and want `import own_names`:\n' + '\n'.join(open_to))
