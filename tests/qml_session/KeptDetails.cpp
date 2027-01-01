@@ -1359,7 +1359,9 @@ void typedOn()
 		bool stays = true;
 		for (const char* key : {"1", "2", "3", "4", "5"}) {
 			bench.keys(key);
-			QTest::qWait(60);
+			// By the count and not by the clock: on a busy computer a write takes its time.
+			const auto had = writes;
+			CHECK(await([&] { return writes >= had + 5; }));
 			stays = stays && cell->property("open").toBool();
 		}
 		all.stop();
