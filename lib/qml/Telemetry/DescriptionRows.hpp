@@ -21,11 +21,13 @@
 namespace telemetry::ux {
 
 // The changes that integration::qt::descriptionChanges() found, each as
-// { what, path, was, is, answer, text, weight, advice }:
+// { what, path, was, is, standsBefore, answer, text, weight, advice }:
 //   what     added, gone, type, access, unit, range, step, default, order or other
 //   was, is  in words; of a struct's members in another order those that moved, each with its place: "Ki 2nd, Kd 3rd"
+//   standsBefore  of a member that is new or gone, the one after it that both have: "target". Empty where none is
 //   weight   breaks (gone, type, access): code that uses the value has to change;
-//            misleads (unit, range, the order of a struct's members): it builds as before, and its numbers mean something else;
+//            misleads (unit, range, the order of a struct's members, a new member that moves those after it): it builds as
+//            before, and its numbers mean something else;
 //            minor: the rest, the order of the device's own values too
 //   advice   what to do about it, in words, true of what the next build prints
 // First what breaks, then what misleads, then the rest; by path in each. May still change.
