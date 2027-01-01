@@ -119,6 +119,8 @@ public:
 	Q_ENUM(Step)
 
 	enum Role {
+		// What a sentence calls the file: its name, or the whole path, "/cfg/plan.csv", where the device has another of that name. For a place on this computer take
+		// the last part of PathRole.
 		NameRole = Qt::UserRole + 1,
 		PathRole,
 		LocalPathRole,
@@ -422,6 +424,7 @@ private:
 	// The row to begin next, -1 for none: the first that waits, but a file to be shown goes before
 	// the downloads that wait. Never before a write: that may be of the same copy.
 	int nextWaiting() const;
+	QString called(const Job& job) const;
 	QString runningText() const;
 	// What a read says of itself while it runs.
 	bool stalled(const Job& job) const;

@@ -1,6 +1,6 @@
 // A device with two files of one name, /cfg/plan.csv and /old/plan.csv: wherever a sentence names one of them it says which. Everything that is said on the way is gathered, in the
-// log, the problems, the questions, the rows of Transfers and in every window, and none may say "plan.csv" alone; only a tab and a row of the list may, which have the folder beside
-// them. TELEMETRY_SAID=1 prints them all. MIT.
+// log, the problems, the questions, the rows of Transfers and in every window, and none may say "plan.csv" alone; only what is seen of a tab and of a row of the list may, which have the
+// folder beside them. TELEMETRY_SAID=1 prints them all. MIT.
 #include "Program.hpp"
 #include "Shown.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
@@ -22,8 +22,8 @@ struct Heard {
 		if (!text.contains(QStringLiteral("plan.csv")) || all.contains(text))
 			return;
 		all.insert(text);
-		// Its path on the device, or its place on this computer.
-		static const QRegularExpression bare(QStringLiteral("(?<!cfg/)(?<!old/)(?<!cfg\\\\)(?<!old\\\\)plan\\.csv"));
+		// Its path on the device, or its place on this computer; or as a tab says it.
+		static const QRegularExpression bare(QStringLiteral("(?<!cfg/)(?<!old/)(?<!cfg\\\\)(?<!old\\\\)plan\\.csv(?!, in (cfg|old)\\b)"));
 		if (text.contains(bare))
 			alone << QLatin1String(where) + QStringLiteral(": ") + text;
 	}
@@ -188,6 +188,17 @@ void twins()
 	// That one's has its name for itself, and is called by it.
 	CHECK(p.files.called(otherPlan) != QStringLiteral("plan.csv") && p.files.called(note) == QStringLiteral("note.txt"));
 	CHECK(heard.good(60));
+	// One that had its name for itself when it was written, and has a second one beside it when the device is back: from then on it says which.
+	Writer q;
+	CHECK(q.joins());
+	(void)q.edits(plan, '#');
+	q.address.goesWrong(Wrong::LosesLater);
+	CHECK(q.files.write(plan) && q.asksToWrite() && q.answer(Files::Write) && q.idle() && q.troubles().value(0).startsWith(QStringLiteral("plan.csv: ")));
+	q.address.named(Who::TwoPlans, "Store", "S-0001");
+	q.address.turn(Who::TwoPlans);
+	CHECK(q.closes() && q.joins() && sees(q.files, q.copy(plan), [&] { return q.troubles().value(0).contains(QStringLiteral("is as it was before")); }));
+	std::printf("  %s\n", qPrintable(q.troubles().value(0)));
+	CHECK(q.troubles().size() == 1 && q.troubles()[0].startsWith(plan) && q.files.transfers()->index(q.files.transfers()->rowCount() - 1).data(Transfers::NameRole) == plan);
 }
 
 // And everything that a person sees: the texts, what a screen reader says of each, and the titles.
@@ -202,11 +213,14 @@ void panelTwins()
 	const std::function<void(QQuickItem*)> read = [&](QQuickItem* item) {
 		if (!item->isVisible() || item->objectName() == QStringLiteral("deviceFileRow"))
 			return;
-		if (item->objectName() == QStringLiteral("fileTab")) {
-			// Its folder is beside it.
-			CHECK(!item->property("suffix").toString().isEmpty() || shown.tabs().size() == 1);
+		// What is seen of a tab has the folder beside it. Of one tab alone nobody needs that.
+		const auto* tab = item;
+		while (tab && tab->objectName() != QStringLiteral("fileTab"))
+			tab = tab->parentItem();
+		if (tab && shown.tabs().size() < 2)
 			return;
-		}
+		if (tab)
+			CHECK(!tab->property("suffix").toString().isEmpty());
 		// The file itself, and the place over it.
 		if (item->objectName() == QStringLiteral("fileViewerText") || item->objectName() == QStringLiteral("fileViewerTable"))
 			return;
@@ -215,7 +229,7 @@ void panelTwins()
 				for (const auto* name : {"name", "description"})
 					heard.add(spoken->property(name).toString(), qPrintable(QStringLiteral("spoken, ") + item->objectName()));
 		for (const auto* name : {"text", "title"})
-			if (const auto text = item->property(name); text.typeId() == QMetaType::QString)
+			if (const auto text = item->property(name); text.typeId() == QMetaType::QString && !tab)
 				heard.add(text.toString(), qPrintable(QStringLiteral("seen, ") + item->objectName()));
 		for (auto* each : item->childItems())
 			read(each);

@@ -75,8 +75,8 @@ public:
 	void restart(Who who);
 	// Somebody has written that there, by another way.
 	void puts(Who who, const QString& path, const QByteArray& bytes);
-	// It is called so from the next connection on.
-	void named(Who who, const char* name);
+	// It is called so from the next connection on, and has that ID.
+	void named(Who who, const char* name, const char* id = nullptr);
 
 private:
 	struct Impl;

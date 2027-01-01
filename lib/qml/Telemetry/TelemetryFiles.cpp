@@ -1449,7 +1449,7 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 	keeping_.remove(id);
 	const auto writing = writing_.constFind(id);
 	const bool ours = upload && writing != writing_.cend();
-	const auto key = keyOf(id), name = ours ? tr("%1, %2: %3").arg(whose(*writing), timeOf(writing->at), writing->called) : calledAt(row);
+	const auto key = keyOf(id), name = ours ? tr("%1, %2: %3").arg(whose(*writing), timeOf(writing->at), called(*writing)) : calledAt(row);
 	const int tries = role(DeviceFileTransfers::TriesRole).toInt();
 	const QPointer<TelemetryFiles> alive(this);
 	const auto older = settle(id, file, state == State::Saved);
@@ -1879,7 +1879,7 @@ void TelemetryFiles::begin(const Wanted& wanted, const QString& folder, const St
 	}
 	Writing writing;
 	writing.path = path;
-	writing.called = called(path);
+	writing.twin = called(path) == path;
 	writing.folder = folder;
 	writing.file = wanted.putBack ? beforeNow(last) : stand.file;
 	writing.device = here();
@@ -1940,7 +1940,7 @@ void TelemetryFiles::begin(const Wanted& wanted, const QString& folder, const St
 	belongs(transfers_->idAt(row));
 	// Never a step: the first Undo in the file says so.
 	if (shown)
-		shown->history()->noteIrreversible(tr("Writing %1 to the device is not undone; Undo changes only the copy on this computer.").arg(writing.called));
+		shown->history()->noteIrreversible(tr("Writing %1 to the device is not undone; Undo changes only the copy on this computer.").arg(called(writing)));
 	if (alive)
 		Q_EMIT writingChanged();
 }
@@ -2202,7 +2202,7 @@ TelemetryFiles::Trouble TelemetryFiles::troubleAt(const QString& id) const
 	if (at == writing_.cend() || at->settled || at->outcome == Outcome::None)
 		return {};
 	const auto& it = *at;
-	const auto name = it.called, who = whose(it), sentAt = timeOf(it.at);
+	const auto name = called(it), who = whose(it), sentAt = timeOf(it.at);
 	const bool back = it.putBack;
 	const auto sentence = [](const QString& words) { return words.endsWith(QLatin1Char('.')) ? words : words + QLatin1Char('.'); };
 	const std::pair again(QStringLiteral("write"), back ? tr("Put it back again\u2026") : tr("Write again\u2026")), away(QStringLiteral("putAway"), tr("Put away"));
@@ -2324,7 +2324,7 @@ bool TelemetryFiles::goOn(const QString& id, const QString& way)
 		return check(id, true);
 	if (way == QStringLiteral("open")) {
 		if (there() && known() && sameDevice(at->device, here(), at->connection == number_) == SameDevice::No)
-			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(at->called, whose(*at)));
+			return refuse(tr("%1 was not opened: it is of %2, and this is another device").arg(called(*at), whose(*at)));
 		return openBeside(at->path);
 	}
 	if (way == QStringLiteral("cancel") && checking_ == id) {
@@ -2407,7 +2407,7 @@ bool TelemetryFiles::check(const QString& id, bool pressed)
 	const auto at = writing_.find(id);
 	if (at == writing_.end() || at->settled || at->sent.bytes.isEmpty() || !checking_.isEmpty())
 		return false;
-	const auto no = [&](const QString& why) { return pressed && refuse(tr("%1 was not checked: %2").arg(at->called, why)); };
+	const auto no = [&](const QString& why) { return pressed && refuse(tr("%1 was not checked: %2").arg(called(*at), why)); };
 	if (const auto why = absence(); !why.isEmpty())
 		return no(why);
 	if (!known() || !list_ || list_->loading())
@@ -2484,7 +2484,7 @@ void TelemetryFiles::checked(const QString& id, bool pressed, const DeviceFileTr
 	if (!alive)
 		return;
 	const auto it = writing_.value(id);
-	const auto key = keyOf(id), name = it.called;
+	const auto key = keyOf(id), name = called(it);
 	if (it.found == Found::Sent) {
 		const auto words = tr("%1 %2, checked at %3.").arg(it.putBack ? tr("%1 has again what it had before.").arg(name) : tr("%1 has what you sent at %2.").arg(name, timeOf(it.at)), whose(it), timeOf(it.foundAt));
 		const auto kept = keptWords(it);

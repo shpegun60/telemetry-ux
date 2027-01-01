@@ -12,14 +12,17 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 ## Not released yet
 
-Compatible: an application changes nothing.
+**Look at this if your program makes a path of `question.name`, or of the `NameRole` of `DeviceFileTransfers`, or compares them with a file's name:** of a device that has two files of one name they are the whole path now, "/cfg/plan.csv", for they are
+what a sentence calls the file. Take `path` or `PathRole` for the file itself, and the last part of that for a name on this computer.
+
+Otherwise compatible: an application changes nothing.
 
 - **The table of a refused firmware says where a new member of a struct stands,** and one that is gone: "f32, before hold". C++ that writes the struct in braces still compiles with one more in its
   middle, and its numbers go into other members; the row stood among what needs nothing. Now it has the warning colour and says what to do: "Where C++ writes the struct in braces, add a number for it before that of "hold"". A member that only has
   another name moves none and does not warn. In `changes` and in C++ `descriptionRows()` it is `standsBefore`, and `weight` is `"misleads"` for such a new one.
 - **Two files of one name are told apart by their paths** wherever a sentence names one: "/config/events.csv: the device could not read it", "/cfg/plan.csv is part old, part new". Of a device with `/cfg/plan.csv` and `/old/plan.csv` the question, the
   problem, the log and the row in Transfers said "plan.csv" of both. One that has its name for itself is called by that, as before. For sentences of your own: `files.called(path)`, `DeviceFilesModel::called()`, and `FileContent.called` for an open file, which has it from
-  `OpenFiles::setCalledLookup()` (*may still change*). `NameRole` of `DeviceFileTransfers` and `question.name` are that now; take `path` for the file itself.
+  `OpenFiles::setCalledLookup()` (*may still change*).
 - **Two sources that say the same have a line each in the log:** "Stuck" of two valves, posted with `join`, was one line under the first, "Stuck 6 times".
 - **Two files whose names differ in capitals alone are two where the disk has two:** in a folder of Windows, or on a volume of macOS, that keeps them apart, opening `Settings.csv` showed the tab of `settings.csv`. So a folder `Devices` beside `devices`
   is not taken for the one with the copies there.

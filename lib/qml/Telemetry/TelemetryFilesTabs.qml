@@ -797,11 +797,13 @@ ThemedPane {
                             reading: loading
                             text: uploads ? qsTr("%1 ↑").arg(plain) : edited || facts.outside ? qsTr("%1 ●").arg(plain) : plain
                             suffix: far.length > 0 ? far : [where, whose].filter(part => part.length > 0).join(", ")
-                            Accessible.name: uploads ? qsTr("%1, being written to the device").arg(plain)
-                                           : edited ? qsTr("%1, not saved").arg(plain) : facts.outside ? qsTr("%1, not the file on the disk").arg(plain)
-                                           : facts.beside && !facts.latest ? qsTr("%1, what the device had before").arg(plain) : facts.beside ? qsTr("%1, the device's file").arg(plain) : paired ? qsTr("%1, your copy, changed").arg(plain)
-                                           : facts.wasCopy ? qsTr("%1, what your copy was before").arg(plain) : facts.yours ? qsTr("%1, what you wrote to the device before").arg(plain)
-                                           : where.length > 0 ? qsTr("%1, in %2").arg(plain).arg(where) : plain
+                            // Whoever hears it does not see the folder beside the name: that comes first, and then the rest.
+                            spoken: where.length > 0 ? qsTr("%1, in %2").arg(plain).arg(where) : plain
+                            Accessible.name: uploads ? qsTr("%1, being written to the device").arg(spoken)
+                                           : edited ? qsTr("%1, not saved").arg(spoken) : facts.outside ? qsTr("%1, not the file on the disk").arg(spoken)
+                                           : facts.beside && !facts.latest ? qsTr("%1, what the device had before").arg(spoken) : facts.beside ? qsTr("%1, the device's file").arg(spoken) : paired ? qsTr("%1, your copy, changed").arg(spoken)
+                                           : facts.wasCopy ? qsTr("%1, what your copy was before").arg(spoken) : facts.yours ? qsTr("%1, what you wrote to the device before").arg(spoken)
+                                           : spoken
                             // In a low window the words of the line at the file's foot are here.
                             tip: { void own.turn; const foot = own.low ? own.pageAt(index)?.viewer.footerText ?? "" : ""; return foot.length > 0 ? foot : devicePath.length > 0 ? devicePath : place }
                             onClicked: {

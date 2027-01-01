@@ -551,9 +551,9 @@ void files::Address::puts(Who who, const QString& path, const QByteArray& bytes)
 	}, Qt::BlockingQueuedConnection);
 }
 
-void files::Address::named(Who who, const char* name)
+void files::Address::named(Who who, const char* name, const char* id)
 {
-	QMetaObject::invokeMethod(&impl_->there, [&] { auto& store = static_cast<Store&>(impl_->of(who)); CHECK(store.identity.set(store.id, name, "S1", "1.0")); }, Qt::BlockingQueuedConnection);
+	QMetaObject::invokeMethod(&impl_->there, [&] { auto& store = static_cast<Store&>(impl_->of(who)); CHECK(store.identity.set(id ? id : store.id, name, "S1", "1.0")); }, Qt::BlockingQueuedConnection);
 }
 
 void files::Address::slow(int milliseconds)

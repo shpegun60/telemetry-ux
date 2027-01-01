@@ -325,8 +325,8 @@ private:
 	// A copy on its way to the device, by its row, and afterwards until it is settled: its row may have been cleared by then.
 	struct Writing {
 		QString path, folder, file;
-		// As it was called when it was ordered: another device may be there by the time that it is told of.
-		QString called;
+		// The device had another file of this name when it was ordered: it is called by its path from then on, also while another device is there.
+		bool twin = false;
 		// To whom, and when it was ordered; and what the device had then, kept as this file.
 		DeviceSaid device;
 		QString place, before;
@@ -464,6 +464,7 @@ private:
 	QString settle(const QString& id, const QString& file, bool saved);
 	bool asksHere() const;
 
+	QString called(const Writing& it) const { return it.twin ? it.path : called(it.path); }
 	QString calledAt(int row) const;
 	void ended(int row, DeviceFileTransfers::State state, const QString& result);
 	void saySaved(const QString& id, const QString& path, const QString& file, bool saved);
