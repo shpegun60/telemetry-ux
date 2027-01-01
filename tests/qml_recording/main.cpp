@@ -43,6 +43,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <set>
 #include <thread>
 
 namespace ux = telemetry::ux;
@@ -3200,7 +3201,8 @@ qint64 holeAtChange(const QString& file)
 // The connection lost and back again and again while a page of three lines looks on: a run is one
 // run, drawn whole from its first reading to its newest with a pause at every break, however long
 // each was. Who looks at the last half a minute of it still does, and still follows. A start of
-// the program later it is that one run still, and beside the next one too.
+// the program later it is that one run still, and beside the next one too. At no moment is a line drawn across a break: where
+// the file is read slowly the band is there first, and the line ends at it until the readings after it have come.
 void breaks(const QString& folder)
 {
 	Device device;
@@ -3278,6 +3280,21 @@ TelemetryWindow {
 		auto& past = *look(window, "plot");
 		auto& zoomed = *look(window, "zoomed");
 		int changed = 0;
+		// Every two readings that were ever drawn joined, at each change of the plots and each frame.
+		std::set<std::pair<qint64, qint64>> joined;
+		const auto join = [&] {
+			for (auto* traces : {&past, &zoomed})
+				if (const auto* kept = traces->watchTraces().readings(volts))
+					for (std::size_t i = 1; i < kept->size(); ++i)
+						if (!std::isnan((*kept)[i - 1].value) && !std::isnan((*kept)[i].value))
+							joined.emplace((*kept)[i - 1].ns, (*kept)[i].ns);
+		};
+		QObject looks;
+		for (auto* traces : {&past, &zoomed}) {
+			QObject::connect(&traces->watchTraces(), &ux::WatchTraces::appended, &looks, join);
+			QObject::connect(&traces->watchTraces(), &ux::WatchTraces::historyChanged, &looks, join);
+		}
+		QObject::connect(qobject_cast<QQuickWindow*>(window), &QQuickWindow::beforeSynchronizing, &looks, join);
 		CHECK(session.open() && await([&] { return recorder.recording() && drawn(past, volts).readings > 5 && drawn(zoomed, volts).readings > 5; }));
 		run = recorder.runId();
 		const auto began = drawn(past, volts).firstNs;
@@ -3288,11 +3305,12 @@ TelemetryWindow {
 		// One more session of the run: all of it is there, up to what was recorded since.
 		const auto goesOn = [&](const char* what, int breaks) {
 			const auto before = drawn(past, volts);
-			// The last readings from before the break may come only now: they are not what follows it.
-			const bool grows = await([&] {
-				return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs &&
-				       past.watchTraces().pauses().size() == std::size_t(breaks);
-			}, 60000);
+			// The last readings from before the break may come only now, after its band: they are not what follows it.
+			const auto follows = [&](ux::TelemetryHistoryTraces& traces) {
+				const auto& pauses = traces.watchTraces().pauses();
+				return pauses.size() == std::size_t(breaks) && drawn(traces, volts).lastNs > std::max(before.lastNs, pauses.empty() ? 0 : pauses.back().toNs);
+			};
+			const bool grows = await([&] { return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && follows(past) && follows(zoomed); }, 60000);
 			const auto now = drawn(past, volts), beside = drawn(zoomed, volts);
 			const auto bands = past.watchTraces().pauses().size();
 			const bool right = grows && now.ordered && now.firstNs == began && beside.firstNs == began && now.readings > before.readings &&
@@ -3317,6 +3335,11 @@ TelemetryWindow {
 			CHECK(time < 1000 || past.run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Goes on when the device is connected again")));
 			CHECK(session.open() && await([&] { return recorder.recording(); }) && recorder.runId() == run);
 			goesOn(qPrintable(QStringLiteral("a break of %1 ms").arg(time)), ++breaks);
+		}
+		for (const auto& pause : past.watchTraces().pauses()) {
+			const auto across = std::count_if(joined.begin(), joined.end(), [&](const auto& two) { return two.first <= pause.fromNs && two.second >= pause.toNs; });
+			std::printf("%s across the break of %.0f ms\n", across ? "A LINE WAS DRAWN" : "no line was ever drawn", double(pause.toNs - pause.fromNs) / 1e6);
+			good = good && !across;
 		}
 		CHECK(good);
 		// Another choice of what is kept is a session more and no break: the value kept until now stays drawn, and
@@ -3409,6 +3432,15 @@ TelemetryWindow {
 	CHECK(past.selectRun(0) && past.runIndex() == 0 && !past.allRuns());
 	CHECK(await([&] { return drawn(past, volts).readings > 3 && past.watchTraces().pauses().size() == 1; }) && drawn(past, volts).firstNs > ended);
 	counter = exact;
+}
+// The same with a disk that is slow to read: for two or three seconds after each break its band is there and the line not yet.
+void breaksSlowly(const QString& folder)
+{
+	CHECK(SlowDriver::plugin() != nullptr);
+	QSqlDatabase::registerSqlDriver(QStringLiteral("QSQLITE"), new QSqlDriverCreator<SlowDriver>);
+	SlowDriver::waitMs = 250;
+	breaks(folder);
+	SlowDriver::waitMs = 0;
 }
 // The disk is full, the file may not be written, another program holds it: the recorder says so, since the last reading
 // that is in the file, and what to do; the program's log has it as a problem for as long as it lasts. Tried again in vain
@@ -4037,6 +4069,7 @@ int main(int argc, char** argv)
 	    {"slow", inFolder(slowReadLast)},
 	    {"again", inFolder(startedAgain)},
 	    {"breaks", inFolder(breaks)},
+	    {"breaks-slow", inFolder(breaksSlowly)},
 	    {"stopped", inFolder(stoppedByItself)},
 	    {"nameless", inFolder(nameless)},
 	    {"by-hand", inFolder(namelessByHand)},
@@ -4078,6 +4111,7 @@ int main(int argc, char** argv)
 	    {"panel-saves", inFolder(panelSaves)},
 	    {"panel-stops", inFolder(panelStops)},
 	    {"panel-days", inFolder(panelDays)},
+	    {"panel-empties", inFolder(panelEmpties)},
 	    {"panel-laid", inFolder(panelLaid)},
 	    {"panel-changes", inFolder(panelChanges)},
 	    {"panel-folds", inFolder(panelFolds)},
