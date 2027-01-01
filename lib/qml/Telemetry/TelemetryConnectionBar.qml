@@ -11,8 +11,10 @@
 //   "Connected".
 // - A device with another firmware than a program with types was built for is refused: what
 //   changed in it stands under the bar, and Save (TelemetryRefusal).
-// - The address has a list of the last eight devices there were, by their own names, with where and when; a row
+// - The address has a list of the last eight devices there were, by their names, with where and when; a row
 //   fills the fields and connects nothing. "192.168.1.10:5577", typed or pasted, fills both.
+// - The ports say which device was there last, "Pump 3 was here, 14:20": never that it is, for nobody knows
+//   that before a connection, and nothing of one that does not say who it is.
 // - How much of a slow device's description has come is said after a second.
 // - What a person chose last is there at the next start, from the program's own
 //   settings (QCoreApplication::setOrganizationName and setApplicationName give them
@@ -87,13 +89,21 @@ ThemedPane {
         readonly property bool refused: !!bar.session && bar.session.refused
         readonly property string problem: bar.session ? bar.session.problem : ""
         readonly property var missing: connected ? bar.session.missing : []
-        // The devices there were, the newest first: [{ host, port, id, name, at }]. today: when their list was
-        // opened last, for the words of when.
+        // The devices there were, the newest first: [{ host, port, id, name, keeps, at }], and those at the serial
+        // ports: [{ place, id, name, keeps, at }]. today: when their list was opened last, for the words of when.
         property var devices: []
+        property var guests: []
+        // The one that is there, as it was written down last: when it goes is when it was there.
+        property var guest: null
         property date today: new Date()
         // One that has said its name, or that it has none.
         readonly property bool known: connected && !naming
-        onKnownChanged: remember()
+        onKnownChanged: {
+            if (known)
+                remember()
+            else
+                left()
+        }
         // How much of its description has come, once that has taken a second; -1 while nothing is said.
         property bool slow: false
         readonly property int percent: slow && !!bar.session && bar.session.connecting && bar.session.connection.descriptorTotal > 0
@@ -154,6 +164,7 @@ ThemedPane {
             claim(first)
         }
         function end() {
+            left()
             begun = false
             if (keeper && name.length > 0)
                 Memory.leave(name, keeper)
@@ -188,7 +199,8 @@ ThemedPane {
                 else
                     settings = kept.createObject(bar, { category: name })
             }
-            devices = lastOnes()
+            devices = lastOnes("devices")
+            guests = lastOnes("ports")
             remember()
             const before = target()
             // It has its device, or looks for the one the program named: what was kept is for another time.
@@ -279,27 +291,58 @@ ThemedPane {
             show()
             return true
         }
-        function lastOnes() {
+        function lastOnes(key) {
             try {
-                const all = JSON.parse(String((settings ? settings.value("devices", "[]") : "[]") ?? "[]"))
-                return Array.isArray(all) ? all.filter(each => !!each && typeof each.host === "string" && each.port > 0) : []
+                const all = JSON.parse(String((settings ? settings.value(key, "[]") : "[]") ?? "[]"))
+                const fits = each => !!each && (key === "ports" ? typeof each.place === "string" && typeof each.id === "string" && each.id.length > 0
+                                                                : typeof each.host === "string" && each.port > 0)
+                return Array.isArray(all) ? all.filter(fits) : []
             } catch (error) {
                 return []
             }
         }
-        // The device that is there now goes first: one row for an address, whoever was there before, and one
-        // for a device that says which one it is, wherever it was. The serial ports have a list of their own.
+        // The device that is there now goes first: one row for an address or a port, whoever was there before, and
+        // one for a device that says which one it is, wherever it was.
         function remember() {
-            if (!known || !settings || keeper.link)
+            if (!known || !settings)
                 return
-            const connection = bar.session.connection
-            const place = /^tcp:(.+):(\d+)$/.exec(connection.target())
-            if (!place)
+            const connection = bar.session.connection, link = keeper.link
+            const now = { id: connection.deviceId, name: bar.session.deviceName, keeps: connection.keepsName, at: Date.now() }
+            const place = link ? null : /^tcp:(.+):(\d+)$/.exec(connection.target())
+            if (place)
+                guest = Object.assign({ host: place[1], port: Number(place[2]) }, now)
+            else if (link && link.portName !== undefined && link.portName.length > 0)
+                guest = Object.assign({ place: link.portName }, now)
+            else
                 return
-            const now = { host: place[1], port: Number(place[2]), id: connection.deviceId, name: bar.session.deviceName, at: Date.now() }
-            const others = lastOnes().filter(each => !(each.host === now.host && each.port === now.port) && !(now.id.length > 0 && each.id === now.id))
-            devices = [now].concat(others).slice(0, 8)
-            settings.setValue("devices", JSON.stringify(devices))
+            note()
+        }
+        // It went, just now.
+        function left() {
+            if (!guest)
+                return
+            guest = Object.assign({}, guest, { at: Date.now() })
+            note()
+            guest = null
+        }
+        function note() {
+            if (!settings)
+                return
+            const now = guest, serial = now.place !== undefined, key = serial ? "ports" : "devices"
+            const others = lastOnes(key).filter(each => !(serial ? same(each.place, now.place) : each.host === now.host && each.port === now.port)
+                                                        && !(now.id.length > 0 && each.id === now.id))
+            // Of a port nothing stands there for one that does not say who it is: it is not the one before it either.
+            const all = (serial && now.id.length === 0 ? [] : [now]).concat(others).slice(0, serial ? 16 : 8)
+            if (serial)
+                guests = all
+            else
+                devices = all
+            settings.setValue(key, JSON.stringify(all))
+        }
+        // "Pump 3 was here, 14:20": by port, as each is called now.
+        function guestAt(port, called) {
+            const at = guests.findIndex(each => same(each.place, port))
+            return at < 0 || !called[at] ? "" : Panels.fill(qsTr("%1 was here, %2"), called[at], when(guests[at].at))
         }
         // "12:04", "yesterday", "24/12/2026".
         function when(at) {
@@ -471,14 +514,18 @@ ThemedPane {
             placeholderText: qsTr("Address")
             listName: qsTr("Last devices")
             same: (one, other) => one === other || one === own.joined(other, Number(port.text))
-            choices: own.devices.map(each => {
-                const where = own.joined(each.host, each.port), name = each.name || each.id
-                return { value: where, title: name || where, detail: name ? qsTr("%1, %2").arg(where).arg(own.when(each.at)) : own.when(each.at) }
-            })
+            choices: {
+                void own.today // another name may have been given since
+                const called = bar.session ? bar.session.calledAll(own.devices) : []
+                return own.devices.map((each, at) => {
+                    const where = own.joined(each.host, each.port), name = called[at] ?? ""
+                    return { value: where, title: name || where, detail: name ? qsTr("%1, %2").arg(where).arg(own.when(each.at)) : own.when(each.at) }
+                })
+            }
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             onListOpening: {
                 own.today = new Date()
-                own.devices = own.lastOnes()
+                own.devices = own.lastOnes("devices")
             }
             onTextEdited: {
                 const pasted = text.length - lastLength > 1
@@ -514,19 +561,29 @@ ThemedPane {
         ChoiceField {
             id: serialPort
             objectName: "connectionSerialPort"
-            readonly property string words: choices.find(choice => own.same(choice.value, text))?.detail ?? ""
+            readonly property var chosen: choices.find(choice => own.same(choice.value, text))
+            // What it is, and who was there last.
+            readonly property string words: chosen ? [chosen.detail, chosen.note].filter(each => each.length > 0).join("\n") : ""
             visible: own.serial
             enabled: !own.held
             width: own.where
-            // Room for what each port is, whatever the field's own width.
-            listWidth: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
+            // Room for what each port is and who was there, whatever the field's own width.
+            listWidth: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 32)))
             placeholderText: qsTr("Choose a port")
             listName: qsTr("Ports on this computer")
             noChoices: own.portsKnown ? qsTr("No serial port on this computer") : qsTr("Looking for ports…")
             same: own.same
-            choices: Array.from(own.ports, (name, at) => ({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "" }))
+            choices: {
+                void own.today
+                const called = bar.session ? bar.session.calledAll(own.guests) : []
+                return Array.from(own.ports, (name, at) => ({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "", note: own.guestAt(name, called) }))
+            }
             inputMethodHints: Qt.ImhNoPredictiveText
-            onListOpening: own.look()
+            onListOpening: {
+                own.today = new Date()
+                own.guests = own.lastOnes("ports")
+                own.look()
+            }
             onTextEdited: own.choosePort(text)
             onPicked: value => {
                 own.choosePort(value)

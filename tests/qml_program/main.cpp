@@ -11,6 +11,7 @@
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
@@ -18,6 +19,8 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QScopeGuard>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QAccessible>
@@ -1077,7 +1080,93 @@ void memory()
 	}
 }
 
-// The last devices there were, by their own names: eight, one row for each, with where and when. A row fills
+// Which device was at a port last, and when it went: never that it is there. By the name that it has now, with its sign where that does not
+// tell which one it is; one row a device, where it was last; and nothing of one that does not say who it is.
+void guests()
+{
+	QSettings().clear();
+	QTemporaryDir own;
+	auto& names = ux::DeviceNames::instance();
+	names.setFile(own.filePath(QStringLiteral("device-names.json")));
+	const auto done = qScopeGuard([&] { names.setFile({}); });
+	const auto first = "1D003F001251333239353333", second = "2A004B001251333239353333";
+	Device pump("NUCLEO-H7S3L8", 0, first), other("NUCLEO-H7S3L8", 0, second), silent("", 0, nullptr);
+	Uart::there = {QStringLiteral("COM3"), QStringLiteral("COM6")};
+	Uart::said = {QString{}, QStringLiteral("STMicroelectronics STLink Virtual COM Port")};
+	const auto bar = QString(both).replace(QStringLiteral("category: \"\""), QStringLiteral("category: \"Ports\""));
+	// "COM6: Pump 3 was here, HH:MM", as the list has it when it opens.
+	const auto rows = [](const Shown& shown) {
+		auto* port = shown.item("connectionSerialPort");
+		QMetaObject::invokeMethod(port, "listOpening");
+		QStringList out;
+		const auto all = port->property("choices").value<QJSValue>().toVariant().toList();
+		for (const auto& each : all) {
+			const auto row = each.toMap();
+			out << row.value(QStringLiteral("value")).toString() + QStringLiteral(": ") + row.value(QStringLiteral("note")).toString().replace(QRegularExpression(QStringLiteral("\\b\\d\\d:\\d\\d$")), QStringLiteral("HH:MM"));
+		}
+		return out;
+	};
+	const auto is = [&](const Shown& shown, const QStringList& wanted) {
+		const auto now = rows(shown);
+		if (now != wanted)
+			std::printf("  the ports: %s\n", qPrintable(now.join(QStringLiteral(" | "))));
+		return now == wanted;
+	};
+	const auto visit = [&](Shown& shown, const Device& device, const char* at) {
+		Uart::behind = device.listener.port();
+		shown.type("connectionSerialPort", QLatin1String(at));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && shown.session->connection()->identityState() != qt::ConnectionSession::IdentityState::Reading; }));
+		QTest::qWait(30);
+		const auto before = QDateTime::currentMSecsSinceEpoch();
+		shown.close();
+		checks::calm(shown.window);
+		return before;
+	};
+	const auto toSerial = [](Shown& shown) {
+		if (shown.item("connectionSerialPort"))
+			return;
+		shown.item("connectionWay")->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		CHECK(await([&] { return shown.item("connectionSerialPort") != nullptr; }));
+	};
+	{
+		Shown shown(bar);
+		toSerial(shown);
+		CHECK(is(shown, {QStringLiteral("COM3: "), QStringLiteral("COM6: ")}));
+		const auto went = visit(shown, pump, "COM6");
+		CHECK(is(shown, {QStringLiteral("COM3: "), QStringLiteral("COM6: NUCLEO-H7S3L8 1D003F0012\u20263333 was here, HH:MM")}));
+		// The time is that of its going.
+		const auto kept = QJsonDocument::fromJson(QSettings().value(QStringLiteral("Ports/ports")).toString().toUtf8()).array().at(0).toObject();
+		CHECK(kept.value(QStringLiteral("at")).toDouble() >= double(went) && kept.value(QStringLiteral("id")) == QLatin1String(first));
+		CHECK(names.setName(QLatin1String(first), QStringLiteral("Pump %1 3")).isEmpty() && is(shown, {QStringLiteral("COM3: "), QStringLiteral("COM6: Pump %1 3 was here, HH:MM")}));
+		CHECK(names.setName(QLatin1String(first), QStringLiteral("Pump 3")).isEmpty());
+		(void)visit(shown, other, "com3");
+		CHECK(is(shown, {QStringLiteral("COM3: NUCLEO-H7S3L8 2A004B0012\u20263333 was here, HH:MM"), QStringLiteral("COM6: Pump 3 was here, HH:MM")}));
+		CHECK(shown.item("connectionSerialPort")->property("words").toString().startsWith(QStringLiteral("NUCLEO-H7S3L8 2A004B0012\u20263333 was here, ")));
+	}
+	{
+		// At the next start too, and in its list, whole.
+		Shown shown(bar);
+		CHECK(is(shown, {QStringLiteral("COM3: NUCLEO-H7S3L8 2A004B0012\u20263333 was here, HH:MM"), QStringLiteral("COM6: Pump 3 was here, HH:MM")}));
+		shown.click("connectionSerialPortChoices");
+		CHECK(await([&] { return shown.item("connectionSerialPortRow_1Note") != nullptr; }));
+		checks::calm(shown.window);
+		for (const auto* note : {"connectionSerialPortRow_0Note", "connectionSerialPortRow_1Note"})
+			CHECK(shown.item(note) && !shown.item(note)->property("truncated").toBool());
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			CHECK(shown.window->grabWindow().save(shots + QStringLiteral("/was-here.png")));
+		QTest::keyClick(shown.window, Qt::Key_Escape);
+		// It is at another port now: one row, where it was last. And where one was that says nothing, nobody can be said to have been.
+		(void)visit(shown, pump, "COM3");
+		CHECK(is(shown, {QStringLiteral("COM3: Pump 3 was here, HH:MM"), QStringLiteral("COM6: ")}));
+		(void)visit(shown, silent, "COM3");
+		CHECK(is(shown, {QStringLiteral("COM3: "), QStringLiteral("COM6: ")}));
+	}
+	QSettings().clear();
+}
+
+// The last devices there were, by their names: eight, one row for each, with where and when. A row fills
 // the fields and connects nothing; and "host:port" fills both.
 void lastOnes()
 {
@@ -1118,7 +1207,7 @@ void lastOnes()
 		visit(shown, silent);
 		visit(shown, hall);
 		visit(shown, kitchen);
-		CHECK(is(shown, {QStringLiteral("Kitchen, %1, HH:MM").arg(place(kitchen)), QStringLiteral("Hall, %1, HH:MM").arg(place(hall)),
+		CHECK(is(shown, {QStringLiteral("Kitchen L-1, %1, HH:MM").arg(place(kitchen)), QStringLiteral("Hall L-2, %1, HH:MM").arg(place(hall)),
 		                 QStringLiteral("%1, HH:MM").arg(place(silent))}));
 	}
 	{
@@ -1153,7 +1242,7 @@ void lastOnes()
 		Shown shown(bar);
 		visit(shown, moved);
 		visit(shown, other);
-		CHECK(is(shown, {QStringLiteral("Cellar, %1, HH:MM").arg(place(other)), QStringLiteral("Kitchen, %1, HH:MM").arg(place(moved)),
+		CHECK(is(shown, {QStringLiteral("Cellar L-3, %1, HH:MM").arg(place(other)), QStringLiteral("Kitchen L-1, %1, HH:MM").arg(place(moved)),
 		                 QStringLiteral("%1, HH:MM").arg(place(silent))}));
 	}
 	{
@@ -1690,6 +1779,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"went", went}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"guests", guests}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }

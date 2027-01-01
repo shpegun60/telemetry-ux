@@ -16,8 +16,9 @@ import QtQuick.Controls.Basic as Basic
 
 TextField {
     id: field
-    // [{ value, detail, title }]: the text that a row puts in the field, its second line
-    // ("" for none), and what its first line says where that is not the text itself.
+    // [{ value, detail, title, note }]: the text that a row puts in the field, its second line
+    // ("" for none), what its first line says where that is not the text itself, and a word at
+    // the end of that line, which gives way to it.
     property var choices: []
     // Said in the list when it is empty. "": an empty list is not offered.
     property string noChoices: ""
@@ -126,7 +127,8 @@ TextField {
                 horizontalPadding: Type.padding
                 highlighted: ListView.isCurrentItem
                 focusPolicy: Qt.NoFocus
-                text: row.modelData.detail.length > 0 ? qsTr("%1, %2").arg(row.title).arg(row.modelData.detail) : row.title
+                readonly property string note: row.modelData.note ?? ""
+                text: [row.title, row.note, row.modelData.detail].filter(each => each.length > 0).join(", ")
                 onClicked: field.pick(row.modelData.value)
                 background: Rectangle {
                     radius: Type.radius
@@ -135,13 +137,30 @@ TextField {
                 }
                 contentItem: Column {
                     topPadding: Math.max(0, (row.height - words.height - detail.height * detail.visible) / 2)
-                    Label {
+                    Item {
                         id: words
                         width: parent.width
-                        text: row.title
-                        color: row.highlighted ? Theme.selectedForeground : Theme.textPrimary
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
+                        height: title.implicitHeight
+                        Label {
+                            id: title
+                            width: Math.min(implicitWidth, parent.width)
+                            text: row.title
+                            color: row.highlighted ? Theme.selectedForeground : Theme.textPrimary
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            objectName: row.objectName + "Note" // untranslated: a name for the checks
+                            anchors.right: parent.right
+                            anchors.baseline: title.baseline
+                            width: Math.min(implicitWidth, Math.max(0, parent.width - title.width - Type.groupSpacing))
+                            visible: row.note.length > 0 && width > Type.bodyPixels * 2
+                            text: row.note
+                            color: row.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                            font.pointSize: Type.caption
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                        }
                     }
                     Label {
                         id: detail
