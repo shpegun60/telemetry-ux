@@ -55,6 +55,9 @@ export interface PresentationState {
 	readonly busy: boolean;
 	readonly writesEnabled: boolean;
 	readonly revision: number;
+	/** Another number each time the values that go with execute() or call() are set: after a question goes exactly what was
+	 *  asked about, or nothing. Without it every change of revision is taken for one of them. May still change. */
+	readonly requestRevision?: number;
 	readonly hasValue: boolean;
 	readonly hasDraft: boolean;
 	readonly hasResponse: boolean;
@@ -170,6 +173,8 @@ export interface PresentationBatchItem {
 	readonly name: string;
 	readonly catalog: string;
 	readonly operation: BatchOperation;
+	/** Another number each time its values are set, as the state has one. May still change. */
+	readonly requestRevision?: number;
 	/** May still change. */
 	readonly ask?: PresentationAsk;
 	readonly status: string;

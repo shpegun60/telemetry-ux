@@ -153,7 +153,8 @@ def main():
                     # Reset is asked about in the device's own words, and sent at Run alone.
                     endpoint('Reset')
                     before = state()
-                    action('execute').click()
+                    # The second press of a double click is no answer, and no way out of it either.
+                    action('execute').dblclick()
                     question = view.locator('[data-role="question"]')
                     answer = lambda button: question.locator('[data-question="' + button + '"]')
                     expect(question).to_contain_text('Run Reset?')
@@ -166,6 +167,8 @@ def main():
                         check(bounds['y'] + bounds['height'] <= size['height'], 'Run stays in the window: ' + name)
                         page.screenshot(path=str(output / (mode + '-' + name + '.png')))
                         page.set_viewport_size(was)
+                    read = lambda: page.wait_for_timeout(550)
+                    read()
                     page.keyboard.press('Enter')
                     expect(question).to_be_hidden()
                     action('execute').click()
@@ -173,6 +176,10 @@ def main():
                     expect(question).to_be_hidden()
                     check(state() == before, 'Enter and Esc send nothing')
                     action('execute').click()
+                    answer('run').click()
+                    expect(question).to_be_visible()
+                    check(state() == before, 'Run pressed at once sends nothing')
+                    read()
                     answer('run').click()
                     idle()
                     check(state()['commands'] == before['commands'] + 1, 'Run sends the Command once')
@@ -382,7 +389,7 @@ def main():
                         const test = await import('./Question.js');
                         return await test.runQuestionChecks();
                     }''')
-                    check(question.get('passed') and question.get('checks', 0) >= 26, 'What the device wants asked is asked before it is sent')
+                    check(question.get('passed') and question.get('checks', 0) >= 47, 'What the device wants asked is asked before it is sent')
                     check(question['scrolled'] == (size['height'] == 240), 'The words are scrolled where they have no room, and there alone')
                 check(state() == before and not report['errors'] and not report['warnings'], 'Asking reaches no device')
                 report['question'] = question

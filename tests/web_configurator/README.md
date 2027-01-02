@@ -45,7 +45,8 @@ The maintained checks cover:
   controls and proves one batch exchange versus four explicit individual reads.
 - The question before a Command, a Service or a Batch that the device wants a person asked about (`Question.js`): its
   words, one for a whole Batch, *Cancel* with the keys, gone with its endpoint, its device and its view, and nothing sent
-  without *Run*. The real Model's Reset is asked about as well, at a low window too.
+  without *Run*; no press in the first half second, and after *Run* what was asked about or nothing, with the reason.
+  The real Model's Reset is asked about as well, by a double click and at a low window too.
 - Pure renderer controls for 128→256→300 rows, exact 128-row windows, safe text,
   keyboard focus, unsubscribing once and preserving a host-owned sibling/client.
   Detached expand and pagination controls cannot change a new selection or an

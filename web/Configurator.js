@@ -49,6 +49,17 @@ function questionOf(action, state)
 	return {title : 'Run the Batch?', text};
 }
 
+/** What would go, exactly, in one text that is another one for anything else: each request in its order, with its values. */
+function goesOf(action, state)
+{
+	// Of a provider that does not count them, all that changes is taken for a change of it.
+	const values = row => row.requestRevision ?? 'all ' + state.revision;
+	return JSON.stringify(action !== 'executeBatch' ? [ action, state.selected?.key, values(state) ]
+	                                                : (state.batch?.items ?? []).map(item => [ item.key, item.endpointKey, item.operation, values(item) ]));
+}
+// A question takes no press for so many milliseconds: nobody has read it, and it may be the second one of a double click.
+const unread = 500;
+
 const valueLabels = {
 	Ok : 'Value available',
 	NoValue : 'No response value',
@@ -472,21 +483,45 @@ function mountPresentation(element, provider, categoryFilter, now)
 	questionActions.append(questionRun, questionCancel);
 	question.append(questionTitle, questionText, questionActions);
 	root.append(question);
-	let asked;
-	questionRun.addEventListener('click', () => {
-		const action = asked?.action;
-		closeQuestion();
-		if (action)
-			invoke(() => provider[action]());
-	});
-	questionCancel.addEventListener('click', closeQuestion);
-	question.addEventListener('close', () => {
-		asked = undefined;
-	});
-	// The key that asked is no answer while it is held.
-	question.addEventListener('keydown', event => {
-		if (event.repeat && event.key === 'Enter')
+	let asked, opened = 0, began;
+	// When the press that makes a click began. A key that is held was pressed before the question was there.
+	question.addEventListener('pointerdown', event => {
+		began = event.timeStamp;
+	}, true);
+	// Nor does that second press take the keys from Cancel.
+	question.addEventListener('mousedown', event => {
+		if (event.timeStamp - opened < unread)
 			event.preventDefault();
+	}, true);
+	question.addEventListener('keydown', event => {
+		if (event.key !== 'Enter' && event.key !== ' ')
+			return;
+		began = event.repeat ? opened : event.timeStamp;
+		if (event.repeat)
+			event.preventDefault();
+	}, true);
+	const answer = then => event => {
+		const at = began ?? event.timeStamp;
+		began = undefined;
+		if (at - opened >= unread)
+			then();
+	};
+	// After Run exactly what was asked about goes, or nothing.
+	questionRun.addEventListener('click', answer(() => {
+		if (!asked || !alive)
+			return;
+		const {action} = asked;
+		update(provider.snapshot());
+		if (!asked)
+			return;
+		closeQuestion();
+		invoke(() => provider[action]());
+	}));
+	questionCancel.addEventListener('click', answer(closeQuestion));
+	// It is told later, and another one may be there by then.
+	question.addEventListener('close', () => {
+		if (!question.open)
+			asked = undefined;
 	});
 	element.append(root);
 
@@ -508,6 +543,8 @@ function mountPresentation(element, provider, categoryFilter, now)
 	{
 		if (!alive)
 			return;
+		localError = '';
+		update(provider.snapshot());
 		const words = questionOf(action, state);
 		if (!words) {
 			invoke(() => provider[action]());
@@ -515,21 +552,43 @@ function mountPresentation(element, provider, categoryFilter, now)
 		}
 		questionTitle.textContent = words.title;
 		questionText.textContent = words.text;
-		asked = {action, session : state.session, key : state.selected?.key, ...words};
+		asked = {action, session : state.session, key : state.selected?.key, writes : state.writesEnabled, goes : goesOf(action, state), ...words};
 		question.showModal();
+		opened = performance.now();
+		began = undefined;
 		questionText.scrollTop = 0;
 	}
 
-	// It goes with what it is about: another endpoint, another device, or what cannot be sent any more.
+	// Why what was asked about is not what would go now; '' while it is.
+	function whyNot()
+	{
+		const {action} = asked, whole = action === 'executeBatch';
+		if (!state.current || state.session !== asked.session)
+			return 'the connection was lost while it was asked about.';
+		if (asked.writes && !state.writesEnabled)
+			return 'changes were turned off while it was asked about.';
+		if (!whole && state.selected?.key !== asked.key)
+			return 'another one was picked while it was asked about.';
+		if (goesOf(action, state) !== asked.goes)
+			return (whole ? 'the Batch' : 'its values') + ' changed while it was asked about.';
+		const words = questionOf(action, state);
+		if (words?.title !== asked.title || words.text !== asked.text)
+			return 'the question is another one now.';
+		return sendable(action) ? '' : 'something else is on its way to the device.';
+	}
+
+	// The question goes with what it is about, and the view says why.
 	function checkQuestion()
 	{
-		if (!asked)
+		const why = asked ? whyNot() : '';
+		if (!why)
 			return;
-		const words = sendable(asked.action) && state.session === asked.session &&
-		                  (asked.action === 'executeBatch' || state.selected?.key === asked.key)
-		                  ? questionOf(asked.action, state) : undefined;
-		if (words?.title !== asked.title || words.text !== asked.text)
-			closeQuestion();
+		closeQuestion();
+		localError = 'Not run: ' + why;
+		for (const line of [ error, batchError ]) {
+			line.textContent = localError;
+			line.hidden = false;
+		}
 	}
 
 	function matchesSelection()

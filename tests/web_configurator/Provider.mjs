@@ -179,7 +179,11 @@ function eq(a, b)
 	eq(p.rows([], {source : 'draft'}).rows.find(row => row.name === 'large').text,
 	   '18446744073709551616');
 	eq(p.snapshot().actions.apply, false);
+	const requestBefore = p.snapshot().requestRevision;
 	eq(p.setText([ 'large' ], '18446744073709551615', p.snapshot().revision), true);
+	// Another request has another number, for a question that is held to what it asked about.
+	eq(p.snapshot().requestRevision > requestBefore, true);
+	eq(p.snapshot().requestRevision, p.snapshot().requestRevision);
 	eq(p.setText([ 'gain' ], '15', p.snapshot().revision), true);
 	eq(p.apply(), true);
 	await done();
@@ -712,6 +716,16 @@ function eq(a, b)
 	eq(p.addBatch('command', endpoint('Reset', 2).key), true);
 	eq(p.addBatch('command', endpoint('Accepted', 2).key), true);
 	eq(p.snapshot().batch.items.map(item => item.ask?.text), [ 'Config goes back to its first values.', undefined ]);
+	// The number of a request is another one when its own values are set, and by nothing else.
+	eq(p.addBatch('service', endpoint('Echo', 3).key), true);
+	const numbers = () => p.snapshot().batch.items.map(item => item.requestRevision), were = numbers();
+	eq(new Set(were).size, 3);
+	eq(p.setBatchText(['gain'], 'abc', p.snapshot().revision), false);
+	eq(p.selectBatch(p.snapshot().batch.items[0].key), true);
+	eq(numbers(), were);
+	eq(p.selectBatch(p.snapshot().batch.items[2].key), true);
+	eq(p.setBatchText(['gain'], '2', p.snapshot().revision), true);
+	eq(numbers().map((each, at) => each === were[at]), [ true, true, false ]);
 	eq(p.clearBatch(), true);
 	eq(p.addBatch('read', endpoint('Unavailable').key), true);
 	eq(p.addBatch('service', endpoint('Echo', 3).key), true);

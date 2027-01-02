@@ -201,7 +201,10 @@ def main():
                     select('Reset')
                     previous = native(); action('execute').click()
                     question = view.locator('[data-role="question"]')
-                    answer = lambda button: question.locator('[data-question="' + button + '"]')
+                    def answer(button):
+                        # It takes no press before it was read.
+                        page.wait_for_timeout(550)
+                        return question.locator('[data-question="' + button + '"]')
                     expect(question).to_contain_text('Run Reset?')
                     expect(question).to_contain_text('Config goes back to what it is at power-up.')
                     check(native()['commands'] == previous['commands'], 'What the device wants asked is asked before it is sent')

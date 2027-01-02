@@ -63,7 +63,9 @@ NaN payload bits.
 
 A firmware may want a person asked before a Command or a Service runs (`.ask("...")`). Such an endpoint, and an item of the Batch with one, has `ask: { text }`, its text
 empty where the device has no sentence for it. The mounted views ask before they send it, by *Execute*, *Call* and *Execute Batch*: one dialog, its *Cancel* with the keys, and for
-a Batch one question for all of it, the first five by name. `execute()`, `call()` and `executeBatch()` of a provider ask nobody: a host with buttons of its own asks itself. It guards against
+a Batch one question for all of it, the first five by name. In its first half second it takes no press, which may be the second one of a double click. After *Run* exactly
+what was asked about goes, or nothing: with other values, another Batch, another device, another endpoint picked or changes locked the question goes, and the view says "Not run: the Batch changed while it was asked about." A provider of your
+own says with `requestRevision`, in its state and in the items of its Batch, when the values are others; without it every `revision` counts as that. `execute()`, `call()` and `executeBatch()` of a provider ask nobody: a host with buttons of its own asks itself. It guards against
 a slip of the hand and is no lock. This may still change.
 
 Forward each raw input string with its row path and the revision captured when
