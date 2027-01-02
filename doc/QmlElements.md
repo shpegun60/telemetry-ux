@@ -391,7 +391,7 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | | |
 | --- | --- |
 | `interval` | 0, the default: the session's `fieldInterval` |
-| `text` | the value in words: every digit of a number, `true`, an enum's name |
+| `text` | the value in words, for a label: a number with [as many decimals as the device says](#how-many-decimals), or with every digit where it says nothing; `true`, an enum's name |
 | `value` | as a number, a bool or an enum's code; undefined before the first reading, and for an integer past what a number holds exactly |
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
 | `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits |
@@ -557,6 +557,21 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 | `focusList()` | of the panel: the keys go into it |
 | `opensList` | of the button: `false` where the program has a panel for it, with `onClicked: pages.currentIndex = 1` |
 | `quiet` | of the button: both counts always and no fill, for a status bar |
+
+#### How many decimals
+
+New after 1.17.0, and it may still change.
+
+A firmware may say how many digits after the point are enough for a person, `.decimals(1)`
+([how](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/ValueLimits.md#how-many-decimals-to-show)). The rows of the Watchlist and of the Device tree, and
+`TelemetryField.text`, then show 230.1 where 230.1234 stood, and 12.0 for 12.
+
+- **It is for the eye alone.** The whole number stands in the tooltip. An editor opens with it, *Copy* copies it, and what is sent, compared with a limit, recorded or exported is whole.
+  `TelemetryField.value` is whole too: a program that takes its number out of `text` takes it from `value` now.
+- **A value is shown whole where the rounding would hide its mark:** 250.04 V of at most 250 is marked, and would read 250.0. So is one that the device read back otherwise than it was
+  written.
+- A number format that a person chose, *Dec* or *Hex*, comes first. *Original* chosen for one row shows all of its digits.
+- *Min*, *Max* and *Mean* have six digits, as ever, and a recording does not know the decimals: History shows whole numbers.
 
 #### A question before a Command
 

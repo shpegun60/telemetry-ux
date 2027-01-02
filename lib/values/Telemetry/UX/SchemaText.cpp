@@ -6,6 +6,7 @@
  */
 #include "SchemaText.hpp"
 #include "ScalarEditorMetadata.hpp"
+#include "ValueLimitsWords.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QStringList>
@@ -381,7 +382,25 @@ bool numberType(const runtime::RuntimeSchema& schema, std::uint32_t typeId)
 	return type && type->kind == TypeKind::Scalar && type->scalarCode != ScalarCode::Bool;
 }
 
-QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, const QString& path)
+namespace {
+// A value inside a summary, as it is drawn there.
+QString drawn(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, const value_limits::Facts& facts)
+{
+	const auto* type = schema.type(view.typeId());
+	const auto bits = type && type->kind == TypeKind::Scalar && type->scalarCode == ScalarCode::F32   ? std::optional<std::uint64_t>(std::bit_cast<std::uint32_t>(view.get<float>().value))
+	                  : type && type->kind == TypeKind::Scalar && type->scalarCode == ScalarCode::F64 ? std::optional<std::uint64_t>(std::bit_cast<std::uint64_t>(view.get<double>().value))
+	                                                                                                   : std::nullopt;
+	const auto text = bits ? value_limits::rounded(facts, *bits, type->scalarCode) : QString{};
+	return text.isEmpty() ? valueText(schema, view).text : text;
+}
+value_limits::Facts factsAt(const runtime::RuntimeSchema& schema, const QString& path)
+{
+	const auto utf8 = path.toUtf8();
+	return path.isEmpty() ? value_limits::Facts{} : value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+}
+} // namespace
+
+QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, const QString& path, bool rounded)
 {
 	const auto* type = schema.type(view.typeId());
 	if (!type)
@@ -401,7 +420,8 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 				continue;
 			}
 			const auto* memberType = schema.type(members[i].typeId);
-			auto value = leafType(schema, members[i].typeId) ? valueText(schema, member.value).text
+			const auto facts = rounded && !path.isEmpty() ? factsAt(schema, path + QLatin1Char('.') + name) : value_limits::Facts{};
+			auto value = leafType(schema, members[i].typeId) ? drawn(schema, member.value, facts)
 			             : memberType && memberType->kind == TypeKind::Array ? QStringLiteral("[…]")
 			                                                                  : QStringLiteral("{…}");
 			if (numberType(schema, members[i].typeId))
@@ -413,13 +433,14 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 		return QLatin1Char('{') + shown.join(QStringLiteral(", ")) + QLatin1Char('}');
 	}
 	if (type->kind == TypeKind::Array && leafType(schema, type->relatedTypeId)) {
+		const auto facts = rounded ? factsAt(schema, path) : value_limits::Facts{};
 		for (std::uint32_t i = 0; i < type->elementCount; ++i) {
 			if (shown.size() == 8) {
 				shown << QStringLiteral("…");
 				break;
 			}
 			const auto element = view.index(i);
-			shown << (element ? valueText(schema, element.value).text : QStringLiteral("?"));
+			shown << (element ? drawn(schema, element.value, facts) : QStringLiteral("?"));
 		}
 		const auto unit = numberType(schema, type->relatedTypeId) ? unitAt(schema, path) : QString{};
 		return QLatin1Char('[') + shown.join(QStringLiteral(", ")) + QLatin1Char(']') +

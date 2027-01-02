@@ -229,7 +229,11 @@ public:
 		// gives the device's unit first.
 		LimitsHintRole,
 		RangeBeyondRole,
-		RangeWordsRole
+		RangeWordsRole,
+		// The preview value as it is drawn, with as many digits after the point
+		// as the device says; "" where that is the preview value: it is the
+		// whole number, for the tooltip. May still change.
+		PreviewRoundedRole
 	};
 	Q_ENUM(Role)
 

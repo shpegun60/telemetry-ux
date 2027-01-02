@@ -2469,6 +2469,7 @@ ThemedPane {
                 previewAggregate: model.previewAggregate === true
                 previewChild: model.previewChild === true
                 previewValue: typeof model.previewValue === "string" ? model.previewValue : ""
+                previewRounded: typeof model.previewRounded === "string" ? model.previewRounded : ""
                 previewState: typeof model.previewState === "string" ? model.previewState : ""
                 previewAgeMs: typeof model.previewAgeMs === "number" ? model.previewAgeMs : -1
                 previewReason: typeof model.previewReason === "string" ? model.previewReason : ""

@@ -397,7 +397,7 @@ QVariantMap EndpointPreviews::info(quint32 id) const {
     out[QStringLiteral("hasValue")] = it->ready;
     return out;
 }
-QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset) const {
+QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset, bool rounded) const {
     auto p = d;
     if (!p->current()) return {};
     const auto it = p->entries.constFind(id);
@@ -423,7 +423,7 @@ QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset) const
             if (below != QStringLiteral("?")) path = QString::fromStdString(written) + below;
             break;
         }
-        const auto summary = schema_text::summaryText(schema, view.value, path);
+        const auto summary = schema_text::summaryText(schema, view.value, path, rounded);
         return !summary.isEmpty() ? summary : tr("%1 elements").arg(type->elementCount);
     }
     return schema_text::valueText(schema, view.value).text;

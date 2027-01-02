@@ -435,7 +435,8 @@ void ValueReader::publish(const QString& path)
 	}
 	if (state.available) {
 		const auto now = shown(value, at->reading);
-		state.text = now.text;
+		// For a label; the value is whole.
+		state.text = now.rounded.isEmpty() ? now.text : now.rounded;
 		state.value = now.value;
 		state.outOfRange = now.outOfRange;
 	}

@@ -40,6 +40,20 @@ foreach(kept telemetry_qml_kept_details telemetry_qml_unanswered telemetry_qml_a
         Qt6::QuickControls2 Qt6::Network Qt6::Test)
 endforeach()
 
+# How many digits after the point the panels draw.
+qt_add_executable(telemetry_qml_decimals Decimals.cpp)
+qt_add_qml_module(telemetry_qml_decimals URI Decimals VERSION 1.0 NO_CACHEGEN
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/telemetry_qml_decimals_qml"
+    QML_FILES Decimals.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_decimals PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_decimals PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_decimals PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_decimals PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_decimals PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Qt6::QuickControls2 Qt6::Network Qt6::Test)
+
 # What a device is called: the list of names that all programs of one person share, and a session over it.
 qt_add_executable(telemetry_device_names DeviceNames.cpp)
 target_compile_features(telemetry_device_names PRIVATE cxx_std_20)

@@ -853,7 +853,7 @@ void EndpointModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()>
 		if (!alive)
 			return;
 		if (impl_->tree.at(this, index))
-			Q_EMIT dataChanged(index, index, {UnitRole, LimitsHintRole, RangeBeyondRole, RangeWordsRole});
+			Q_EMIT dataChanged(index, index, {UnitRole, LimitsHintRole, RangeBeyondRole, RangeWordsRole, PreviewRoundedRole});
 	}
 }
 
@@ -969,7 +969,7 @@ void EndpointModel::previewValuesChanged()
 		if (!alive)
 			return;
 		if (impl_->tree.at(this, index))
-			Q_EMIT dataChanged(index, index, {PreviewValueRole, PreviewStateRole,
+			Q_EMIT dataChanged(index, index, {PreviewValueRole, PreviewRoundedRole, PreviewStateRole,
 			                                 PreviewAgeMsRole, PreviewReasonRole});
 	}
 }
@@ -984,7 +984,7 @@ QVariant EndpointModel::previewDemandField(const QModelIndex& index) const
 bool EndpointModel::previewOnlyChange(const QList<int>& roles) const
 {
 	return !roles.isEmpty() && std::all_of(roles.cbegin(), roles.cend(), [](int role) {
-		return role == PreviewValueRole || role == PreviewStateRole ||
+		return role == PreviewValueRole || role == PreviewRoundedRole || role == PreviewStateRole ||
 		       role == PreviewAgeMsRole || role == PreviewReasonRole;
 	});
 }
@@ -1459,6 +1459,22 @@ QVariant EndpointModel::data(const QModelIndex& index, int role) const
 			                                           row->previewOffset);
 			return value; // UnitRole is separate; never append it twice in a row.
 		}
+		case PreviewRoundedRole: {
+			if (!row->previewOwner || row->previewRange || !impl_->previewCurrent())
+				return QString{};
+			const auto value = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset);
+			if (row->aggregate) {
+				const auto drawn = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset, true);
+				return drawn == value ? QString{} : drawn;
+			}
+			const auto& facts = impl_->limitsOf(row->path.isEmpty() ? row->name : row->path);
+			if (facts.decimals < 0 || value.isEmpty())
+				return QString{};
+			const auto schema = impl_->previews->schema();
+			const auto* type = schema.type(row->typeId);
+			const auto bits = type && type->kind == TypeKind::Scalar ? value_limits::bitsOf(value, type->scalarCode) : std::nullopt;
+			return bits ? value_limits::rounded(facts, *bits, type->scalarCode) : QString{};
+		}
 		case PreviewStateRole:
 			return !row->previewOwner ? QString{}
 			       : impl_->expansionLimited(*row) ? QStringLiteral("Open Details")
@@ -1528,7 +1544,7 @@ QHash<int, QByteArray> EndpointModel::roleNames() const
 	        {GroupCountRole, "groupCount"}, {TypeNameRole, "typeName"},
 	        {TypeSpokenRole, "typeSpoken"}, {IdTextRole, "idText"}, {IdWireRole, "idWire"},
 	        {ColumnIdRole, "columnId"}, {LimitsHintRole, "limitsHint"},
-	        {RangeBeyondRole, "rangeBeyond"}, {RangeWordsRole, "rangeWords"}};
+	        {RangeBeyondRole, "rangeBeyond"}, {RangeWordsRole, "rangeWords"}, {PreviewRoundedRole, "previewRounded"}};
 }
 
 QString EndpointModel::pathOf(const QModelIndex& index) const

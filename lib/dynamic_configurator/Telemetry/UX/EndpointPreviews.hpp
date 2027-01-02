@@ -91,7 +91,8 @@ public:
     bool current() const;
     runtime::RuntimeSchema schema() const;
     QVariantMap info(quint32 id) const;
-    QString value(quint32 id, TypeId typeId, quint32 offset) const;
+    // rounded: a struct's or an array's line with as many digits after the point as the device says, for the eye.
+    QString value(quint32 id, TypeId typeId, quint32 offset, bool rounded = false) const;
     int cachedFields() const;
     int cachedBytes() const;
     bool pending() const;

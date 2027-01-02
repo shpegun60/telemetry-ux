@@ -7,6 +7,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <charconv>
@@ -167,6 +168,7 @@ struct Facts {
 	QString defaultText;  // the default as an editor takes it: "1000", "1" (an enum's code), "true"
 	bool hasStep = false;
 	std::uint64_t step = 0; // the step's bits in the type of number, zero-extended
+	int decimals = -1;      // how many digits after the point are enough for a person; -1 when the device does not say
 
 	[[nodiscard]] bool empty() const noexcept
 	{
@@ -204,6 +206,7 @@ inline Facts factsOf(const runtime::RuntimeSchema& schema,
 		return facts;
 	const auto& limits = found.value;
 	facts.unit = QString::fromUtf8(limits.unit.data(), qsizetype(limits.unit.size()));
+	facts.decimals = limits.decimals;
 	if (limits.hasRange()) {
 		facts.range = true;
 		facts.number = limits.number;
@@ -389,6 +392,69 @@ inline Beyond beyond(const Facts& facts, std::uint64_t bits)
 		}
 	}
 	return Beyond::Within;
+}
+
+// A number as it is drawn where its device says how many digits after the point are enough for a person:
+// "230.1" of 230.1234, "12.00" of 12 with two. The one place that rounds, and for the eye alone: what is edited,
+// sent, copied, compared, recorded or said in a sentence is the whole number, which stands in the tooltip too.
+// Rounded as the whole number reads, its last digit up from 5. Empty where the whole number is shown:
+//  - the device says nothing of decimals, or it is the same text;
+//  - it is outside the device's range and would read as inside it: 30.04 of at most 30;
+//  - it is NaN or an infinity, or so large that it is written with an exponent.
+inline QString rounded(const Facts& facts, std::uint64_t bits, ScalarCode code)
+{
+	if (facts.decimals < 0 || !floating(code))
+		return {};
+	const auto whole = detail::scalarEditorBits(bits, code);
+	const bool exponent = whole.contains(QLatin1Char('e'));
+	if (const double value = numberOf(bits, code); !std::isfinite(value) || (exponent && std::abs(value) >= 1))
+		return {};
+	QString text = whole;
+	if (exponent) {
+		// Less than 0.0001, in digits: an f64's smallest has more than three hundred.
+		std::array<char, 400> buffer{};
+		const auto written = code == ScalarCode::F32
+		                         ? std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::bit_cast<float>(static_cast<std::uint32_t>(bits)), std::chars_format::fixed)
+		                         : std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::bit_cast<double>(bits), std::chars_format::fixed);
+		if (written.ec != std::errc{})
+			return {};
+		text = QString::fromLatin1(buffer.data(), written.ptr - buffer.data());
+	}
+	const bool negative = text.startsWith(QLatin1Char('-'));
+	if (negative)
+		text.remove(0, 1);
+	auto point = text.indexOf(QLatin1Char('.'));
+	if (point < 0) {
+		point = text.size();
+		text += QLatin1Char('.');
+	}
+	const auto end = point + 1 + facts.decimals;
+	if (text.size() < end) {
+		text += QString(end - text.size(), QLatin1Char('0'));
+	} else if (text.size() > end) {
+		bool up = text.at(end) >= QLatin1Char('5');
+		text.truncate(end);
+		for (auto at = end - 1; up && at >= 0; --at) {
+			if (at == point)
+				continue;
+			up = text.at(at) == QLatin1Char('9');
+			text[at] = up ? QLatin1Char('0') : QChar(text.at(at).unicode() + 1);
+		}
+		if (up)
+			text.prepend(QLatin1Char('1'));
+	}
+	if (facts.decimals == 0)
+		text.chop(1);
+	// Nothing is left of it: 0.0, and not -0.0.
+	const bool nothing = std::all_of(text.cbegin(), text.cend(), [](QChar each) { return each == QLatin1Char('0') || each == QLatin1Char('.'); });
+	if (negative && !nothing)
+		text.prepend(QLatin1Char('-'));
+	if (text == whole)
+		return {};
+	if (const auto where = beyond(facts, bits); where != Beyond::Within)
+		if (const auto read = bitsOf(text, code); !read || beyond(facts, *read) != where)
+			return {};
+	return text;
 }
 
 // A value the device reported outside its own range (O4-O9), for line 2,

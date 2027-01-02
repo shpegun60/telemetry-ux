@@ -47,13 +47,15 @@ TreeViewDelegate {
     signal unitMeasured(real unitWidth)
     signal beyondShown()
     onOutOfRangeChanged: if (outOfRange) beyondShown()
-    // The value spoken and described with its unit.
-    readonly property string spokenValue: shownValue.length > 0 && shownValue !== "\u2014" && !previewAggregate
-                                          && unit.length > 0 ? shownValue + " " + unit : shownValue
+    // The value described with its unit, the whole of it: for the tooltip and the screen reader.
+    readonly property string spokenValue: wholeValue.length > 0 && wholeValue !== "\u2014" && !previewAggregate
+                                          && unit.length > 0 ? wholeValue + " " + unit : wholeValue
     property bool previewEligible: false
     property bool previewAggregate: false
     property bool previewChild: false
     property string previewValue: ""
+    // The same as it is drawn, with as many digits after the point as the device says; "" where that is previewValue.
+    property string previewRounded: ""
     property string previewState: ""
     property real previewAgeMs: -1
     property string previewReason: ""
@@ -230,8 +232,9 @@ TreeViewDelegate {
     }
     // A folded struct shows its summary, "{Gain 1, Enabled true, …}"; open,
     // its members carry the values and its own cell is blank.
-    readonly property string shownValue: !valueShown || (previewAggregate && hasChildren && expanded) ? ""
+    readonly property string wholeValue: !valueShown || (previewAggregate && hasChildren && expanded) ? ""
         : previewValue.length > 0 ? previewValue : "—"
+    readonly property string shownValue: wholeValue.length > 0 && previewRounded.length > 0 ? previewRounded : wholeValue
     readonly property string fullDescription: [hint, metadataText, spokenValue, outOfRange ? rangeWords : "",
                                                    limitsHint, stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")

@@ -51,6 +51,10 @@
 //   sampleValue         number  NaN     the reading as a number, for limits, Min, Max, Mean
 //   sampleExact         bool    false   sampleValue holds the value exactly
 //   shownText           QString text    the value in the row's number format (formats)
+//   roundedText         QString ""      shownText as it is drawn, with as many digits after the point
+//                                       as the device says ("230.1" of 230.1234); "" where shownText
+//                                       is. The tooltip has shownText, and so have Copy and every
+//                                       sentence. May still change.
 //   format              QString ""      the row's own format; "" follows the list's
 //   valueWord, valueCode QString ""     a bool's or enum's word and its code, two tones
 //   heldText, heldReason, heldKind QString ""  a text left in the row (a refused write, an

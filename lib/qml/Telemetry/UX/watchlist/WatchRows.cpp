@@ -667,6 +667,11 @@ void WatchRows::findRoles()
 			pathTypesRole_ = role.key();
 			continue;
 		}
+		if (role.value() == "roundedText") {
+			sourceRole_.insert(RoundedText, role.key());
+			ownRole_.insert(role.key(), RoundedText);
+			continue;
+		}
 		for (std::size_t i = 0; i < forwarded.size(); ++i)
 			if (role.value() == forwarded[i]) {
 				sourceRole_.insert(NameRole + static_cast<int>(i), role.key());
@@ -953,7 +958,7 @@ void WatchRows::apply(Shape next)
 	if (count() > 0)
 		Q_EMIT dataChanged(index(0), index(count() - 1),
 		                   {SourceRowRole, DepthRole, BranchRole, ExpandedRole, NodeRole, LeavesRole, NestedRole, LeafStartRole,
-		                    TextRole, ShownTextRole, StatusRole, TypeTextRole, AccessRole, ParentLabelRole,
+		                    TextRole, ShownTextRole, RoundedText, StatusRole, TypeTextRole, AccessRole, ParentLabelRole,
 		                    HeldBelowRole, ChangedBelowRole});
 	setCount(before);
 	// A row that went, or that a fold hid, leaves the selection.
@@ -1100,7 +1105,7 @@ void WatchRows::sourceDataChanged(const QModelIndex& topLeft, const QModelIndex&
 					continue;
 				lastOwn_.append(found.value());
 				lastTexts_ = lastTexts_ || found.value() == TextRole || found.value() == ShownTextRole ||
-				             found.value() == ValueWordRole;
+				             found.value() == RoundedText || found.value() == ValueWordRole;
 				lastOutcome_ = lastOutcome_ || found.value() == StatusRole || found.value() == AccessRole ||
 				               found.value() == TypeTextRole;
 				lastFormat_ = lastFormat_ || found.value() == FormatRole;
@@ -1179,7 +1184,7 @@ void WatchRows::tellParents()
 		const int row = rowOfNode_.value(node, -1);
 		if (row >= 0)
 			Q_EMIT dataChanged(index(row), index(row),
-			                   {TextRole, ShownTextRole, StatusRole, TypeTextRole, AccessRole, FormatRole,
+			                   {TextRole, ShownTextRole, RoundedText, StatusRole, TypeTextRole, AccessRole, FormatRole,
 			                    HeldBelowRole, ChangedBelowRole});
 	}
 }
@@ -1223,7 +1228,7 @@ int WatchRows::firstLeaf(const Node& node) const
 	return first;
 }
 
-QString WatchRows::summary(const Node& node) const
+QString WatchRows::summary(const Node& node, bool rounded) const
 {
 	QStringList parts;
 	for (const int child : node.children) {
@@ -1237,7 +1242,8 @@ QString WatchRows::summary(const Node& node) const
 			// A glance: a bool's or an enum's word without its code (WL-9 B2),
 			// a number in the row's format.
 			const auto word = sourceData(at.source, ValueWordRole).toString();
-			const auto shown = sourceData(at.source, ShownTextRole);
+			const auto drawn = rounded ? sourceData(at.source, RoundedText).toString() : QString{};
+			const auto shown = drawn.isEmpty() ? sourceData(at.source, ShownTextRole) : QVariant(drawn);
 			value = !word.isEmpty() ? word : shown.isValid() ? shown.toString() : sourceData(at.source, TextRole).toString();
 			if (value.isEmpty())
 				value = QStringLiteral("–");
@@ -1412,6 +1418,14 @@ QVariant WatchRows::data(const QModelIndex& index, int role) const
 			return node.source >= 0 || !folded_.contains(node.path) ? QString{} : heldBelow(node);
 		case ChangedBelowRole:
 			return node.source >= 0 || !folded_.contains(node.path) ? QVariantList{} : changedBelow(node);
+		case RoundedText: {
+			if (node.source >= 0)
+				return sourceData(node.source, RoundedText);
+			if (node.group || !folded_.contains(node.path))
+				return QString{};
+			const auto drawn = summary(node, true);
+			return drawn == summary(node) ? QString{} : drawn;
+		}
 		default:
 			break;
 	}
@@ -1443,6 +1457,7 @@ QHash<int, QByteArray> WatchRows::roleNames() const
 	names.insert(ParentLabelRole, "parentLabel");
 	names.insert(HeldBelowRole, "heldBelow");
 	names.insert(ChangedBelowRole, "changedBelow");
+	names.insert(RoundedText, "roundedText");
 	return names;
 }
 

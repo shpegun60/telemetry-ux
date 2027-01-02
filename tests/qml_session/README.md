@@ -133,6 +133,12 @@ same question in the same dialog, a request that does not fit refused with nobod
 already (`own-lost`), and gone with its path, its device, its button and its window (`own-goes-with-it`).
 `TELEMETRY_SHOTS=<folder>` keeps the questions.
 
+How many digits after the point are drawn (`telemetry_qml_decimals`), over the Watchlist and the Device tree of a device that
+says so of some of its values: the one rule, value by value, as a program's own label has it (`rule`); the rows, with the
+whole number in the tooltip, in the editor and in what is copied, and whole where a limit marks it and the rounding would
+hide that (`rows`); a format that a person chose first, and a device that has gone (`chosen`); a struct and an array on one
+line, in both trees (`on-one-line`). `TELEMETRY_SHOTS=<folder>` keeps the rows and the trees.
+
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
 changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, nor is a name taken that turns the text beside it round, and why is said
 (`refused`); a file that cannot be read in that moment takes no name away, is read again by itself, and holds nobody up meanwhile (`not-now`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost, nor does a third one that reads meanwhile miss any (`two-writers`); in a session the log, the words and the sign, another program's name at
