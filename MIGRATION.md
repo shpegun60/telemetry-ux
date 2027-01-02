@@ -10,6 +10,17 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Not released yet, with the SDK after 1.7.0
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A device can say that it has no room for a file, or that it does not take it just now**, with an SDK after 1.7.0 on both sides (`resource::Status::NoRoom` and `Busy`). The row in Transfers, the problem and the log have it in words: "Not written: there is no room
+  on the device for its 64 KiB", "Writing stopped at 16 of 64 KiB: there is no room on the device for the rest", "Not written: the device cannot do it just now, try again in a moment"; *Write again…* and *Try again* are there as for any other. The file that is read by itself after a write was
+  cut is asked for again while the device says not now, twice a second and for ten seconds as before, and that is no refusal; `Live` goes on. **A program of yours that is built with an older library loses its connection by these two over TCP**
+  ([what the SDK says of it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md#no-room-and-not-now)).
+- **An error that a device made later than your program reports is said with its number:** "the device reported an error this program does not know (number 12)", where it was "the device refused it" and the connection ended. Of a write or a call it is "not confirmed", for nobody
+  knows whether it was done. In C++ `status_words::mayHaveRun()` takes the endpoint's number as well.
+
 ## 1.17.0, with SDK 1.7.0 (January 2027)
 
 Compatible: an application changes nothing. All that is new *may still change*.
@@ -24,12 +35,6 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **The history's list of runs says whose each is** where a file has runs of more than one device: a heading for each, and "Today 14:20 · Pump 3" on the button. In `runs` an entry has `device` and `whose`, in C++ `HistoryRun::sourceId`.
   A `RecordedTraces` of your own may name the devices it knows (`setKnownDevices()`) and the recordings beside its file (`setBeside()`, `openBeside()`). To look at many of them use `HistoryRequest::once`: each file is let go with its answer, and no `-wal` or `-shm`
   stays beside one that has been closed.
-- **A device can say that it has no room for a file, or that it does not take it just now**, with an SDK after 1.7.0 on both sides (`resource::Status::NoRoom` and `Busy`). The row in Transfers, the problem and the log have it in words: "Not written: there is no room
-  on the device for its 64 KiB", "Writing stopped at 16 of 64 KiB: there is no room on the device for the rest", "Not written: the device cannot do it just now, try again in a moment"; *Write again…* and *Try again* are there as for any other. The file that is read by itself after a write was
-  cut is asked for again while the device says not now, twice a second and for ten seconds as before, and that is no refusal; `Live` goes on. **A program of yours that is built with an older library loses its connection by these two over TCP**
-  ([what the SDK says of it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md#no-room-and-not-now)).
-- **An error that a device made later than your program reports is said with its number:** "the device reported an error this program does not know (number 12)", where it was "the device refused it" and the connection ended. Of a write or a call it is "not confirmed", for nobody
-  knows whether it was done. In C++ `status_words::mayHaveRun()` takes the endpoint's number as well.
 - `Device.calledAll([{ id, name, keeps }])` says what each of these is called now, for a list of your own, and a row of `ChoiceField` may have a `note` at its end.
 - **A name that turns the text after it round is refused** (U+202E and its like), and such a mark in a device's own name is left out where it is shown: the ID beside it read backwards.
 - **The list of names that another program holds is read again beside the window's work.** Its second tries held the window for 45 ms, once a second, for up to 40 s.
