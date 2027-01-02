@@ -10,6 +10,14 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## Not released yet, after 1.17.0, with an SDK that has a question before a Command (1.8.0)
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A Command that asks now, and decimals, in the table of a refused firmware:** "system/Restart asks before it runs now", in the warning
+  colour, for a button of your program runs it with nobody asked until you change it; the build shows where. Of decimals there is nothing to
+  do. In `changes` and in C++ `descriptionRows()` `what` is `"ask"` and `"decimals"`.
+
 ## Not released yet
 
 Compatible: an application changes nothing. All that is new *may still change*.

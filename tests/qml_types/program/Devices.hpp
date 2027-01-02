@@ -107,6 +107,8 @@ struct telemetry::reflection::TypeReflection<house::Turned> {
 #define HOUSE_TEMPERATURE(name) telemetry::field<&house::readTemperature>(name).unit("\u00b0C")
 #define HOUSE_HUMIDITY telemetry::field("Humidity", house::humidity).unit("%").range(0, 100)
 #define HOUSE_SYSTEM telemetry::group("system", telemetry::field("Uptime", std::cref(house::uptime)).unit("s"), telemetry::command<&house::restart>("Restart"))
+#define HOUSE_SYSTEM_ASKING \
+	telemetry::group("system", telemetry::field("Uptime", std::cref(house::uptime)).unit("s"), telemetry::command<&house::restart>("Restart").ask("The heating is off for a minute."))
 #define HOUSE_ZONE(name, degrees) \
 	telemetry::group(name, telemetry::field("Air", std::cref(house::temperature)).unit(degrees), telemetry::field("Floor", std::cref(house::temperature)).unit(degrees), \
 	                 telemetry::field("Wall", std::cref(house::temperature)).unit(degrees), telemetry::field("Window", std::cref(house::temperature)).unit(degrees))
@@ -116,7 +118,7 @@ struct telemetry::reflection::TypeReflection<house::Turned> {
 	telemetry::field("Level", house::level), telemetry::field("Settings", house::settings), telemetry::field("Wave", std::cref(house::wave)), telemetry::field("Tuning", house::tuning), \
 	    telemetry::field("Ramp", house::ramp)
 #define HOUSE_ROOM_MIXED \
-	HOUSE_TEMPERATURE("AirTemperature"), HOUSE_LIMIT.unit("K").range(278, 303), HOUSE_HUMIDITY.step(0.5).defaultValue(50.0F), telemetry::field("Level", house::wholeLevel), \
+	HOUSE_TEMPERATURE("AirTemperature"), HOUSE_LIMIT.unit("K").range(278, 303), HOUSE_HUMIDITY.step(0.5).defaultValue(50.0F).decimals(1), telemetry::field("Level", house::wholeLevel), \
 	    telemetry::field("Settings", std::cref(house::turned)), telemetry::field("Wave", std::cref(house::wave))
 
 namespace house {
@@ -128,13 +130,13 @@ inline constexpr telemetry::Model right{
 inline constexpr telemetry::Model kelvin{
     telemetry::group("room", HOUSE_TEMPERATURE("Temperature"), HOUSE_LIMIT.unit("K").range(278, 303), HOUSE_HUMIDITY.step(1).defaultValue(40.0F), HOUSE_ROOM_REST),
     HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
-// A change of every kind: the unit and the range of one, the step and the default of another, one with
-// another name, one with another type, one that is only read now, a struct turned round.
+// A change of every kind: the unit and the range of one, the step, the default and the decimals of another, one with
+// another name, one with another type, one that is only read now, a struct turned round, a Command that asks.
 inline constexpr telemetry::Model mixed{
-    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::tuning), telemetry::field("Ramp", house::ramp)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
+    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::tuning), telemetry::field("Ramp", house::ramp)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM_ASKING};
 // The same, and a struct that has one member for another, and one with one more in its middle.
 inline constexpr telemetry::Model members{
-    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::retuned), telemetry::field("Ramp", house::longer)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM};
+    telemetry::group("room", HOUSE_ROOM_MIXED, telemetry::field("Tuning", house::retuned), telemetry::field("Ramp", house::longer)), HOUSE_ZONES("\u00b0C"), HOUSE_SYSTEM_ASKING};
 // Sixteen values in another unit.
 inline constexpr telemetry::Model many{
     telemetry::group("room", HOUSE_TEMPERATURE("Temperature"), HOUSE_LIMIT.unit("\u00b0C").range(5, 30), HOUSE_HUMIDITY.step(1).defaultValue(40.0F), HOUSE_ROOM_REST),

@@ -347,7 +347,9 @@ void rows()
 	// First what breaks the code, then what quietly means something else, then the rest; by path in each.
 	const QStringList wanted{QStringLiteral("breaks type room/Level"),       QStringLiteral("breaks access room/Settings"), QStringLiteral("breaks gone room/Temperature"),
 	                         QStringLiteral("misleads unit room/Limit"),     QStringLiteral("misleads range room/Limit"),   QStringLiteral("misleads order room/Settings"),
-	                         QStringLiteral("minor added room/AirTemperature"), QStringLiteral("minor default room/Humidity"), QStringLiteral("minor step room/Humidity")};
+	                         QStringLiteral("misleads ask system/Restart"),
+	                         QStringLiteral("minor added room/AirTemperature"), QStringLiteral("minor default room/Humidity"), QStringLiteral("minor step room/Humidity"),
+	                         QStringLiteral("minor decimals room/Humidity")};
 	for (const auto& each : order)
 		std::printf("  %s\n", qUtf8Printable(each));
 	CHECK(order == wanted);
@@ -355,8 +357,14 @@ void rows()
 	const auto turned = rows[whats.indexOf(QStringLiteral("order"))].toMap();
 	CHECK(turned.value(QStringLiteral("was")) == QStringLiteral("target 1st, mode 2nd") && turned.value(QStringLiteral("is")) == QStringLiteral("target 2nd, mode 1st") &&
 	      turned.value(QStringLiteral("advice")) == QStringLiteral("Check your numbers; the build shows where"));
-	for (const auto* what : {"added", "gone", "type", "access", "unit", "range", "step", "default", "order"})
+	for (const auto* what : {"added", "gone", "type", "access", "ask", "unit", "range", "step", "decimals", "default", "order"})
 		CHECK(whats.contains(QLatin1String(what)));
+	// A Command that a person is to be asked about now: a button of this program runs it with nobody asked, until it is changed.
+	const auto row = [&rows, &whats](const char* what, const char* of) { return rows[whats.indexOf(QLatin1String(what))].toMap().value(QLatin1String(of)).toString(); };
+	CHECK(row("ask", "was").isEmpty() && row("ask", "is") == QStringLiteral("\"The heating is off for a minute.\"") &&
+	      row("ask", "text") == QStringLiteral("system/Restart asks before it runs now: \"The heating is off for a minute.\"") &&
+	      row("ask", "advice") == QStringLiteral("Ask the person before you call it; the build shows where"));
+	CHECK(row("decimals", "is") == QStringLiteral("1 decimal") && row("decimals", "advice") == QStringLiteral("Nothing to do"));
 	const auto unit = rows[whats.indexOf(QStringLiteral("unit"))].toMap();
 	CHECK(unit.value(QStringLiteral("path")) == QStringLiteral("room/Limit") && unit.value(QStringLiteral("was")) == QStringLiteral("\u00b0C") && unit.value(QStringLiteral("is")) == QStringLiteral("K") &&
 	      unit.value(QStringLiteral("answer")) == false);
@@ -543,8 +551,9 @@ void inBar()
 	for (int at = 0; at < 8; ++at)
 		colours << colourAt(at);
 	std::printf("  %s\n", qUtf8Printable(colours.join(QStringLiteral(", "))));
-	CHECK(warning != ordinary && colours == QStringList({warning, warning, warning, warning + QStringLiteral(" parted"), warning, warning, ordinary + QStringLiteral(" parted"), ordinary}));
+	CHECK(warning != ordinary && colours == QStringList({warning, warning, warning, warning + QStringLiteral(" parted"), warning, warning, warning, ordinary + QStringLiteral(" parted")}));
 	CHECK(rowAt(0) == QStringList({QStringLiteral("Type"), QStringLiteral("u8"), QStringLiteral("i32"), QStringLiteral("Change your code; the build shows where")}));
+	CHECK(rowAt(6) == QStringList({QStringLiteral("Question"), QStringLiteral("\u2013"), QStringLiteral("\"The heating is off for a minute.\""), QStringLiteral("Ask the person before you call it; the build shows where")}));
 	CHECK(rowAt(2)[0] == QStringLiteral("Gone") && rowAt(2)[3] == QStringLiteral("Remove or replace it; the build shows where"));
 	CHECK(rowAt(3) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Check your numbers; the build shows where")}));
 	CHECK(rowAt(4) == QStringList({QStringLiteral("Range"), QStringLiteral("5 to 30"), QStringLiteral("278 to 303"), QStringLiteral("Check your numbers; the build shows where")}));
@@ -621,7 +630,7 @@ void over()
 	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), quint16(mixed.port())) && await([&] { return before.refused(); }));
 	ux::TelemetrySession after(connection, binding, *provider);
 	for (auto* each : {&before, &after})
-		CHECK(each->refused() && each->savable() && !each->trying() && !each->open() && each->refused() && each->changes().size() == 9 &&
+		CHECK(each->refused() && each->savable() && !each->trying() && !each->open() && each->refused() && each->changes().size() == 11 &&
 		      each->device().value(QStringLiteral("firmware")) == QStringLiteral("2.0"));
 	CHECK(await([&] { return limit.problem() == refuses; }) && told >= 1);
 	QTest::qWait(150);
@@ -988,6 +997,16 @@ TelemetryWindow {
 				words << row.toMap().value(QStringLiteral("was")).toString() << row.toMap().value(QStringLiteral("is")).toString();
 		const bool elsewhere = QByteArray(member).startsWith("room/Gains2");
 		CHECK(words == (elsewhere ? QStringList({QStringLiteral("Ki 2nd, Kd 3rd"), QStringLiteral("Ki 3rd, Kd 2nd")}) : QStringList({QStringLiteral("Kp, Ki, Kd"), QStringLiteral("Kp, Kd, Ki")})));
+	}
+	// Another sentence, and no question any more: less than a new one, and the build tells of them too.
+	{
+		qt::DescriptionChanges all;
+		all.rows = {{.what = What::Ask, .path = QStringLiteral("motor/Reset"), .was = QStringLiteral("yes"), .is = {}},
+		            {.what = What::Ask, .path = QStringLiteral("motor/Trip"), .was = QStringLiteral("yes"), .is = QStringLiteral("\"Sure?\"")}};
+		const auto gone = ux::descriptionRows(all)[0].toMap(), other = ux::descriptionRows(all)[1].toMap();
+		CHECK(gone.value(QStringLiteral("weight")) == QStringLiteral("minor") && other.value(QStringLiteral("weight")) == QStringLiteral("minor"));
+		CHECK(gone.value(QStringLiteral("advice")) == QStringLiteral("A question of your own before it can go; the build shows where") &&
+		      other.value(QStringLiteral("advice")) == QStringLiteral("Look at the question you ask before it; the build shows where"));
 	}
 	// A member that is new or gone, with the one that it stands before. Where the others move with it that weighs more, and it says what to do in C++.
 	{

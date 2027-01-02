@@ -187,7 +187,7 @@ refuses any other ([how, and who wants it](YourDeviceIn15Minutes.md#any-firmware
 | `types` | which description this session is held to, by its name. The program's only one need not be said. With several each session says its own, or it does not connect; `""` is none: any firmware. For the next `open()` |
 | `refused` | the last connection was to a device with another description. No value of it was read, nothing in it changed; `connected` stays false, `problem` says it in words. `reconnectInterval` does not try again. Until the next `open()` |
 | `otherDevice` | it is another product, not another firmware |
-| `changes` | what is otherwise in it, one of these for each, first what weighs most: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"unit"`, `"range"`, `"step"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `standsBefore` (of a member of a struct that is new or gone: the one after it, "hold"), `answer` (a part of what a Service answers), `text`, all of it as a line, "room/Limit is in K now, was in °C", and [`weight`, `advice`](#telemetryrefusal) |
+| `changes` | what is otherwise in it, one of these for each, first what weighs most: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"ask"`, `"unit"`, `"range"`, `"step"`, `"decimals"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `standsBefore` (of a member of a struct that is new or gone: the one after it, "hold"), `answer` (a part of what a Service answers), `text`, all of it as a line, "room/Limit is in K now, was in °C", and [`weight`, `advice`](#telemetryrefusal) |
 | `device` | who is connected, or was refused: `name`, `model`, `firmware`, `fingerprint`; of a refused one `builtFor` too, the fingerprint of the description in this program |
 | `descriptionFile` | the project's file, its whole path, in a Debug build; `""` in any other. While a device is refused, of the description it was refused for, whatever `types` says by then |
 | `savable`, `saved` | whether `saveDescription()` can put the refused device's description there; whether it is there already, and the program has to be closed and built again |
@@ -316,8 +316,8 @@ and *Save* stays in sight. New in 1.6.0, and it may still change.
 | `session` | the connection it tells of |
 
 - **The weight of a change** is in its colour and its place. First stands what breaks the code (`weight` is `"breaks"`: gone, another type, another
-  access), then what builds as before and means something else (`"misleads"`: a unit, a range, members of a struct in other places: "Ki 2nd, Kd 3rd" and "Ki 3rd, Kd 2nd", or a new one before them); both in the warning
-  colour. The rest (`"minor"`: a default, a step, the order of the device's own values, something new that moves nothing) has the ordinary one. `advice` is what to do, in words that are true of the next build. The order, the
+  access), then what builds as before and means something else (`"misleads"`: a unit, a range, members of a struct in other places: "Ki 2nd, Kd 3rd" and "Ki 3rd, Kd 2nd", or a new one before them; or a Command that a person is to be [asked](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Commands.md#ask-before-it-runs) about now); both in the warning
+  colour. The rest (`"minor"`: a default, a step, how many decimals are shown, the order of the device's own values, something new that moves nothing) has the ordinary one. `advice` is what to do, in words that are true of the next build. The order, the
   weight and the words are decided in one place, `descriptionRows()` of `<Telemetry/DescriptionRows.hpp>`, which a window of your own over two
   descriptions calls too. The table is [`TelemetryChangesTable`](#telemetrychangestable).
 - **Save is there in a Debug build**, which knows its project. A program that was given away shows what changed and says that it takes a newer version of

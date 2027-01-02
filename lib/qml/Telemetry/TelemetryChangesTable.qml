@@ -48,9 +48,11 @@ Rectangle {
             case "gone": return qsTr("Gone")
             case "type": return qsTr("Type")
             case "access": return qsTr("Access")
+            case "ask": return qsTr("Question")
             case "unit": return qsTr("Unit")
             case "range": return qsTr("Range")
             case "step": return qsTr("Step")
+            case "decimals": return qsTr("Decimals")
             case "default": return qsTr("Default")
             case "order": return qsTr("Order")
             }

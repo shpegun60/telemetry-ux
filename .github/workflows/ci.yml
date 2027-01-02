@@ -117,7 +117,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '31ab7053a07040075fcf9e0c0c8e20b6250abd1e' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '319b5f087462952056267607ebbd832ced6578c9' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -212,7 +212,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '31ab7053a07040075fcf9e0c0c8e20b6250abd1e' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '319b5f087462952056267607ebbd832ced6578c9' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -493,7 +493,7 @@ jobs:
     # The libraries are built twice: installed, and as submodules of a program.
     timeout-minutes: 45
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '31ab7053a07040075fcf9e0c0c8e20b6250abd1e' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '319b5f087462952056267607ebbd832ced6578c9' }}
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout UX
@@ -602,7 +602,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '31ab7053a07040075fcf9e0c0c8e20b6250abd1e' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '319b5f087462952056267607ebbd832ced6578c9' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
