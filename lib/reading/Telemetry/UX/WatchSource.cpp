@@ -23,7 +23,14 @@ constexpr const char* readPlaceProperty = "telemetryUxReadPlace";
 // requests may take half a minute each, and one that ran out there would end the list, or end the connection when it was
 // just sent. So it has as long as it takes: from the moment it is sent the session gives every exchange 30 s, whatever
 // the request was given, and a connection that ends completes them all.
-constexpr auto readMs = client::maxTimeoutMs;
+//
+// Where nobody is before it, it goes out at once, and then it has the 30 s of a request that names no limit: on a serial
+// line the SDK (since 1.7.0) gives a device up after 10 s that answers nothing to such a one, and waits for a limit of the
+// caller's own, as the longest one is, to its end.
+std::uint32_t readMs(const integration::qt::ConnectionSession& session)
+{
+	return session.busy() ? client::maxTimeoutMs : 30000U;
+}
 
 // The places of the session's queue. The last free one is left to others, whose requests are turned away without it.
 template<std::size_t N, std::size_t Payload, std::size_t Snapshot, std::size_t Callback>
@@ -336,7 +343,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    }
 			    *done = std::move(out);
 		    },
-		    readMs);
+		    readMs(*session));
 	};
 	// Pushes (SUB-1): the session's watch() over subscribe.bin. Each push's
 	// items are read as ReadMany's are, with each Field's type found once.
@@ -489,7 +496,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    }
 			    *done = std::move(out);
 		    },
-		    readMs);
+		    readMs(*session));
 	};
 	// Several struct or array Fields in one Batch of FieldReads where the
 	// device has Batch: one exchange, each Field answered as its own member
@@ -579,7 +586,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    }
 			    *done = std::move(out);
 		    },
-		    readMs);
+		    readMs(*session));
 	};
 	source.readField = [session, storage, current](quint32 id,
 	                                      WatchlistSource::Completion done) -> client::Submission {
@@ -611,7 +618,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    }
 			    *done = std::move(out);
 		    },
-		    readMs);
+		    readMs(*session));
 	};
 	source.readMany = placed(std::move(source.readMany), place);
 	source.readField = placed(std::move(source.readField), place);

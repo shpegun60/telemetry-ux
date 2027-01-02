@@ -41,6 +41,15 @@ public:
 		static_cast<telemetry::integration::qt::TcpLink&>(link()).setTarget(QStringLiteral("127.0.0.1"), device_);
 		discover(opening);
 	}
+	// A line that loses what it carries, as a serial one may: what is late is asked after (SDK 1.7.0).
+	int doubtMs(std::size_t, std::size_t, std::size_t) const noexcept override { return 200; }
+	// In the words of SerialTransport.
+	QString unanswered() const override
+	{
+		return lost() != Lost::Nothing ? QStringLiteral("The line on %1 loses answers: a set of values was asked for three times and did not arrive. A shorter or a shielded cable helps, or a lower baud rate.").arg(name_)
+		       : gaveUp() || silent()  ? QStringLiteral("The device on %1 stopped answering. Connect again when it runs.").arg(name_)
+		                               : QString{};
+	}
 
 private:
 	QString name_;

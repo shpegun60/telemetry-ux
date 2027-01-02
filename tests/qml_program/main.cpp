@@ -1254,6 +1254,88 @@ void guests()
 	QSettings().clear();
 }
 
+// What is between the port and the device: it may keep everything that the device says, or only the answers to what it is asked
+// for its values, each time.
+class Cable {
+public:
+	explicit Cable(quint16 device)
+	{
+		CHECK(server_.listen(QHostAddress::LocalHost));
+		QObject::connect(&server_, &QTcpServer::newConnection, &server_, [this, device] {
+			auto* near = server_.nextPendingConnection();
+			auto* far = new QTcpSocket(near);
+			far->connectToHost(QHostAddress(QHostAddress::LocalHost), device);
+			QObject::connect(near, &QTcpSocket::readyRead, far, [this, near, far] {
+				const auto asked = near->readAll();
+				large = asked.size() > 60;
+				if (!silent)
+					far->write(asked);
+			});
+			QObject::connect(far, &QTcpSocket::readyRead, near, [this, near, far] {
+				const auto said = far->readAll();
+				if (!silent && !(loses && said.size() > most))
+					near->write(said);
+			});
+			QObject::connect(near, &QTcpSocket::disconnected, near, &QObject::deleteLater);
+		});
+	}
+	quint16 port() const { return server_.serverPort(); }
+	bool silent = false, loses = false, large = false;
+	qsizetype most = 0;
+
+private:
+	QTcpServer server_;
+};
+
+// The device at a port says nothing any more while its values are read: after ten seconds, and not thirty, the bar says so. And where
+// the device answers and the line loses it each time, the line is to blame, in the SDK's words, whole at every width.
+void silentLine()
+{
+	QSettings().clear();
+	Device pump("Pump 3");
+	Cable cable(pump.listener.port());
+	Uart::there = {QStringLiteral("COM6")};
+	Uart::said = {QString{}};
+	Uart::behind = cable.port();
+	for (const bool loses : {false, true}) {
+		cable.silent = cable.loses = false;
+		Shown shown(both, {}, 420);
+		shown.item("connectionWay")->forceActiveFocus(Qt::TabFocusReason);
+		if (!shown.item("connectionSerialPort"))
+			QTest::keyClick(shown.window, Qt::Key_Down);
+		CHECK(await([&] { return shown.item("connectionSerialPort") != nullptr; }));
+		shown.type("connectionSerialPort", QStringLiteral("COM6"));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty() && !shown.session->connection()->busy(); }));
+		auto& provider = *shown.session->provider();
+		CHECK(provider.addWatchPaths({QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")}).value(QStringLiteral("added")).toInt() == 2);
+		provider.setWatchPushAllowed(false);
+		provider.setWatchIntervalMs(50);
+		provider.startWatch();
+		CHECK(await([&] { return provider.watchPace().value(QStringLiteral("cycles")).toInt() > 3; }));
+		// An answer with values is longer than one that says that there is no such Field.
+		cable.most = 50;
+		(loses ? cable.loses : cable.silent) = true;
+		QElapsedTimer clock;
+		clock.start();
+		CHECK(await([&] { return !shown.session->connected(); }, 40000));
+		const auto took = clock.elapsed();
+		checks::calm(shown.window);
+		std::printf("  after %lld ms: \"%s\"\n", static_cast<long long>(took), qUtf8Printable(shown.text("connectionProblem")));
+		CHECK(took < 15000);
+		CHECK(shown.text("connectionProblem").startsWith(loses ? QStringLiteral("The line on COM6 loses answers: ") : QStringLiteral("The device on COM6 stopped answering. ")));
+		for (const int width : {280, 420, 900}) {
+			shown.window->resize(width, 300);
+			checks::calm(shown.window);
+			const auto* line = shown.item("connectionProblem");
+			CHECK(line && !line->property("truncated").toBool() && line->mapToScene(QPointF(line->width(), 0)).x() <= width + 0.5);
+		}
+		// It stands in the log and among the problems too.
+		CHECK(shown.session->log()->problems()->rowCount() > 0);
+	}
+	QSettings().clear();
+}
+
 // The last devices there were, by their names: eight, one row for each, with where and when. A row fills
 // the fields and connects nothing; and "host:port" fills both.
 void lastOnes()
@@ -1868,6 +1950,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"went", went}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"guests", guests}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"guests", guests}, {"silent-line", silentLine}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }
