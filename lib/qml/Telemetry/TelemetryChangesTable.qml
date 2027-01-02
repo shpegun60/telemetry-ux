@@ -104,10 +104,12 @@ Rectangle {
         wrapMode: Text.Wrap
         font: table.font
     }
-    // A value may be a long list of names: two lines of it, and the whole where it is pointed at.
+    // A value may be a long list of names: two lines of it, and the whole where it is pointed at. What the device wants a person asked is a
+    // sentence to be read, and short by its own rule (120 bytes): all of it.
     component Value: Words {
         id: value
-        maximumLineCount: 2
+        property bool whole: false
+        maximumLineCount: whole ? 12 : 2
         elide: Text.ElideRight
         HoverHandler { id: over }
         ToolTip.visible: over.hovered && truncated
@@ -211,6 +213,7 @@ Rectangle {
                 }
                 Value {
                     objectName: "changesWas"
+                    whole: row.change.what === "ask"
                     visible: own.inColumns || row.orders && row.change.was.length > 0
                     text: row.orders ? qsTr("was: %1").arg(row.change.was) : row.modelData.was || "\u2013"
                     color: Theme.textSecondary
@@ -221,6 +224,7 @@ Rectangle {
                 }
                 Value {
                     objectName: "changesIs"
+                    whole: row.change.what === "ask"
                     visible: own.inColumns || row.orders && row.change.is.length > 0
                     text: row.orders ? qsTr("is now: %1").arg(row.change.is) : row.modelData.is || "\u2013"
                     // The last of its line takes what is left of it: each then begins where its heading does.
