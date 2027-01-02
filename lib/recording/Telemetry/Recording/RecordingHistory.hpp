@@ -52,6 +52,11 @@ struct HistoryRequest {
     qint64 maximumScannedRows = 1000000;
     QStringList paths{};                   // Catalog only; at most 64
     int maximumSessions = recordingSessions; // Catalog only; at most this
+    // A look at a recording that nobody has open, one of many: the connection made for it is closed
+    // with the answer and not kept for the next, and a recording that has been closed, without a
+    // -wal beside it, is read as it lies there, so that neither -wal nor -shm stays beside it. May
+    // still change.
+    bool once = false;
 };
 struct HistorySeries {
     // path names the series as the Watchlist and the live Plot do:

@@ -517,6 +517,17 @@ void nameRecordingDatabase(QSqlDatabase& db, const QString& path, const QString&
 #endif
 }
 
+void detail::nameRecordingFile(QSqlDatabase& db, const QString& path, const QString& options)
+{
+#ifdef Q_OS_WIN
+    db.setDatabaseName(QStringLiteral("file:") + QString::fromLatin1(QUrl::toPercentEncoding(extendedLengthPath(path))) +
+        QStringLiteral("?vfs=win32-longpath&immutable=1"));
+#else
+    db.setDatabaseName(QStringLiteral("file:") + QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) + QStringLiteral("?immutable=1"));
+#endif
+    db.setConnectOptions(options + QStringLiteral(";QSQLITE_OPEN_URI"));
+}
+
 namespace {
 bool over(RecordingStore::State state)
 {
