@@ -1158,8 +1158,8 @@ void sameReasons()
 			                                   (operation == Op::Command && code == 7));
 			const auto why = ux::status_words::why(operation, std::uint8_t(dispatch), std::uint8_t(code));
 			CHECK(!why.isEmpty());
-			// The router says so also when it has run and its answer could not be made.
-			const bool open = operation != Op::FieldRead && dispatch >= 6 && dispatch <= 8;
+			// The router says so also when it has run and its answer could not be made; and what 12 means nobody here knows, for it is of a device made later.
+			const bool open = operation != Op::FieldRead && ((dispatch >= 6 && dispatch <= 8) || dispatch == 12);
 			CHECK(role(batch, 0, M::OutcomeRole).toString() ==
 			      (ran ? QStringLiteral("Failed") : open ? QStringLiteral("Unknown") : QStringLiteral("Refused")));
 			const auto clause = ran    ? QStringLiteral("failed on the device")

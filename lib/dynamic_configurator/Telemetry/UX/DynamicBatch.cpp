@@ -225,10 +225,11 @@ bool unknown(const BatchRow& row)
 	return !row.historical && row.status == QStringLiteral("Unknown");
 }
 
-// Answered, and it may have run all the same (the router's 6 to 8).
+// Answered, and it may have run all the same (the router's 6 to 8, and a number without a name here).
 bool answeredInDoubt(const BatchRow& row)
 {
-	return !row.historical && status_words::mayHaveRun(row.operation, std::uint8_t(row.result.value(QStringLiteral("dispatch")).toUInt()));
+	return !row.historical && status_words::mayHaveRun(row.operation, std::uint8_t(row.result.value(QStringLiteral("dispatch")).toUInt()),
+	                                                   std::uint8_t(row.result.value(QStringLiteral("endpointStatus")).toUInt()));
 }
 
 // Whether a row's outcome is a failure (BA-4c): a refusal of the device, a
@@ -352,7 +353,7 @@ DynamicBatch::Why DynamicBatch::why(const BatchRow& row)
 	const auto dispatch = std::uint8_t(result.value(QStringLiteral("dispatch")).toUInt());
 	const auto code = std::uint8_t(result.value(QStringLiteral("endpointStatus")).toUInt());
 	const bool ran = status == client::Status::Ok && status_words::ranAndFailed(row.operation, dispatch, code);
-	const bool open = status == client::Status::Ok && status_words::mayHaveRun(row.operation, dispatch);
+	const bool open = status == client::Status::Ok && status_words::mayHaveRun(row.operation, dispatch, code);
 	const auto reason = status_words::why(status, row.operation, dispatch, code);
 	out.words = status_words::said(status, row.operation, dispatch, code);
 	out.refused = status == client::Status::Ok && !ran && !open;

@@ -203,6 +203,21 @@ def main():
                     report['screenshots'][mode] = dict(file=screenshot.name,
                         sha256=hashlib.sha256(screenshot.read_bytes()).hexdigest())
 
+                    # A refusal with a number of a device made later than this page: nobody knows whether it was done, and the
+                    # page says so, sends nothing again and has the same hint as for an answer that did not come.
+                    action('beginEdit').click()
+                    edit(['gain'], '3.25')
+                    writes = state()['writes']
+                    server.next_reply = lambda reply: reply[:28] + bytes([12]) + reply[29:]
+                    action('apply').click()
+                    expect(outcome('write')).to_contain_text('does not know (number 12): it may have been done')
+                    expect(outcome('write')).to_contain_text('Verify the device before a manual retry')
+                    idle()
+                    page.wait_for_timeout(150)
+                    check(state()['writes'] == writes + 1, 'A write in doubt is not sent again')
+                    action('refresh').click()
+                    idle()
+
                     action('beginEdit').click()
                     edit(['gain'], '3.25')
                     server.reply_delay_seconds = 0.8

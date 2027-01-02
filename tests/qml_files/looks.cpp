@@ -838,10 +838,38 @@ void looksLate()
 	}
 
 }
+
+// The device says not now, for it writes the file itself: by itself it is asked again until it has an answer, or until ten seconds are over, and then a person is. None of that is a refusal.
+void looksBusy()
+{
+	{
+		Looker p;
+		CHECK(p.joins());
+		(void)p.cut(Wrong::LosesLater);
+		p.address.busy(4);
+		CHECK(p.joins() && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true, 12000) && p.untouched() && p.address.busy() == 0 && p.told.filter(QStringLiteral("cannot be read")).isEmpty());
+	}
+	Looker p;
+	CHECK(p.joins());
+	(void)p.cut(Wrong::LosesLater);
+	p.address.busy(1000000);
+	CHECK(p.joins() && await([&] { return p.files.transfers()->lookProgress() >= 0; }, 5000));
+	QElapsedTimer took;
+	took.start();
+	CHECK(await([&] { return p.files.transfers()->lookProgress() < 0; }, 20000) && took.elapsed() > 8500 && took.elapsed() < 10500);
+	const int asked = 1000000 - p.address.busy();
+	CHECK(p.ways().startsWith(QStringLiteral("Write again..., Check it")) && p.words().startsWith(QStringLiteral("plan.csv may be part old, part new.")) && p.untouched());
+	std::printf("  asked %d times in %lld ms, and then a person is: %s\n", asked, took.elapsed(), qPrintable(p.ways()));
+	CHECK(asked >= 10 && asked <= 60);
+	// A person's press has the device's own word at once, and the next one asks again.
+	CHECK(p.goes("check") && p.sees([&] { return p.words().startsWith(QStringLiteral("plan.csv cannot be read now: the device cannot do it just now, try again in a moment.")); }) && p.ways() == QStringLiteral("Check again") && p.untouched());
+	p.address.busy(0);
+	CHECK(p.goes("check") && p.comes(QStringLiteral("plan.csv is part old, part new."), "Write again..., Put back what it had...", true) && p.untouched());
+}
 } // namespace
 
 const std::vector<std::pair<const char*, void (*)()>>& files::lookScenarios()
 {
-	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-named", looksNamed}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-times", lookTimes}, {"look-late", looksLate}};
+	static const std::vector<std::pair<const char*, void (*)()>> all{{"look", looks}, {"look-named", looksNamed}, {"look-not", looksNot}, {"look-goodbye", looksGoodbye}, {"look-readers", looksReaders}, {"look-times", lookTimes}, {"look-late", looksLate}, {"look-busy", looksBusy}};
 	return all;
 }

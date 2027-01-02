@@ -60,6 +60,9 @@ public:
 	void cut();
 	// Half of that file of the thermostat, or of the plan of the first store, is all that can be read; "" mends all.
 	void breaks(const QString& path);
+	// So many questions about what stands in a file of the stores are answered with "not now".
+	void busy(int answers);
+	int busy() const;
 	// How long every answer of the devices is on its way, in milliseconds.
 	void slow(int milliseconds);
 	// Or a serial line of so many bits a second, ten to a byte, each way for itself; 0 is none.

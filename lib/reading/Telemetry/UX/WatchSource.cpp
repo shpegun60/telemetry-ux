@@ -181,7 +181,8 @@ QString itemWords(protocol::encoded::read_many::ItemStatus status, bool hasValue
 		case Item::ReadError:
 			return QStringLiteral("ReadError");
 	}
-	return QStringLiteral("ReadError");
+	// A reason of a device made later than this program.
+	return QStringLiteral("Failed: %1").arg(status_words::why(client::Operation::ReadMany, 0, std::uint8_t(status)));
 }
 
 // A pushed item as a row: read as a ReadMany item is, with its Field's type.
@@ -317,24 +318,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 				    row.id = item.id;
 				    row.itemStatus = qint32(item.status);
 				    row.valueStatus = qint32(item.valueStatus);
-				    switch (item.status) {
-					    case rm::wire::ItemStatus::Ok:
-						    row.status =
-						        item.hasValue() ? QStringLiteral("Ok") : QStringLiteral("Stale");
-						    break;
-					    case rm::wire::ItemStatus::NotFound:
-						    row.status = QStringLiteral("NotFound");
-						    break;
-					    case rm::wire::ItemStatus::UnsupportedType:
-						    row.status = QStringLiteral("UnsupportedType");
-						    break;
-					    case rm::wire::ItemStatus::Unavailable:
-						    row.status = QStringLiteral("Unavailable");
-						    break;
-					    case rm::wire::ItemStatus::ReadError:
-						    row.status = QStringLiteral("ReadError");
-						    break;
-				    }
+				    row.status = itemWords(item.status, item.hasValue());
 				    if (item.hasValue()) {
 					    copyWatchValue(row.value, item.value);
 					    row.text = WatchlistModel::formatValue(item.value);

@@ -443,9 +443,12 @@ void notDone()
 	CHECK(said(S::Ok, Op::Service, 0, 4) == QStringLiteral("failed on the device"));
 	CHECK(said(S::Ok, Op::Command, 7) == QStringLiteral("not confirmed · the device had too little memory for it, and it may have run"));
 	CHECK(said(S::Ok, Op::Command, 5) == QStringLiteral("refused · the device could not read the request"));
+	// A number of a device made later than this program: what it means nobody here knows, and so not either whether it was done.
+	CHECK(said(S::Ok, Op::FieldWrite, 12) == QStringLiteral("not confirmed · the device reported an error this program does not know (number 12); it may have been written"));
+	CHECK(said(S::Ok, Op::Command, 0, 9) == QStringLiteral("not confirmed · the device reported an error this program does not know (number 9), and it may have run"));
 	for (const auto operation : {Op::FieldWrite, Op::Command, Op::Service})
 		for (int dispatch = 1; dispatch < 13; ++dispatch)
-			CHECK((words::notDone(S::Ok, operation, std::uint8_t(dispatch), 0).outcome == ux::Outcome::Unknown) == (dispatch >= 6 && dispatch <= 8));
+			CHECK((words::notDone(S::Ok, operation, std::uint8_t(dispatch), 0).outcome == ux::Outcome::Unknown) == (dispatch != 4 && dispatch != 5 && dispatch != 9));
 }
 
 // Watched values past the device's range go with the device, and nobody says that they were put right; back in their

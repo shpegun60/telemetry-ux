@@ -9,6 +9,7 @@
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include "DeviceFilesModel.hpp"
+#include "FileStatusWords.hpp"
 #include <Telemetry/UX/FileContent.hpp>
 #include <integration/files/Client.hpp>
 #include <algorithm>
@@ -258,6 +259,7 @@ void DeviceFileLive::poll()
 		return;
 	const auto state = job_->reader->state();
 	const auto status = job_->reader->clientStatus();
+	const auto said = job_->reader->deviceStatus();
 	auto bytes = std::move(job_->bytes);
 	job_.reset();
 	endedMs_ = clock_.elapsed();
@@ -275,9 +277,14 @@ void DeviceFileLive::poll()
 			break;
 		case files::ReadState::Cancelled:
 			break;
-		// The device says no: asking again at every period would not change it.
+		// The device says no: asking again at every period would not change it, unless it says not now.
 		case files::ReadState::Refused:
-			stopBecause(tr("the device refused to read the file"));
+			if (said == resource::Status::Busy) {
+				problem_ = tr("the device cannot give the file just now");
+				break;
+			}
+			// A number that nobody here knows is worth saying, as in Transfers.
+			stopBecause(said > resource::Status::Busy ? file_status_words::said(said) : tr("the device refused to read the file"));
 			return;
 		case files::ReadState::NotReadable:
 			stopBecause(tr("the device does not allow reading this file"));

@@ -36,6 +36,8 @@ export interface PresentationOutcome {
 	readonly succeeded: boolean;
 	readonly accepted: boolean;
 	readonly executed: boolean;
+	/** The device answered, and nobody knows whether the write or the call was done: say so before it is sent again. May still change. */
+	readonly inDoubt?: boolean;
 	readonly valueStatus: string;
 	readonly historical: boolean;
 }

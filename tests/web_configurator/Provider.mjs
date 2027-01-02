@@ -30,7 +30,7 @@ function eq(a, b)
 	// whether a test times out before or after transport handoff.
 	const clock = {now : () => clockNow, setTimeout : () => undefined, clearTimeout : () => {}};
 	const peer = spawn(options['--device'], [], {stdio : [ 'pipe', 'pipe', 'pipe' ]});
-	let waiter, errors = '', frames = 0, hold, release, nextReadTransform, nextManyTransform, lastWrittenPayload, lastReply;
+	let waiter, errors = '', frames = 0, hold, release, nextReadTransform, nextManyTransform, nextReply, lastWrittenPayload, lastReply;
 	let writes = 0;
 	peer.stderr.on('data', x => errors += x);
 	createInterface({input : peer.stdout}).on('line', line => {
@@ -68,8 +68,25 @@ function eq(a, b)
 			nextManyTransform = undefined;
 			transform(reply);
 		}
+		if (nextReply) {
+			const other = nextReply(reply);
+			nextReply = undefined;
+			return other;
+		}
 		return reply;
 	}, {readMany : true, batch : true});
+	// The device's answer, as a refusal with that number in that byte: 7 is what its router says, 28 what the application does. It has no value.
+	const refuses = (place, number) => {
+		nextReply = reply => {
+			const other = reply.slice(0, 32);
+			other.fill(0, 20, 24);
+			other[7] = other[28] = 0;
+			other[place] = number;
+			return other;
+		};
+	};
+	const unknown = number => 'the device reported an error this program does not know (number ' + number + ')';
+	const maybe = ': it may have been done', verify = ' / Verify the device before a manual retry';
 	const client = new DynamicClient({backend, clock, timeoutMs : 1000, maxPending : 1});
 	eq(client.admit(schema, descriptor.subarray(0, 64), 17), Status.Ok);
 	const configId = config.id;
@@ -309,6 +326,39 @@ function eq(a, b)
 	eq(p.snapshot().outcomes.command.name, 'Ok');
 	eq(p.snapshot().outcomes.command.display, 'Accepted');
 	eq(p.snapshot().outcomes.command.executed, false);
+	// Of a write or a call nobody knows whether it was done where the number is of a device made later than this page, nor where the router
+	// says 6 to 8, for it says so also when the Command has run. What has a name is a refusal, and none of them is sent again by itself.
+	for (const [place, number, display, inDoubt] of [
+		     [ 7, 12, unknown(12) + maybe, true ], [ 28, 200, unknown(200) + maybe, true ],
+		     [ 7, 8, 'Dispatch: InternalError' + maybe, true ], [ 7, 4, 'Dispatch: NotFound', false ],
+		     [ 28, 7, 'Failed', false ]
+	     ]) {
+		const sent = frames;
+		refuses(place, number);
+		eq(p.execute(), true);
+		await done();
+		const said = p.snapshot().outcomes.command;
+		eq([ said.display, said.inDoubt, said.succeeded, frames - sent ], [ display, inDoubt, false, 1 ]);
+	}
+	eq(p.select(endpoint('Ping', 3).key), true);
+	refuses(28, 9);
+	eq(p.call(), true);
+	await done();
+	eq([ p.snapshot().outcomes.service.display, p.snapshot().outcomes.service.inDoubt ], [ unknown(9) + maybe, true ]);
+	eq(p.select(endpoint('Config').key), true);
+	// A reading changes nothing: there it is a refusal like any other.
+	refuses(7, 12);
+	eq(p.refresh(), true);
+	await done();
+	eq([ p.snapshot().outcomes.read.display, p.snapshot().outcomes.read.inDoubt ], [ unknown(12), false ]);
+	eq(p.refresh(), true);
+	await done();
+	eq(p.beginEdit(), true);
+	eq(p.setText([ 'gain' ], p.rows().rows.find(row => row.name === 'gain').text, p.snapshot().revision), true);
+	refuses(28, 12);
+	eq(p.apply(), true);
+	await done();
+	eq([ p.snapshot().outcomes.write.display, p.snapshot().outcomes.write.inDoubt ], [ unknown(12) + maybe, true ]);
 	eq(p.select(endpoint('Echo', 3).key), true);
 	eq(p.setText([ 'gain' ], '-1', p.snapshot().revision), true);
 	eq(p.call(), true);
@@ -445,9 +495,17 @@ function eq(a, b)
 	await done();
 	eq(p.snapshot().watch.rows, knownRows); // QueueFull did not retire valid readings.
 	eq(p.snapshot().watch.active, false);
+	// One that is not there for a reason of a device made later than this page: the others are, and the reading goes on.
+	nextManyTransform = reply => reply[reply.length - 4] = 255;
+	eq(p.refreshWatch(), true);
+	await done();
+	eq(p.snapshot().watch.rows.map(row => [row.status, row.text]), [
+		['Ok', '18446744073709551615'], ['Ok', '-9223372036854775808'], ['Ok', '-123'], ['Error 255', '']
+	]);
+	eq(p.snapshot().watch.status, 'ReadMany complete - 4 Fields');
 	// A malformed final item must not leave an earlier value visible. The SDK
 	// validates the whole response before the provider publishes any watched row.
-	nextManyTransform = reply => reply[reply.length - 4] = 255;
+	nextManyTransform = reply => reply[reply.length - 3] = 1;
 	eq(p.refreshWatch(), true);
 	await done();
 	eq(nextManyTransform, undefined);
@@ -537,6 +595,12 @@ function eq(a, b)
 	eq(p.snapshot().watch.rows.map(row => row.text),
 	   ['18446744073709551615', '-9223372036854775808', '', '-123']);
 	eq(p.snapshot().watch.rows.map(row => row.status), ['Ok', 'Ok', 'Unavailable', 'Ok']);
+	for (const place of [7, 28]) {
+		refuses(place, 12);
+		eq(p.refreshWatch(), true);
+		await done();
+		eq(p.snapshot().watch.rows.map(row => row.status), ['Error 12', 'Ok', 'Unavailable', 'Ok']);
+	}
 	// Any accepted foreground mutation retires watch values, even when those
 	// particular scalar getters might happen to be unchanged on this device.
 	eq(p.apply(), true);
@@ -717,6 +781,22 @@ function eq(a, b)
 	eq(p.executeBatch(), true);
 	await done();
 	eq(p.snapshot().batch.items.map(item => item.status), ['Dispatch: Unavailable', 'InvalidArgument', 'Executed', 'Ok', 'Ok']);
+	// A step with a number that nobody here knows, and a Batch whose answer as a whole leaves it open.
+	nextReply = reply => {
+		const second = 32 + 2 + 12;
+		eq([ reply[second + 4], reply[second + 6] ], [ 3, 1 ]);
+		reply[second + 6] = 77;
+		return reply;
+	};
+	eq(p.executeBatch(), true);
+	await done();
+	eq(p.snapshot().batch.items.map(item => item.status), ['Dispatch: Unavailable', unknown(77) + maybe + verify, 'Executed', 'Ok', 'Ok']);
+	refuses(7, 12);
+	eq(p.executeBatch(), true);
+	await done();
+	eq(p.snapshot().batch.status, unknown(12) + maybe + verify);
+	eq(p.executeBatch(), true);
+	await done();
 	eq(p.selectBatch(pingItem), true);
 	eq(p.snapshot().batch.hasResponse, false);
 	eq(p.rows([], {source : 'batchResponse'}).kind, 'void');

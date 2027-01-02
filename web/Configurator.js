@@ -721,7 +721,8 @@ function mountPresentation(element, provider, categoryFilter, now)
 			if (result.executed && display !== 'Executed')
 				facts.push('Executed');
 			facts.push(valueLabels[result.valueStatus] || result.valueStatus);
-			if (result.name === 'OutcomeUnknown')
+			// No answer came, or one that leaves it open.
+			if (result.name === 'OutcomeUnknown' || result.inDoubt)
 				facts.push('Verify the device before a manual retry');
 			line.textContent = facts.join(' / ');
 			nodes.push(line);

@@ -37,15 +37,22 @@ Entry entry(resource::Status status)
 			return {QT_TRANSLATE_NOOP("StatusWords", "the device refused the content"), "InvalidData"};
 		case resource::Status::InternalError:
 			return {QT_TRANSLATE_NOOP("StatusWords", "the device reported an internal error"), "InternalError"};
+		case resource::Status::NoRoom:
+			return {QT_TRANSLATE_NOOP("StatusWords", "there is no room on the device"), "NoRoom"};
+		case resource::Status::Busy:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the device cannot do it just now, try again in a moment"), "Busy"};
 	}
-	return {QT_TRANSLATE_NOOP("StatusWords", "the device refused it"), nullptr};
+	// A device made later than this program: the number is all there is to say of it.
+	return {QT_TRANSLATE_NOOP("StatusWords", "the device reported an error this program does not know (number %1)"), nullptr};
 }
 } // namespace
 
 QString why(resource::Status status)
 {
-	const auto words = entry(status).words;
-	return *words ? QCoreApplication::translate("StatusWords", words) : QString();
+	const auto found = entry(status);
+	if (!found.name)
+		return QCoreApplication::translate("StatusWords", found.words).arg(static_cast<unsigned>(status));
+	return *found.words ? QCoreApplication::translate("StatusWords", found.words) : QString();
 }
 
 QString term(resource::Status status)

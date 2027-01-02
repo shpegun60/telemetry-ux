@@ -31,6 +31,23 @@ const dispatchNames = {
 	8 : 'InternalError',
 	9 : 'Unavailable'
 };
+const answered = result => result.status === Status.Ok;
+// The number of a refusal that has no name above, for it is of a device made later than this page; undefined for every other.
+const unnamed = (kind, result) => {
+	if (!answered(result))
+		return undefined;
+	if (result.dispatch !== 0)
+		return dispatchNames[result.dispatch] ? undefined : result.dispatch;
+	return result.endpointStatus === 0 || endpointNames[kind]?.[result.endpointStatus] ? undefined : result.endpointStatus;
+};
+// Whether a write or a call that the device answered so may have been done all the same, as status_words::mayHaveRun() has it: the
+// router says 6 to 8 also when the setter or the Command has run and its answer could not be made, and what a number without a name
+// means nobody here knows.
+const inDoubt = (kind, result) => !kind.startsWith('read') && answered(result) &&
+    ((result.dispatch >= 6 && result.dispatch <= 8) || unnamed(kind, result) !== undefined);
+const maybeDone = ': it may have been done';
+const verifyFirst = 'Verify the device before a manual retry';
+const unnamedText = number => 'the device reported an error this program does not know (number ' + number + ')';
 const pathKey = path => JSON.stringify(path);
 const define = (object, key, value) => Object.defineProperty(
     object, key, {value, writable : true, enumerable : true, configurable : true});
@@ -822,6 +839,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 			succeeded : result.succeeded === true,
 			accepted : result.accepted === true,
 			executed : result.executed === true,
+			inDoubt : inDoubt(operation, result),
 			valueStatus
 		});
 	}
@@ -830,8 +848,11 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 	{
 		if (operation.status !== Status.Ok)
 			return names.get(operation.status) || String(operation.status);
+		const number = unnamed(kind, operation), maybe = inDoubt(kind, operation) ? maybeDone : '';
+		if (number !== undefined)
+			return unnamedText(number) + maybe;
 		if (operation.dispatch !== 0)
-			return 'Dispatch: ' + (dispatchNames[operation.dispatch] || operation.dispatch);
+			return 'Dispatch: ' + dispatchNames[operation.dispatch] + maybe;
 		return (kind === 'read' || kind === 'readback' ? 'FieldRead' : kind) + ': ' +
 		       (endpointNames[kind]?.[operation.endpointStatus] ||
 		        'endpoint status ' + operation.endpointStatus);
@@ -1064,8 +1085,9 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 		publishing = true;
 		try {
 			const decoded = record.individual ? adapter.result(result) : adapter.manyResult(result);
-			const fieldRefused = record.individual && decoded.operation.status === Status.Ok &&
-			                     decoded.operation.dispatch !== 0;
+			const fieldRefused = record.individual && answered(decoded.operation) &&
+			                     !decoded.operation.succeeded;
+			const number = fieldRefused ? unnamed('read', decoded.operation) : undefined;
 			if (!decoded.operation.succeeded && !fieldRefused)
 				throw new Error(failureText('read', decoded.operation));
 			const items = record.individual ? [ {
@@ -1074,6 +1096,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 					     : decoded.operation.dispatch === 4 ? 1
 					     : decoded.operation.dispatch === 9 ? 3
 					                                        : 4,
+				number,
 				valueStatus : decoded.valueStatus,
 				value : decoded.value
 			} ]
@@ -1084,10 +1107,16 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 			const changed = items.map((item, index) => {
 				const row = watched[record.cursor + index];
 				if (item.id !== row.endpoint.id || !Number.isInteger(item.status) ||
-				    item.status < 0 || item.status >= watchItemNames.length)
+				    item.status < 0 || item.status > 255)
 					fail('Invalid ReadMany item');
+				// One that is not there for a reason without a name here: the others are.
+				const number = item.number ?? (watchItemNames[item.status] ? undefined : item.status);
 				if (item.status !== 0)
-					return {row, status : watchItemNames[item.status], text : ''};
+					return {
+						row,
+						status : number === undefined ? watchItemNames[item.status] : 'Error ' + number,
+						text : ''
+					};
 				if (item.valueStatus !== undefined && item.valueStatus !== 'Ok')
 					fail('ReadMany value is ' + item.valueStatus);
 				validate(row.endpoint.valueType, item.value);
@@ -1249,15 +1278,18 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 		batchStatus = batchPending ? 'Invalidated - draining the accepted Batch.' : 'Stale';
 	}
 
-	function batchFact(operation, valueStatus)
+	// Of the Batch as a whole: in doubt where one of its steps changes something.
+	function batchFact(operation, valueStatus, items)
 	{
+		const kind = items.some(item => item.operation !== 'read') ? 'batch' : 'read';
 		return freeze({
 			status : operation.status,
 			name : names.get(operation.status) || String(operation.status),
 			display : operation.status !== Status.Ok
 			              ? names.get(operation.status) || String(operation.status)
 			          : operation.dispatch !== 0
-			              ? 'Dispatch: ' + (dispatchNames[operation.dispatch] || operation.dispatch)
+			              ? failureText(kind, operation) +
+			                    (inDoubt(kind, operation) ? ' / ' + verifyFirst : '')
 			              : 'Batch reply received - inspect each item outcome',
 			session : operation.session,
 			requestId : operation.requestId,
@@ -1275,7 +1307,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 			const decoded = adapter.batchResult(result), operation = decoded.operation;
 			const valid =
 			    record.epoch === epoch && record.revision === batchRevision && isCurrent();
-			batchOutcome = batchFact(operation, valid ? decoded.valueStatus : 'Stale');
+			batchOutcome = batchFact(operation, valid ? decoded.valueStatus : 'Stale', record.items);
 			batchStatus = batchOutcome.display;
 			if (record.accepted) {
 				// Preserve known per-item operation facts independently from the
@@ -1297,7 +1329,8 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 					});
 					for (let index = 0; index < facts.length; ++index) {
 						record.items[index].outcome = facts[index];
-						record.items[index].status = facts[index].display;
+						record.items[index].status =
+						    facts[index].display + (facts[index].inDoubt ? ' / ' + verifyFirst : '');
 					}
 					if (valid && decoded.valueStatus === 'Ok') {
 						const values = items.map((item, index) => {
