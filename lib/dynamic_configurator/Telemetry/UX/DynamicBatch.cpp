@@ -1701,8 +1701,9 @@ bool ranThere(const BatchRow& row)
 }
 } // namespace
 
-QString DynamicBatch::repeatWords(int from) const
+QString DynamicBatch::repeatWords(int from, bool asking) const
 {
+	const auto with = [asking](const QString& why, const char* question) { return asking ? why + QLatin1Char(' ') + batchSaid(question) : why; };
 	const auto& rows = d->model.rows();
 	// Execute Batch asks only about a run that did not end, or whose end is not
 	// known: an item that changes the device and may have run, or items a stop
@@ -1736,16 +1737,18 @@ QString DynamicBatch::repeatWords(int from) const
 	// The unknown first.
 	if (ran.empty())
 		return may.size() == 1
-		           ? batchSaid("Item %L1, %2, may already have run on the device. Send it again?")
-		                 .arg(may.front() + 1)
-		                 .arg(rows[std::size_t(may.front())].name)
-		           : batchSaid("Items %1 may already have run on the device. Send them again?").arg(numberNames(may));
+		           ? with(batchSaid("Item %L1, %2, may already have run on the device.")
+		                      .arg(may.front() + 1)
+		                      .arg(rows[std::size_t(may.front())].name),
+		                  "Send it again?")
+		           : with(batchSaid("Items %1 may already have run on the device.").arg(numberNames(may)), "Send them again?");
 	const auto first = may.size() == 1 ? batchSaid("Item %L1, %2, may already have run on the device")
 	                                         .arg(may.front() + 1)
 	                                         .arg(rows[std::size_t(may.front())].name)
 	                                   : batchSaid("Items %1 may already have run on the device").arg(numberNames(may));
-	return ran.size() == 1 ? batchSaid("%1, and item %L2 already ran. Send them again?").arg(first).arg(ran.front() + 1)
-	                       : batchSaid("%1, and items %2 already ran. Send them again?").arg(first, numberNames(ran));
+	return with(ran.size() == 1 ? batchSaid("%1, and item %L2 already ran.").arg(first).arg(ran.front() + 1)
+	                            : batchSaid("%1, and items %2 already ran.").arg(first, numberNames(ran)),
+	            "Send them again?");
 }
 
 QList<std::pair<int, QString>> DynamicBatch::changesFrom(int from, bool unasked) const

@@ -882,6 +882,7 @@ member Telemetry.UX Telemetry.UX/BatchList 1.0 method itemCount(lines: QStringLi
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method lines() -> QStringList
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method move(row: int, delta: int) -> bool
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method moveTo(row: int, to: int) -> bool
+member Telemetry.UX Telemetry.UX/BatchList 1.0 method question(row: int) -> QVariantMap
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method remove(row: int) -> bool
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method removeItems(uids: QVariantList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method removeItems(uids: QVariantList, words: QString) -> QVariantMap

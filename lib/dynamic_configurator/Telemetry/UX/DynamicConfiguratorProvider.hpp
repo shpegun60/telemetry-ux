@@ -219,6 +219,10 @@ public:
 	// that end in the question to ask first ("Items 33-64 may already have
 	// run on the device. Send them again?"); empty when nothing would be.
 	QString batchRepeatWords(int row) const;
+	// The one question before the Batch is sent from this item on, or whole with -1: { title, text,
+	// reason }, as BatchList::question() has it; empty when nothing is to be asked. executeBatch() and
+	// executeBatchFrom() ask nobody. May still change.
+	QVariantMap batchQuestion(int row) const;
 	// The same of the selected Command or Service, answered by this device in doubt the last time or
 	// not at all. Of those without an answer a TelemetrySession keeps account (its log's Problems).
 	// May still change.

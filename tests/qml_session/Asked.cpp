@@ -5,6 +5,7 @@
 #include <Telemetry/UX/DeviceNames.hpp>
 #include <QtCore/QScopeGuard>
 #include <QtCore/QTemporaryDir>
+#include <QtTest/QSignalSpy>
 
 namespace {
 const auto detailsAsks = "detailsRepeatDialog";
@@ -233,6 +234,121 @@ void lowWindow()
 	CHECK(QMetaObject::invokeMethod(dialog, "reject"));
 }
 
+const auto batchAsks = "batchRepeatDialog";
+void fill(Bench& bench, const QStringList& lines)
+{
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	bench.provider->setAllowMutations(true);
+	CHECK(bench.provider->batchCount() == 0 || bench.provider->clearBatch());
+	CHECK(bench.provider->addBatchPaths(lines).value(QStringLiteral("refused")).toList().isEmpty() && bench.provider->batchCount() == lines.size());
+	calm(bench.window);
+}
+QString path(const char* text) { return QLatin1String(text); }
+
+// A Batch is asked about once, before it starts: each Command of it that asks, by its path, with what the device says.
+void aBatch()
+{
+	Bench bench;
+	auto* dialog = bench.batch->findChild<QObject*>(QLatin1String(batchAsks));
+	CHECK(dialog);
+	fill(bench, {path("control/Setpoint"), path("pump/Reset"), path("control/Start rate=5 times=1"), path("pump/Trip"), path("pump/Reset")});
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		std::printf("  %s\n  %s\n", qPrintable(asked.title()), qPrintable(asked.sentence().replace(QLatin1Char('\n'), QStringLiteral(" / "))));
+		CHECK(asked.title() == QStringLiteral("Run the Batch on Bench KEPT-0001?") && asked.words().isEmpty() && asked.keys() == QStringLiteral("Cancel"));
+		CHECK(asked.sentence() == QStringLiteral("The device wants these confirmed first:\npump/Reset: All settings go back to the factory's.\npump/Trip"));
+		shot(bench, "asked-batch");
+		asked.answer("Cancel");
+		CHECK(resets == 0 && starts == 0 && trips == 0);
+	}
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		asked.answer("Run");
+		CHECK(resets == 2 && starts == 1 && trips == 1 && !asked.open());
+	}
+	// One that asks is said by itself, with its sentence or without.
+	fill(bench, {path("control/Setpoint"), path("pump/Reset")});
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		CHECK(asked.sentence() == QStringLiteral("pump/Reset: All settings go back to the factory's."));
+		asked.answer("Cancel");
+	}
+	fill(bench, {path("pump/Trip"), path("control/Setpoint")});
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		CHECK(asked.sentence() == QStringLiteral("pump/Trip: the device wants this confirmed first."));
+		asked.answer("Cancel");
+	}
+	// None in it: it goes at once.
+	fill(bench, {path("control/Setpoint"), path("control/Start rate=5 times=1")});
+	CHECK(!Question(bench, bench.batch, "executeBatchButton", batchAsks).open());
+	bench.settle();
+	CHECK(starts == 2);
+}
+
+// The first five by name; and in as many transfers as it takes there is one question, and none in the middle.
+void manyInABatch()
+{
+	Bench bench;
+	auto* dialog = bench.batch->findChild<QObject*>(QLatin1String(batchAsks));
+	CHECK(dialog);
+	QStringList lines;
+	for (const char* name : {"pump/Reset", "pump/Trip", "fan/Trip", "valve/North", "valve/East", "valve/South", "valve/West"})
+		lines << path(name);
+	while (lines.size() < 70)
+		lines << path("valve/Main");
+	fill(bench, lines);
+	QSignalSpy asks(dialog, SIGNAL(opened()));
+	Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+	const auto said = asked.sentence().split(QLatin1Char('\n'));
+	CHECK(said == QStringList({path("The device wants these confirmed first:"), path("pump/Reset: All settings go back to the factory's."), path("pump/Trip"), path("fan/Trip: The fan stops."),
+	                           path("valve/North: It closes."), path("valve/East"), path("and 3 more")}));
+	shot(bench, "asked-batch-many");
+	asked.answer("Run");
+	CHECK(await([&] { return resets == 1 && trips == 69; }) && !asked.open() && asks.count() == 1);
+}
+
+// From an item on: only what goes is asked about; and with what was lost of it, in one question.
+void fromAnItem()
+{
+	Bench bench;
+	fill(bench, {path("pump/Reset"), path("pump/Trip"), path("control/Setpoint"), path("control/Start rate=5 times=1")});
+	auto* dialog = bench.batch->findChild<QObject*>(QLatin1String(batchAsks));
+	const auto from = [&](int row) {
+		CHECK(QMetaObject::invokeMethod(bench.batch, "executeFromAfterAsking", Q_ARG(QVariant, row)));
+		calm(bench.window);
+	};
+	CHECK(dialog);
+	from(1);
+	CHECK(dialog->property("visible").toBool() && dialog->property("title") == QStringLiteral("Run the Batch from item 2 on Bench KEPT-0001?") &&
+	      dialog->property("sentence") == QStringLiteral("pump/Trip: the device wants this confirmed first."));
+	CHECK(QMetaObject::invokeMethod(dialog, "accept"));
+	bench.settle();
+	CHECK(resets == 0 && trips == 1 && starts == 1);
+	// None of these asks, and the device has said that they ran.
+	from(3);
+	CHECK(dialog->property("visible").toBool() && dialog->property("sentence").toString().isEmpty() &&
+	      dialog->property("reason") == QStringLiteral("Item 4 already ran; executing from item 4 runs it again."));
+	CHECK(QMetaObject::invokeMethod(dialog, "reject"));
+	// Lost in the middle of it.
+	fill(bench, {path("pump/Reset")});
+	onCall = bench.cutter();
+	CHECK(bench.provider->executeBatch());
+	bench.gone();
+	onCall = {};
+	CHECK(resets == 1);
+	bench.open(bench.address);
+	fill(bench, {path("pump/Reset"), path("pump/Trip")});
+	Question both{bench, bench.batch, "executeBatchButton", batchAsks};
+	std::printf("  %s\n", qPrintable(both.words()));
+	CHECK(both.sentence().startsWith(QStringLiteral("The device wants these confirmed first:")) &&
+	      both.words() == QStringLiteral("pump/Reset was sent to Bench (127.0.0.1:%1) at HH:MM and had no reply: it may have run already.").arg(bench.address));
+	shot(bench, "asked-batch-both");
+	// The device goes, and the question with it.
+	bench.cut();
+	CHECK(await([&] { return !both.open(); }) && resets == 1);
+}
+
 // What a program sends itself is sent: it is the program's to ask.
 void byItself()
 {
@@ -244,6 +360,12 @@ void byItself()
 	CHECK(resets == 1);
 	bench.pick("control/Setpoint");
 	CHECK(bench.provider->callQuestion().isEmpty());
+	CHECK(bench.provider->batchQuestion(-1).isEmpty());
+	fill(bench, {path("pump/Reset")});
+	CHECK(!bench.provider->batchQuestion(-1).isEmpty() && bench.provider->batchQuestion(1).isEmpty());
+	CHECK(bench.provider->executeBatch());
+	bench.settle();
+	CHECK(resets == 2);
 }
 } // namespace
 
@@ -255,5 +377,6 @@ int main(int argc, char** argv)
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	return run("Asked", application.arguments().value(1), {
 	    {"a-command", aCommand}, {"by-keys", byKeys}, {"what-it-says", whatItSays}, {"both-reasons", bothReasons},
-	    {"called-now", calledNow}, {"goes-with-it", goesWithIt}, {"low-window", lowWindow}, {"by-itself", byItself}});
+	    {"called-now", calledNow}, {"goes-with-it", goesWithIt}, {"low-window", lowWindow}, {"a-batch", aBatch},
+	    {"many-in-a-batch", manyInABatch}, {"from-an-item", fromAnItem}, {"by-itself", byItself}});
 }

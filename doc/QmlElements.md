@@ -558,6 +558,13 @@ Ctrl+Enter alike:
 > **Run Reset on Pump 3?**
 > All settings go back to the factory's.
 
+The Batch asks once, before it starts and never in the middle, about each Command in it that asks, the first five of many by name; *Execute from* asks about those from that item on:
+
+> **Run the Batch on Pump 3?**
+> The device wants these confirmed first:
+> pump/Reset: All settings go back to the factory's.
+> pump/Trip
+
 - **It is no lock.** It guards against a slip of the hand in a window. The device carries out what comes, and what a program sends itself, `reset.execute()`, is sent: it is the
   program's to ask.
 - The device is called as it is now, and where its name does not tell which of two boards it is, its sign stands beside it. Of two Commands with one name the whole path is there.

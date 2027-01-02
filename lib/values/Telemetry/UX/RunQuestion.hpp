@@ -15,6 +15,7 @@
 #include <Telemetry/UX/SameDevice.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 #include <QtCore/QVariantMap>
 
 namespace telemetry::ux {
@@ -26,6 +27,11 @@ namespace telemetry::ux {
 //   reason  why it may have run already, in sentences; "" for none
 // Empty when nothing is to be asked.
 QVariantMap runQuestion(const runtime::RuntimeSchema& schema, const QString& path, const DeviceSaid& who, const QString& reason);
+
+// The same before a Batch, or its part from an item on (1 is the first; 0 for all of it), with one question for all that
+// it sends: text has the device's sentence for each Command and Service of it that asks, by its path, the first five
+// by name. paths: those of its Commands and Services, in its order.
+QVariantMap batchQuestion(const runtime::RuntimeSchema& schema, const QStringList& paths, int from, const DeviceSaid& who, const QString& reason);
 
 } // namespace telemetry::ux
 #endif

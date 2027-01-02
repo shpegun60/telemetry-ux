@@ -121,6 +121,16 @@ names another one than its own (`called-otherwise`); *Put away* (`put-away`); a 
 settles nothing (`does-not-say`); a lost read is not there (`a-read`). Nothing is ever sent again by itself.
 `TELEMETRY_SHOTS=<folder>` keeps the question.
 
+What the device wants a person asked about (`telemetry_qml_asked`), over the same window: the question before a Command
+with whose it is and the device's own sentence, each time anew, *Cancel* with the keys and nothing sent without *Run*
+(`a-command`, `by-keys`); its words where the device has no sentence, where two Commands have one name, and where a
+sentence would turn the text round (`what-it-says`); one question with both reasons where it may have run already
+(`both-reasons`); by the name of now (`called-now`); it goes with what it is about (`goes-with-it`); in a low window the
+words are scrolled and the buttons stay (`low-window`). A Batch is asked about once, before it starts, with each Command
+of it that asks (`a-batch`), the first five of many and never in the middle (`many-in-a-batch`), from an item on for what
+goes then (`from-an-item`). What a program sends itself is sent (`by-itself`). `TELEMETRY_SHOTS=<folder>` keeps the
+questions.
+
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
 changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, nor is a name taken that turns the text beside it round, and why is said
 (`refused`); a file that cannot be read in that moment takes no name away, is read again by itself, and holds nobody up meanwhile (`not-now`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost, nor does a third one that reads meanwhile miss any (`two-writers`); in a session the log, the words and the sign, another program's name at

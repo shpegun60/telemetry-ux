@@ -221,8 +221,8 @@ public:
 	// items the device checked done ("Items 41-45 already ran; executing from
 	// item 40 runs them again.") and items whose outcome is unknown, the reply
 	// lost or late ("Items 33-64 may already have run on the device. Send them
-	// again?"). Items never sent do not count.
-	[[nodiscard]] QString repeatWords(int from) const;
+	// again?"). Items never sent do not count. asking: with the question at the end; else why alone.
+	[[nodiscard]] QString repeatWords(int from, bool asking = true) const;
 	// What changes the device from that item on, or in all with -1: each its category and its path.
 	// unasked: without those that repeatWords() names.
 	[[nodiscard]] QList<std::pair<int, QString>> changesFrom(int from, bool unasked) const;

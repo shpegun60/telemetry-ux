@@ -163,7 +163,9 @@ constexpr telemetry::Model model{
                      telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"), telemetry::command<&stray>("Stray")),
     telemetry::group("pump", telemetry::command<&reset>("Reset").ask("All settings go back to the factory's."), telemetry::command<&trip<1>>("Trip").ask(),
                      telemetry::service<&test>("SelfTest").ask("Ten seconds without readings.")),
-    telemetry::group("fan", telemetry::command<&trip<2>>("Trip").ask("\u202eThe fan stops."))};
+    telemetry::group("fan", telemetry::command<&trip<2>>("Trip").ask("\u202eThe fan stops.")),
+    telemetry::group("valve", telemetry::command<&trip<3>>("North").ask("It closes."), telemetry::command<&trip<4>>("East").ask(), telemetry::command<&trip<5>>("South").ask("It closes."),
+                     telemetry::command<&trip<6>>("West").ask(), telemetry::command<&trip<7>>("Main").ask("The water is off."))};
 // Another device with a Field of the same path and place.
 constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};

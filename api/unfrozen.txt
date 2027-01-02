@@ -33,8 +33,9 @@ qml Telemetry.UX ValueCell.qml function typedText()
 qml Telemetry.UX ValueCell.qml property string deviceText
 
 # The question before a Command that the device wants a person asked about: until a firmware that is used has one. Without a line
-# of their own: DynamicConfiguratorProvider::callQuestion() and DeviceNames::straight().
+# of their own: DynamicConfiguratorProvider::callQuestion() and batchQuestion(), and DeviceNames::straight().
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method question() -> QVariantMap
+member Telemetry.UX Telemetry.UX/BatchList 1.0 method question(row: int) -> QVariantMap
 
 # What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
 # pulled a cable with them. Without a line of their own: `changes` and `why` in

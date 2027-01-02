@@ -253,14 +253,24 @@ ThemedPane {
         // one that was sent. 0 with none.
         readonly property int stoppedAt: panel.resumeFrom > 0 && (firstUnsent === 0 || panel.resumeFrom < firstUnsent)
                                          ? panel.resumeFrom : 0
-        // Execute Batch: it asks first when it would send again what a run that
-        // did not end may have done.
+        // What is asked about can go still: with the device gone, or the Batch on its way, the question goes too.
+        readonly property bool mayGo: repeatDialog.row >= 0 ? panel.canExecuteFrom(repeatDialog.row, panel.providerRevision)
+                                                            : !!panel.batch && panel.batch.canExecute && !panel.pending
+        onMayGoChanged: if (!mayGo) repeatDialog.close()
+        // What is asked before the Batch goes from row on, or all of it with -1; null when nothing.
+        function question(row) {
+            const asked = !panel.batch ? null : typeof panel.batch.question === "function" ? panel.batch.question(row)
+                        : typeof panel.batch.repeatWords === "function" ? { reason: panel.batch.repeatWords(row) } : null
+            return asked && (asked.title || asked.text || asked.reason) ? asked : null
+        }
+        // Execute Batch: it asks first, once for all of it, when the device wants a person asked about a Command in it, or
+        // when it would send again what a run that did not end may have done.
         function executeAll() {
-            const words = panel.batch && typeof panel.batch.repeatWords === "function" ? panel.batch.repeatWords(-1) : ""
-            if (words.length === 0)
-                panel.batch.execute()
+            const asked = question(-1)
+            if (asked)
+                repeatDialog.askFrom(-1, asked)
             else
-                repeatDialog.askFrom(-1, words)
+                panel.batch.execute()
         }
     }
 
@@ -1556,14 +1566,14 @@ ThemedPane {
         return batch.executeFrom(row)
     }
     // The resume link and the row menu's "Execute from here": when the range holds items that may have run (a reply
-    // lost) or that the device checked done, it asks first, naming them.
+    // lost) or that the device checked done, or a Command that the device wants a person asked about, it asks first, naming them.
     function executeFromAfterAsking(row) {
         if (!canExecuteFrom(row, providerRevision))
             return false
-        const words = batch && typeof batch.repeatWords === "function" ? batch.repeatWords(row) : ""
-        if (words.length === 0)
+        const asked = wayOn.question(row)
+        if (!asked)
             return executeFrom(row)
-        repeatDialog.askFrom(row, words)
+        repeatDialog.askFrom(row, asked)
         return false
     }
     // Paths dropped on the list, added as the "+" row adds them; said on its
@@ -1810,15 +1820,15 @@ ThemedPane {
     }
     // The stop last brought into view (its "Execute from" item).
     property int resumeShown: 0
-    // "Items 33-64 may already have run on the device. Send them again?"
+    // "Run the Batch on Pump 3?", with what the device says of the Commands in it, and with what may have run already.
     SendAgainDialog {
         id: repeatDialog
         objectName: "batchRepeatDialog"
         wordsName: "batchRepeatWords"
         property int row: -1
-        function askFrom(at, said) {
+        function askFrom(at, asked) {
             row = at
-            ask({ reason: said }, qsTr("Send items again?"))
+            ask(asked, qsTr("Send items again?"))
         }
         onAccepted: {
             if (repeatDialog.row >= 0)

@@ -274,7 +274,7 @@ void aBatch()
 	{
 		Question asked{bench, bench.batch, "executeBatchButton", "batchRepeatDialog"};
 		std::printf("  %s\n", qPrintable(asked.words()));
-		CHECK(asked.words().startsWith(QStringLiteral("control/Start ")) && asked.words().endsWith(QStringLiteral("had no reply: it may have run already. Send it again?")));
+		CHECK(asked.words().startsWith(QStringLiteral("control/Start ")) && asked.words().endsWith(QStringLiteral("had no reply: it may have run already.")));
 		asked.answer("Run");
 	}
 	CHECK(starts == 2 && writes == 1);
@@ -319,7 +319,6 @@ void theBatchNamesEach()
 			wanted << QStringLiteral("%1, sent to %2 at HH:MM").arg(lines[one], where);
 		if (many)
 			wanted << QStringLiteral("and 2 more");
-		wanted << QStringLiteral("Send them again?");
 		CHECK(is(words, wanted));
 		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 			CHECK(bench.window->grabWindow().save(shots + QStringLiteral("/send-again-batch-%1.png").arg(int(many))));

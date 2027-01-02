@@ -103,6 +103,16 @@ public:
 		Q_UNUSED(row)
 		return {};
 	}
+	// The one question before the Batch is sent from row on, or whole with -1, for whatever there is to ask: a Command or
+	// a Service in it that the device wants a person asked about, or one that may have run already. Asked before it
+	// starts and never in the middle of it. As CallActions::question(): { title, text, reason }, empty when the panel
+	// sends at once. execute() and executeFrom() ask nobody. A backend that has repeatWords() alone is asked with
+	// those. May still change.
+	Q_INVOKABLE virtual QVariantMap question(int row) const
+	{
+		const auto words = repeatWords(row);
+		return words.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("reason"), words}};
+	}
 	Q_INVOKABLE virtual bool remove(int row)
 	{
 		Q_UNUSED(row)

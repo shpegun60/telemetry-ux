@@ -586,7 +586,8 @@ only where it is on), `checkPath(text)` and `addPaths(lines)`. `BatchList` is wh
 `BatchPanel` and `BatchAddRow` read: `items` (a model), `count`, `selection`, `pending`,
 `canExecute`, `select(row)` and `execute()` are the minimum; `item` (the selected item's
 `EndpointDetails`), `supported`, `status`, `attention`, `kinds`, `limits`, `transfers`,
-`resumeFrom`, `canAdd`, `canExecuteFrom`/`executeFrom`, `remove`, `move`, `moveTo`, `clear`,
+`resumeFrom`, `canAdd`, `canExecuteFrom`/`executeFrom`, `question` (what the panel asks before it sends, as
+`CallActions` has it; may still change), `repeatWords` (for a backend that has no more), `remove`, `move`, `moveTo`, `clear`,
 `duplicate`, `checkDuplicate`, `checkPath`, `addPaths`, `itemCount`, `removeItems`, `lines`
 and the signal `finished` answer "not offered" until a backend overrides them; the roles
 the items model must carry are in `BatchList.hpp`. `provider.plot` and `provider.batch`
@@ -857,7 +858,7 @@ every member a facet carries are gone; the C++ methods stay, so C++ callers are 
 | --- | --- |
 | `provider.batchItems`, `batchSupported`, `batchPending` | `provider.batch.items`, `.supported`, `.pending` |
 | `provider.addBatchPaths(lines)`, `removeBatchItems(uids, words)` | `provider.batch.addPaths(lines)`, `.removeItems(uids, words)` |
-| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)`, `batchRepeatWords(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)`, `.repeatWords(row)` |
+| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)`, `batchRepeatWords(row)`, `batchQuestion(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)`, `.repeatWords(row)`, `.question(row)` |
 | `provider.watchTraces` | `provider.plot.traces` |
 | `provider.watchlist` | `provider.watch.rows` |
 | `provider.watchCount`, `watchPaths()`, `addWatchPaths(lines)` | `provider.watch.count`, `.paths()`, `.addPaths(lines)` |

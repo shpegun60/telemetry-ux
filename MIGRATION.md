@@ -20,8 +20,10 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **Details asks before a Command or a Service that the firmware wants a person asked about** ([how](doc/QmlElements.md#a-question-before-a-command)): "Run Reset on Pump 3?",
   with the device's own sentence. Where the same may have run already it is one question with both reasons. *Cancel* has the keys; its button is called *Run* now, and was *Send
   again*. `executeCommand()` and `callService()` ask nobody, as ever.
-- A backend of your own for Details may have `question()` in its `CallActions`; one that has `repeatWords()` alone is asked with those, as before. In C++ it is
-  `callQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
+- **The Batch asks once before it starts**, about every Command and Service in it that asks, by *Execute Batch* and by *Execute from* alike; `executeBatch()` and
+  `executeBatchFrom()` ask nobody.
+- A backend of your own for Details or for the Batch may have `question()` in its `CallActions` and its `BatchList`; one that has `repeatWords()` alone is asked with those, as
+  before. In C++ they are `callQuestion()` and `batchQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
 
 ## Not released yet
 

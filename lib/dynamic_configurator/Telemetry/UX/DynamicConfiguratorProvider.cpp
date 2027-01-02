@@ -5067,6 +5067,20 @@ QString DynamicConfiguratorProvider::batchRepeatWords(int row) const
 	return own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost;
 }
 
+QVariantMap DynamicConfiguratorProvider::batchQuestion(int row) const
+{
+	if (d->batch.count() == 0)
+		return {};
+	QStringList calls;
+	const auto changes = d->batch.changesFrom(row, false);
+	for (const auto& [category, path] : changes)
+		if (category != 1)
+			calls << path;
+	const auto own = d->batch.repeatWords(row, false);
+	const auto lost = d->unanswered ? d->unanswered(d->batch.changesFrom(row, !own.isEmpty())) : QString{};
+	return telemetry::ux::batchQuestion(d->schema(), calls, row < 0 ? 0 : row + 1, d->who, own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost);
+}
+
 QString DynamicConfiguratorProvider::callRepeatWords() const
 {
 	return asked(d->callRepeated());
