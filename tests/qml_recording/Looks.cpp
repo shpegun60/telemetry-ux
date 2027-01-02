@@ -262,11 +262,14 @@ void looksNot(const QString& folder)
 	// By hand it is one attempt, whatever was recorded before.
 	CHECK(session.open() && await([&] { return !session.connecting(); }) && still());
 	again();
-	// In the middle of a try.
+	// In the middle of a try: with somebody at that port who says nothing, for where nobody is it can be refused within one turn.
 	program.goes();
-	CHECK(await([&] { return session.connecting(); }));
-	session.close();
-	CHECK(await([&] { return !session.connecting(); }) && still());
+	{
+		Mute mute(quint16(program.port));
+		CHECK(await([&] { return session.connecting(); }));
+		session.close();
+		CHECK(await([&] { return !session.connecting(); }) && still());
+	}
 	again();
 	// The recording is ended meanwhile.
 	program.goes();
