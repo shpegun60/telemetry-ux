@@ -87,8 +87,8 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)
     Q_PROPERTY(int runIndex READ runIndex NOTIFY runsChanged)
     Q_PROPERTY(QVariantMap run READ run NOTIFY runsChanged)
-    // The newest run of each recording that the host has beside this file, one of another device as
-    // a rule: {key, device, whose, title, detail, startUtcMs, endUtcMs}; openBeside(key) shows it. May still change.
+    // The newest run of each recording that the host has beside this file, where there is more than
+    // one device among them all (ofSeveral), and none otherwise: {key, device, whose, title, detail, startUtcMs, endUtcMs}; openBeside(key) shows it. May still change.
     Q_PROPERTY(QVariantList beside READ beside NOTIFY runsChanged)
     // The runs here, and those beside them, are of more than one device: a list of them says whose
     // each is. May still change.

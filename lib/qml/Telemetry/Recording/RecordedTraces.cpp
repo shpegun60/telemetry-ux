@@ -1405,12 +1405,19 @@ void RecordedTraces::refreshLists()
 {
     const auto whose = whoseAll();
     auto runs = listRuns(whose);
-    auto beside = listBeside(whose);
+    // What lies beside is there for the sake of the others: of one device, or where none says who it is, the list is that of the file.
+    QSet<QString> devices;
+    for (const auto& row : runs_)
+        devices.insert(row.device);
+    for (const auto& each : std::as_const(beside_))
+        devices.insert(each.toMap().value(QStringLiteral("device")).toString());
+    const bool several = devices.size() > 1;
+    auto beside = several ? listBeside(whose) : QVariantList{};
     auto values = listValues();
     auto all = listAllRuns();
     const bool limited = cut_ || (allRuns() && !whole_) || (byParts_ && partsCut_);
     // run and runIndex hang on runsChanged too: the chosen index is part of what it says.
-    if (runs == runsCache_ && beside == besideCache_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
+    if (runs == runsCache_ && beside == besideCache_ && several == ofSeveral_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
         allRuns() == shownAllRuns_ && limited == catalogLimited_)
         return;
     catalogLimited_ = limited;
@@ -1419,12 +1426,7 @@ void RecordedTraces::refreshLists()
     allRunsCache_ = std::move(all);
     runsCache_ = std::move(runs);
     besideCache_ = std::move(beside);
-    QSet<QString> devices;
-    for (const auto& row : runs_)
-        devices.insert(row.device);
-    for (const auto& each : std::as_const(besideCache_))
-        devices.insert(each.toMap().value(QStringLiteral("device")).toString());
-    ofSeveral_ = devices.size() > 1;
+    ofSeveral_ = several;
     valuesCache_ = std::move(values);
     tell(Runs);
 }

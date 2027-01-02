@@ -1350,8 +1350,11 @@ TelemetryWindow {
 	// One device alone: nothing is said of it.
 	host.setBeside({});
 	CHECK(host.open(QStringLiteral("one.sqlite")) && await([&] { return !host.busy() && host.runs().size() == 2; }) && !host.ofSeveral());
+	// Nor does another recording of it, or one of nobody beside one of nobody, change the list.
+	host.setBeside({QVariantMap{{QStringLiteral("key"), QStringLiteral("beside.sqlite")}, {QStringLiteral("device"), pump}, {QStringLiteral("runs"), 1}}});
+	CHECK(!host.ofSeveral() && host.beside().isEmpty());
 	opens(true);
-	SOON(shown.seen("trendRun_1") && !shown.seen("trendRunsOf") && !shown.text("trendRunPicker").contains(QStringLiteral("Pump")));
+	SOON(shown.seen("trendRun_1") && !shown.seen("trendRun_2") && !shown.seen("trendRunsOf") && !shown.text("trendRunPicker").contains(QStringLiteral("Pump")));
 	opens(false);
 }
 
