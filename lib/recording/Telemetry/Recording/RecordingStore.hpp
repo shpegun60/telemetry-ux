@@ -222,6 +222,9 @@ namespace detail {
 // no recording or does not exist included, is Fine here and judged by the open.
 enum class FileVerdict { Fine, Older, Newer };
 FileVerdict recordingFileVerdict(const QString& path);
+// The same name as nameRecordingDatabase() gives, for a file that is read alone: no -wal is looked for, no -shm made and
+// nothing locked. Only where nobody writes it.
+void nameRecordingFile(QSqlDatabase& db, const QString& path, const QString& options);
 // NOT API, and may change or go: whether a SQLite database is there, a recording or any other, or
 // what lies beside one (-wal, -shm, -journal, .lock). A file by its content, so by whatever name or
 // link: nothing else that is written takes its place.

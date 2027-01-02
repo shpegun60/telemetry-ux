@@ -3,7 +3,9 @@
 #define TELEMETRY_TESTS_QML_PROGRAM_UART_HPP
 #pragma once
 #include <Telemetry/TelemetryLink.hpp>
-#include <integration/qt/TcpTransport.hpp>
+#include <integration/qt/LinkTransport.hpp>
+#include <integration/qt/TcpLink.hpp>
+#include <integration/tcp/ProfileFramer.hpp>
 #include <QtCore/QStringList>
 #include <QtQml/QQmlProperty>
 #include <memory>
@@ -22,6 +24,36 @@ public Q_SLOTS:
 
 private:
 	QObject* label_;
+};
+
+// Over TCP, and it says that it is a port, as a serial one says it.
+class Behind final : public telemetry::integration::qt::LinkTransport {
+	Q_OBJECT
+public:
+	explicit Behind(const QString& port, quint16 device)
+	    : LinkTransport(std::make_unique<telemetry::integration::qt::TcpLink>(2 * qint64(telemetry::integration::tcp::ProfileFramer::frameBytes)),
+	                    std::make_unique<telemetry::integration::tcp::ProfileFramer>(), Options{60000, QStringLiteral("Serial")}),
+	      name_(port), device_(device)
+	{}
+	QString target() const override { return QStringLiteral("serial:") + name_; }
+	void open(telemetry::integration::qt::Opening opening) override
+	{
+		static_cast<telemetry::integration::qt::TcpLink&>(link()).setTarget(QStringLiteral("127.0.0.1"), device_);
+		discover(opening);
+	}
+	// A line that loses what it carries, as a serial one may: what is late is asked after (SDK 1.7.0).
+	int doubtMs(std::size_t, std::size_t, std::size_t) const noexcept override { return 200; }
+	// In the words of SerialTransport.
+	QString unanswered() const override
+	{
+		return lost() != Lost::Nothing ? QStringLiteral("The line on %1 loses answers: a set of values was asked for three times and did not arrive. A shorter or a shielded cable helps, or a lower baud rate.").arg(name_)
+		       : gaveUp() || silent()  ? QStringLiteral("The device on %1 stopped answering. Connect again when it runs.").arg(name_)
+		                               : QString{};
+	}
+
+private:
+	QString name_;
+	quint16 device_;
 };
 
 // A serial link as the bar sees one, with a device on TCP behind it.
@@ -67,9 +99,7 @@ public:
 	{
 		if (!problem().isEmpty())
 			return {};
-		auto made = std::make_unique<telemetry::integration::qt::TcpTransport>();
-		made->setTarget(QStringLiteral("127.0.0.1"), behind);
-		return made;
+		return std::make_unique<Behind>(port_, behind);
 	}
 
 	// What is plugged into this computer now, and the device behind each port.

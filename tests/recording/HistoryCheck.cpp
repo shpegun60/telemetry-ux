@@ -1095,6 +1095,55 @@ void reuse(const RecordingContext& parameters)
     CHECK(read(history, query).error.isEmpty() && reader.statistics().connections == 3 && reader.statistics().threads == 1);
 }
 
+// A look at a recording that nobody has open: with its answer the file is free again, and nothing lies beside it that was
+// not there. One that is being written is read with what its writer has in the -wal; and a connection that somebody
+// uses stays.
+void singleLook(const RecordingContext& parameters)
+{
+    const auto original = QDir(parameters.folder).filePath(parameters.file);
+    auto copied = parameters;
+    copied.file = QStringLiteral("devices/source_1/recordings/single.sqlite");
+    const auto path = QDir(parameters.folder).filePath(copied.file);
+    CHECK(QFile::copy(original, path));
+    const auto beside = [&] {
+        QStringList files;
+        for (const auto* suffix : {"-wal", "-shm", "-journal"})
+            if (QFileInfo::exists(path + QLatin1String(suffix))) files << QLatin1String(suffix);
+        return files;
+    };
+    HistoryReader reader;
+    QObject consumer;
+    const auto look = [&](bool once) {
+        HistoryRequest catalog;
+        catalog.mode = HistoryRequest::Mode::Catalog;
+        catalog.folder = copied.folder; catalog.file = copied.file; catalog.generation = 1; catalog.maximumSeries = 1; catalog.once = once;
+        std::optional<HistoryResult> answer;
+        CHECK(reader.submit(&consumer, catalog, [&](HistoryResult result) { answer = std::move(result); }) != 0);
+        CHECK(waitFor([&] { return answer.has_value(); }));
+        return *answer;
+    };
+    const auto first = look(true);
+    CHECK(first.error.isEmpty() && !first.runs.isEmpty() && reader.statistics().open == 0 && beside().isEmpty());
+    CHECK(QFile::rename(path, path + QStringLiteral(".aside")) && QFile::rename(path + QStringLiteral(".aside"), path));
+    // Another run is written into it: its newest answers are in the -wal alone.
+    auto second = copied;
+    second.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    second.startedUtcMs += 3'600'000;
+    {
+        RecordingStore store;
+        CHECK(store.start(second, {4096, 64 * 1024 * 1024}) && waitFor([&] { return store.progress().state == RecordingStore::State::Recording; }));
+        CHECK(beside().contains(QStringLiteral("-wal")));
+        const auto now = look(true);
+        CHECK(now.error.isEmpty() && now.runs.first().runId == second.runId && now.runs.first().state == QStringLiteral("open") && now.runs.size() == first.runs.size() + 1 && reader.statistics().open == 0);
+        store.stop(QStringLiteral("over"));
+        CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Finished; }));
+    }
+    // Where somebody has it open the look takes that connection, and leaves it.
+    CHECK(look(false).error.isEmpty() && reader.statistics().open == 1);
+    const auto connections = reader.statistics().connections;
+    CHECK(look(true).error.isEmpty() && reader.statistics().open == 1 && reader.statistics().connections == connections);
+}
+
 // A newer query on the same consumer and lane takes the place of one that has
 // not started; cancel() reaches one lane; a consumer gone is not called.
 void superseding(const QString& root)
@@ -1368,7 +1417,7 @@ int main(int argc,char** argv)
     const auto databasePath=QDir(parameters.folder).filePath(parameters.file);const auto before=digest(databasePath);
     ranges(parameters);catalogue(parameters);cursor(parameters);refusals(parameters);CHECK(digest(databasePath)==before);live(root.path());declared(root.path());categorical(root.path());categoricalBoundaries(root.path());
     memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());runsApart(root.path());whoWrites(root.path());otherValues(root.path());usualPace(root.path());changedOften(root.path());deepFolder(root.path());
-    reuse(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
+    reuse(parameters);singleLook(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
     QCoreApplication::processEvents();CHECK(warnings==0);
     std::printf("history-reader: %d checks, %d failures, %d Qt warnings\n",checks,failures,warnings);return failures?1:0;
 }

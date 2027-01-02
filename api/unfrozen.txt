@@ -10,7 +10,8 @@
 # Which device it is (1.10.0), what it is called on this computer and the sign beside that (1.16.0), and what was typed before
 # a break on one that does not say: until somebody with two devices of one kind has worked with it. Without a line of their
 # own: `sign` in TelemetrySession.device, and DynamicConfiguratorProvider::setDeviceIdentity() of a DeviceSaid. New after 1.16.0: what
-# each of a list is called, and whose the runs of a history are; without a line: `note` of ChoiceField, HistoryRun::sourceId.
+# each of a list is called, and whose the runs of a history are; without a line: `note` and `noteName` of ChoiceField, HistoryRun::sourceId,
+# HistoryRequest::once, and for a RecordedTraces of a program's own setKnownDevices(), meet(), setBeside() and lookBeside().
 header Telemetry/UX/SameDevice.hpp
 header Telemetry/UX/DeviceHere.hpp
 header Telemetry/UX/DeviceNames.hpp

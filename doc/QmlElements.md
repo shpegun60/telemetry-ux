@@ -166,7 +166,7 @@ your colleague. Where a name is the firmware's, or two devices have the same, `D
 In a list of devices, in "Looking for NUCLEO-H7S3L8 1D003F0012…3333 on COM6…", at a file that goes to one and at a recorded run it stands there too.
 
 A name that holds a mark which turns the text after it round (U+202A to U+202E, U+2066 to U+2069) is not taken: the sign beside it would read backwards. Of a device's own name such a mark is left out where it is shown. Letters of a script that
-goes from the right to the left need none of them.
+goes from the right to the left need none of them: between such a name and the sign stands U+200E, or the sign's first digits would go to the other side of it. `DeviceNames::withSign()` joins the two so.
 
 The names are in `Telemetry/device-names.json` where the system keeps settings (on Windows `%LOCALAPPDATA%`, on Linux `~/.config`), and nothing writes there but that press. `TELEMETRY_DEVICE_NAMES` in the environment is another file, for a check.
 In C++ it is [`DeviceNames`](../lib/core/Telemetry/UX/DeviceNames.hpp).
@@ -213,7 +213,7 @@ For a port that may also be typed, `ChoiceField` of `Telemetry.UX` (it may still
 ```qml
 ChoiceField {
     text: uart.portName
-    choices: uart.ports.map((port, at) => ({ value: port, detail: uart.portDescriptions[at] })) // note: a word at the end of the row
+    choices: uart.ports.map((port, at) => ({ value: port, detail: uart.portDescriptions[at] })) // note: a word at the end of the row, noteName: what of it may be shortened
     onListOpening: uart.lookForPorts()
     onEditingFinished: uart.portName = text
     onPicked: port => uart.portName = port
@@ -290,9 +290,11 @@ Where the device is, the button, how the connection stands and why there is no d
 - **The last eight devices are a list under the address**, each as [it is called](#what-it-is-called) now, with where it was and when: one row for a device
   that has an ID, wherever it was, and one for an address. A row fills the fields and connects nothing. They are kept under `category`.
   Two boards of one kind have the signs of their IDs beside the name, "NUCLEO-H7S3L8 1D003F0012…3333". For a list of a program's own `Device.calledAll([{ id, name, keeps }])` says the same of each.
-- **The list of the ports says who was there last**: "Pump 3 was here, 14:20", or the day. Never that it is there: which board is at a port nobody knows before a connection. Nothing is said of a port where the last one had no ID.
+- **The list of the ports says who was there last**: "Pump 3 was here, 14:20", or the day. Never that it is there: which board is at a port nobody knows before a connection. Nothing is said of a port where the last one had no ID, or was
+  refused. A long name is shortened in its middle where there is no room; "was here", when, and the sign of an ID never are, and the whole of it is there on hover.
 - **"192.168.1.10:5577" fills both fields**, pasted at once, typed when the field is left or with Enter. An IPv6 address has brackets then: "[fe80::1]:5577".
 - **A slow device says how far it is**: "Connecting… 40 %", once its description has taken a second.
+- **What a serial line lost and was asked for again** is said on hover of the state: "3 answers were lost on the line and asked for again, the last at 14:20". One in an hour is nothing; several in a minute are a cable that is too long, or a baud rate too high for it.
 - **The reason stands still** while the session tries again, and the button is *Cancel* all that time; after a break it says "Looking for
   Pump 3 on COM6…", with *Stop looking*.
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
@@ -1044,7 +1046,7 @@ own: two of one history have their runs, values and zoom apart.
 | `content` | controls of the program's own at the end of its line, written inside it. May still change |
 | `traces` | a `RecordedTraces` of the program's own in the place of the panel's, made in C++: its runs and its words, and nothing is said of a recorder. May still change |
 | `plot` | the plot it stands on. May still change |
-| | Where the file has runs of more than one device its list of runs has them under their devices, and the button says whose the one shown is: "Today 14:20 · Pump 3" |
+| | Where the file has runs of more than one device its list of runs has them under their devices, those that said no ID under "Without an ID", and the button says whose the one shown is: "Today 14:20 · Pump 3" |
 | `recordingDetail`, `showInFolderRequested(localPath)` | a line for the tip of the run that is written, and what *Show in folder* asks for. May still change |
 
 `TelemetryHistoryTraces` is the same without the picture, for a plot of one's own. Its `missing` says that there is no such file and

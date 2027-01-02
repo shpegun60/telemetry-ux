@@ -1201,11 +1201,12 @@ void RecordedTraces::meet(const DeviceSaid& device)
     setKnownDevices(devices);
 }
 
-void RecordedTraces::setBeside(const QVariantList& recordings)
+void RecordedTraces::setBeside(const QVariantList& recordings, const QString& note)
 {
-    if (beside_ == recordings)
+    if (beside_ == recordings && besideNote_ == note)
         return;
     beside_ = recordings;
+    besideNote_ = note;
     refreshLists();
 }
 
@@ -1225,7 +1226,8 @@ QHash<QString, QString> RecordedTraces::whoseAll() const
     for (const auto& each : beside_)
         add(each.toMap().value(QStringLiteral("device")).toString());
     const auto called = DeviceNames::instance().calledAll(devices);
-    QHash<QString, QString> out{{QString(), tr("A device without an ID")}};
+    // Of several that say none nobody knows whether they are one.
+    QHash<QString, QString> out{{QString(), tr("Without an ID")}};
     for (qsizetype at = 0; at < devices.size(); ++at)
         out.insert(devices[at].toMap().value(QStringLiteral("id")).toString(), called[at]);
     return out;
@@ -1239,15 +1241,43 @@ QVariantList RecordedTraces::listBeside(const QHash<QString, QString>& whose) co
         const auto device = it.value(QStringLiteral("device")).toString();
         const auto from = it.value(QStringLiteral("startUtcMs")).toLongLong(), to = it.value(QStringLiteral("endUtcMs")).toLongLong();
         const int runs = it.value(QStringLiteral("runs")).toInt();
+        const auto run = it.value(QStringLiteral("runId")).toString();
+        // As listWhole() has them.
+        const bool elsewhere = it.value(QStringLiteral("elsewhere")).toBool();
+        const bool recording = !elsewhere && !run.isEmpty() && run == liveRun_;
+        const bool waits = !recording && !elsewhere && !run.isEmpty() && run == openRun_;
+        const bool cut = !recording && !elsewhere && !waits && it.value(QStringLiteral("open")).toBool();
+        const auto start = QDateTime::fromMSecsSinceEpoch(from);
+        auto detail = stateWords(recording, elsewhere, waits, cut, to);
+        if (runs > 1)
+            detail << tr("The newest of %L1 runs").arg(runs);
         out.append(QVariantMap{{QStringLiteral("key"), it.value(QStringLiteral("key"))},
                                {QStringLiteral("device"), device},
                                {QStringLiteral("whose"), whose.value(device)},
-                               {QStringLiteral("title"), tr("%1, %2").arg(spanWords(from, to), longDurationWords(to - from))},
-                               {QStringLiteral("detail"), runs > 1 ? tr("The newest of %L1 runs").arg(runs) : QString()},
+                               {QStringLiteral("title"), recording || elsewhere ? tr("%1 %2 to now").arg(dayWords(start.date(), false), start.toString(QStringLiteral("HH:mm")))
+                                                                                : tr("%1, %2").arg(spanWords(from, to), longDurationWords(to - from))},
+                               {QStringLiteral("detail"), detail.join(QStringLiteral(". "))},
+                               {QStringLiteral("unclean"), cut},
                                {QStringLiteral("startUtcMs"), double(from)},
                                {QStringLiteral("endUtcMs"), double(to)}});
     }
     return out;
+}
+
+QStringList RecordedTraces::stateWords(bool recording, bool elsewhere, bool waits, bool cut, qint64 endUtcMs) const
+{
+    QStringList words;
+    if (recording)
+        words << tr("Recording");
+    if (elsewhere)
+        words << tr("Another program is recording it");
+    if (waits)
+        words << (!openStop_.isEmpty()    ? tr("Not recording: %1").arg(openStop_)
+                  : !openWaits_.isEmpty() ? openWaits_
+                                          : tr("Goes on when the device is connected again"));
+    if (cut)
+        words << tr("Cut short: nothing was written after %1").arg(QDateTime::fromMSecsSinceEpoch(endUtcMs).toString(QStringLiteral("HH:mm")));
+    return words;
 }
 
 QVariantList RecordedTraces::listWhole(const QHash<QString, QString>& whose) const
@@ -1297,21 +1327,11 @@ QVariantList RecordedTraces::listWhole(const QHash<QString, QString>& whose) con
         // This program's own while it waits for the device or for the disk: nothing has ended.
         const bool waits = !recording && !elsewhere && !openRun_.isEmpty() && row.runId == openRun_;
         const bool cut = !recording && !elsewhere && !waits && !ended;
-        const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs), end = QDateTime::fromMSecsSinceEpoch(endUtc);
+        const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs);
         const auto day = dayWords(start.date(), false), hm = start.toString(QStringLiteral("HH:mm"));
         const auto title = recording || elsewhere ? tr("%1 %2 to now").arg(day, hm)
                                                   : tr("%1, %2").arg(spanWords(row.runUtcMs, endUtc), longDurationWords(endUtc - row.runUtcMs));
-        QStringList detail;
-        if (recording)
-            detail << tr("Recording");
-        if (elsewhere)
-            detail << tr("Another program is recording it");
-        if (waits)
-            detail << (!openStop_.isEmpty()    ? tr("Not recording: %1").arg(openStop_)
-                       : !openWaits_.isEmpty() ? openWaits_
-                                               : tr("Goes on when the device is connected again"));
-        if (cut)
-            detail << tr("Cut short: nothing was written after %1").arg(end.toString(QStringLiteral("HH:mm")));
+        auto detail = stateWords(recording, elsewhere, waits, cut, endUtc);
         if (!breaks.isEmpty())
             detail << (breaks.size() == 1 ? tr("1 break of %1").arg(longDurationWords(between))
                                           : tr("%1 breaks, %2 in all").arg(breaks.size()).arg(longDurationWords(between))) +
@@ -1415,11 +1435,12 @@ void RecordedTraces::refreshLists()
         devices.insert(each.toMap().value(QStringLiteral("device")).toString());
     const bool several = devices.size() > 1;
     auto beside = several ? listBeside(whose) : QVariantList{};
+    const auto note = beside.isEmpty() ? QString{} : besideNote_;
     auto values = listValues();
     auto all = listAllRuns();
     const bool limited = cut_ || (allRuns() && !whole_) || (byParts_ && partsCut_);
     // run and runIndex hang on runsChanged too: the chosen index is part of what it says.
-    if (runs == runsCache_ && beside == besideCache_ && several == ofSeveral_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
+    if (runs == runsCache_ && beside == besideCache_ && note == besideNoteCache_ && several == ofSeveral_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
         allRuns() == shownAllRuns_ && limited == catalogLimited_)
         return;
     catalogLimited_ = limited;
@@ -1428,6 +1449,7 @@ void RecordedTraces::refreshLists()
     allRunsCache_ = std::move(all);
     runsCache_ = std::move(runs);
     besideCache_ = std::move(beside);
+    besideNoteCache_ = note;
     ofSeveral_ = several;
     valuesCache_ = std::move(values);
     tell(Runs);

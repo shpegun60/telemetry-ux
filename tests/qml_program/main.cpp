@@ -1168,6 +1168,184 @@ void guests()
 		(void)visit(shown, silent, "COM3");
 		CHECK(is(shown, {QStringLiteral("COM3: "), QStringLiteral("COM6: ")}));
 	}
+	// The port, or another way altogether, is named for the next time while the board is there, and then it is called otherwise: it is
+	// where it was.
+	for (const bool network : {false, true}) {
+		QSettings().clear();
+		CHECK(names.setName(QLatin1String(first), {}).isEmpty());
+		Shown shown(bar);
+		auto* uart = shown.root->findChild<Uart*>(QStringLiteral("uart"));
+		if (network) {
+			shown.type("connectionPort", QString::number(pump.listener.port()));
+			uart->setPortName(QStringLiteral("COM6"));
+		} else {
+			toSerial(shown);
+			Uart::behind = pump.listener.port();
+			shown.type("connectionSerialPort", QStringLiteral("COM6"));
+		}
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && shown.session->connection()->identityState() != qt::ConnectionSession::IdentityState::Reading; }));
+		if (network)
+			shown.session->setLink(uart);
+		else
+			uart->setPortName(QStringLiteral("COM3"));
+		CHECK(names.setName(QLatin1String(first), QStringLiteral("Pump 4")).isEmpty());
+		QTest::qWait(30);
+		shown.close();
+		toSerial(shown);
+		CHECK(is(shown, {QStringLiteral("COM3: "), network ? QStringLiteral("COM6: ") : QStringLiteral("COM6: Pump 4 was here, HH:MM")}));
+		const auto at = QJsonDocument::fromJson(QSettings().value(QStringLiteral("Ports/devices")).toString().toUtf8()).array();
+		CHECK(at.size() == (network ? 1 : 0) && (!network || at[0].toObject().value(QStringLiteral("port")).toInt() == pump.listener.port()));
+	}
+	// A name may be shortened where there is no room, and "was here" and when never: on the title's line, on one of its own, or there with
+	// the name cut in its middle. The whole of it is there on hover and for a screen reader.
+	for (const auto& name : {QString{}, QStringLiteral("Umw\u00E4lzpumpe Heizkreis Erdgeschoss, Nordseite, in Reserve"), QStringLiteral("\u0645\u0636\u062E\u0629 \u0627\u0644\u0645\u064A\u0627\u0647 \u0641\u064A \u0627\u0644\u0637\u0627\u0628\u0642"), QStringLiteral("P")}) {
+		QSettings().clear();
+		CHECK(names.setName(QLatin1String(first), name).isEmpty());
+		{
+			Shown shown(bar);
+			toSerial(shown);
+			(void)visit(shown, pump, "COM6");
+		}
+		for (const int width : {280, 360, 480, 900}) {
+			Shown shown(bar, {}, width);
+			toSerial(shown);
+			shown.click("connectionSerialPortChoices");
+			CHECK(await([&] { return shown.item("connectionSerialPortRow_1Note") != nullptr; }));
+			checks::calm(shown.window);
+			const auto* row = shown.item("connectionSerialPortRow_1");
+			const auto* note = shown.item("connectionSerialPortRow_1Note");
+			const auto said = note->property("text").toString(), whole = row->property("note").toString();
+			const auto place = note->mapRectToItem(row, QRectF(0, 0, note->width(), note->height()));
+			const bool good = !note->property("truncated").toBool() && said.contains(QRegularExpression(QStringLiteral(" was here, \\d\\d:\\d\\d$"))) && place.left() >= 0 && place.right() <= row->width() + 0.5 &&
+			                  (!name.isEmpty() || said.contains(QStringLiteral(" 1D003F0012\u20263333 was here, "))) && place.bottom() <= row->height() + 0.5 && row->property("text").toString().contains(whole) && whole.startsWith(shown.session->calledAll({QVariantMap{{QStringLiteral("id"), QLatin1String(first)}, {QStringLiteral("name"), QStringLiteral("NUCLEO-H7S3L8")}, {QStringLiteral("keeps"), false}}}).value(0));
+			if (!good || width == 280)
+				std::printf("  %d px: \"%s\" at %.0f,%.0f of %.0f x %.0f\n", width, qUtf8Printable(said), place.x(), place.y(), row->width(), row->height());
+			CHECK(good);
+			if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty() && name.startsWith(QStringLiteral("Umw")))
+				CHECK(shown.window->grabWindow().save(shots + QStringLiteral("/was-here-%1.png").arg(width, 4, 10, QLatin1Char('0'))));
+			QTest::keyClick(shown.window, Qt::Key_Escape);
+		}
+	}
+	// A program that is open over night: the words at the field are of the day on which they are read.
+	{
+		QSettings().clear();
+		Shown shown(bar);
+		toSerial(shown);
+		(void)visit(shown, pump, "COM6");
+		auto* own = shown.item("connectionSerialPort");
+		const auto words = [&] { return own->property("words").toString(); };
+		CHECK(words().contains(QRegularExpression(QStringLiteral(" was here, \\d\\d:\\d\\d$"))));
+		// As it is tomorrow: what was written down is of the day before.
+		auto all = QJsonDocument::fromJson(QSettings().value(QStringLiteral("Ports/ports")).toString().toUtf8()).array();
+		auto one = all.at(0).toObject();
+		one.insert(QStringLiteral("at"), double(QDateTime::currentDateTime().addDays(-1).toMSecsSinceEpoch()));
+		all[0] = one;
+		QSettings().setValue(QStringLiteral("Ports/ports"), QString::fromUtf8(QJsonDocument(all).toJson()));
+		QMetaObject::invokeMethod(own, "listOpening");
+		CHECK(words().endsWith(QStringLiteral(" was here, yesterday")));
+		// The bar was made on that day, and its list was not opened since; the pointer comes today.
+		QQmlExpression(qmlContext(own), own, QStringLiteral("own.today = new Date(Date.now() - 86400000)")).evaluate();
+		CHECK(words().contains(QRegularExpression(QStringLiteral(" was here, \\d\\d:\\d\\d$"))));
+		QTest::mouseMove(shown.window, QPoint(1, shown.window->height() - 2));
+		QTest::mouseMove(shown.window, own->mapToScene(QPointF(own->width() / 2, own->height() / 2)).toPoint());
+		CHECK(await([&] { return words().endsWith(QStringLiteral(" was here, yesterday")); }, 2000));
+	}
+	QSettings().clear();
+}
+
+// What is between the port and the device: it may keep everything that the device says, or only the answers to what it is asked
+// for its values, each time.
+class Cable {
+public:
+	explicit Cable(quint16 device)
+	{
+		CHECK(server_.listen(QHostAddress::LocalHost));
+		QObject::connect(&server_, &QTcpServer::newConnection, &server_, [this, device] {
+			auto* near = server_.nextPendingConnection();
+			auto* far = new QTcpSocket(near);
+			far->connectToHost(QHostAddress(QHostAddress::LocalHost), device);
+			QObject::connect(near, &QTcpSocket::readyRead, far, [this, near, far] {
+				const auto asked = near->readAll();
+				if (!silent)
+					far->write(asked);
+			});
+			QObject::connect(far, &QTcpSocket::readyRead, near, [this, near, far] {
+				const auto said = far->readAll();
+				const bool large = said.size() > most;
+				if (silent || (large && (loses || once)))
+					once = once && !large;
+				else
+					near->write(said);
+			});
+			QObject::connect(near, &QTcpSocket::disconnected, near, &QObject::deleteLater);
+		});
+	}
+	quint16 port() const { return server_.serverPort(); }
+	bool silent = false, loses = false, once = false;
+	// An answer with values is longer than one that says that there is no such Field.
+	qsizetype most = 50;
+
+private:
+	QTcpServer server_;
+};
+
+// The device at a port says nothing any more while its values are read: after ten seconds, and not thirty, the bar says so. And where
+// the device answers and the line loses it each time, the line is to blame, in the SDK's words, whole at every width.
+void silentLine()
+{
+	QSettings().clear();
+	Device pump("Pump 3");
+	Cable cable(pump.listener.port());
+	Uart::there = {QStringLiteral("COM6")};
+	Uart::said = {QString{}};
+	Uart::behind = cable.port();
+	for (const bool loses : {false, true}) {
+		cable.silent = cable.loses = false;
+		Shown shown(both, {}, 420);
+		shown.item("connectionWay")->forceActiveFocus(Qt::TabFocusReason);
+		if (!shown.item("connectionSerialPort"))
+			QTest::keyClick(shown.window, Qt::Key_Down);
+		CHECK(await([&] { return shown.item("connectionSerialPort") != nullptr; }));
+		shown.type("connectionSerialPort", QStringLiteral("COM6"));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty() && !shown.session->connection()->busy(); }));
+		auto& provider = *shown.session->provider();
+		CHECK(provider.addWatchPaths({QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")}).value(QStringLiteral("added")).toInt() == 2);
+		provider.setWatchPushAllowed(false);
+		provider.setWatchIntervalMs(50);
+		provider.startWatch();
+		CHECK(await([&] { return provider.watchPace().value(QStringLiteral("cycles")).toInt() > 3; }));
+		// One that is lost is asked for again: the connection stands, and whoever points at its state is told.
+		const auto lost = [&] { return shown.item("connectionState")->property("lost").toString(); };
+		if (loses) {
+			CHECK(lost().isEmpty());
+			cable.once = true;
+			const auto cycles = [&] { return provider.watchPace().value(QStringLiteral("cycles")).toInt(); };
+			CHECK(await([&] { return !cable.once; }));
+			const auto then = cycles();
+			CHECK(await([&] { return cycles() > then + 3; }) && shown.session->connected());
+			std::printf("  %s\n", qUtf8Printable(lost()));
+			CHECK(lost().contains(QRegularExpression(QStringLiteral("^1 answer was lost on the line and asked for again, at \\d\\d:\\d\\d$"))));
+		}
+		(loses ? cable.loses : cable.silent) = true;
+		QElapsedTimer clock;
+		clock.start();
+		CHECK(await([&] { return !shown.session->connected(); }, 40000));
+		const auto took = clock.elapsed();
+		checks::calm(shown.window);
+		std::printf("  after %lld ms: \"%s\"\n", static_cast<long long>(took), qUtf8Printable(shown.text("connectionProblem")));
+		CHECK(took < 15000);
+		CHECK(shown.text("connectionProblem").startsWith(loses ? QStringLiteral("The line on COM6 loses answers: ") : QStringLiteral("The device on COM6 stopped answering. ")));
+		for (const int width : {280, 420, 900}) {
+			shown.window->resize(width, 300);
+			checks::calm(shown.window);
+			const auto* line = shown.item("connectionProblem");
+			CHECK(line && !line->property("truncated").toBool() && line->mapToScene(QPointF(line->width(), 0)).x() <= width + 0.5);
+		}
+		// It stands in the log and among the problems too.
+		CHECK(shown.session->log()->problems()->rowCount() > 0);
+	}
 	QSettings().clear();
 }
 
@@ -1785,6 +1963,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"went", went}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"guests", guests}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"guests", guests}, {"silent-line", silentLine}, {"slow", slow}, {"late-page", latePage}, {"shared", shared}, {"widths", widths}, {"widths-large", widthsLarge}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }

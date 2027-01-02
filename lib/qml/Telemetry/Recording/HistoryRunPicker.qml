@@ -81,12 +81,18 @@ Button {
     HistoryRows {
         id: runRows
         entries: picker.rowsOf(picker.history.runs, picker.history.beside ?? [])
-        words: ["title", "detail", "tooltip", "amber", "whose"]
+        words: ["title", "detail", "tooltip", "amber", "whose", "group"]
         view: list
         active: runs.visible
     }
-    // A heading is made once, with its first row: another name begins the list anew. One more run under the same names does not.
-    readonly property string headings: [...new Set((runRows.entries ?? []).map(row => row.whose))].join("\n")
+    // By device and not by what it is called: two may be called the same, and one otherwise in a moment.
+    readonly property var calls: (runRows.entries ?? []).reduce((all, row) => {
+        all[row.group] = row.whose
+        return all
+    }, ({}))
+    // A heading is made once, with its first row: other devices, or in another order, begin the list anew. One more run of the
+    // same ones does not.
+    readonly property string headings: Object.keys(calls).join("\n")
     // The run that is marked in the list: the view moves its index a moment after its rows have moved.
     property string marked: ""
     onHeadingsChanged: {
@@ -98,13 +104,14 @@ Button {
     // amber: it was cut short, or something went wrong within it. By device where they are of several.
     function rowsOf(runs, beside) {
         const row = (run, key) => ({ key: key, title: run.title, detail: run.detail, tooltip: run.tooltip ?? "", at: run.startUtcMs ?? 0,
-                                     amber: run.unclean === true || run.wrongs > 0, whose: picker.ofSeveral ? run.whose ?? "" : "" })
+                                     amber: run.unclean === true || run.wrongs > 0, whose: picker.ofSeveral ? run.whose ?? "" : "",
+                                     group: picker.ofSeveral ? "of:" + (run.device ?? "") : "" }) // untranslated: a key
         const all = runs.map(run => row(run, run.key)).concat(beside.map(run => row(run, besides + run.key)))
         if (beside.length === 0 && !picker.ofSeveral)
             return all
         all.sort((one, other) => other.at - one.at)
-        const devices = [...new Set(all.map(each => each.whose))]
-        return devices.reduce((rows, whose) => rows.concat(all.filter(each => each.whose === whose)), [])
+        const devices = [...new Set(all.map(each => each.group))]
+        return devices.reduce((rows, group) => rows.concat(all.filter(each => each.group === group)), [])
     }
     readonly property string besides: "beside:" // untranslated: a key
     function closeList() { runs.close() }
@@ -224,7 +231,7 @@ Button {
                         picker.history.selectRun(picker.indexOf(key))
                     runs.close()
                 }
-                section.property: picker.ofSeveral ? "whose" : "" // untranslated: a role
+                section.property: picker.ofSeveral ? "group" : "" // untranslated: a role
                 section.delegate: Label {
                     required property string section
                     objectName: "trendRunsOf"
@@ -232,14 +239,31 @@ Button {
                     leftPadding: Type.padding
                     rightPadding: Type.groupSpacing + Type.tight
                     topPadding: Type.spacing
-                    text: section
+                    text: picker.calls[section] ?? ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     font.pointSize: Type.caption
                     font.weight: Type.headingWeight
                     color: Theme.textSecondary
                     Accessible.role: Accessible.Heading
-                    Accessible.name: section
+                    Accessible.name: text
+                }
+                // What the host says of the others beside this file: that there are more of them than stand here.
+                footer: Item {
+                    width: list.width
+                    height: note.visible ? note.implicitHeight : 0
+                    Label {
+                        id: note
+                        objectName: "trendRunsNote"
+                        width: parent.width
+                        visible: text.length > 0
+                        padding: Type.padding
+                        text: picker.history.besideNote ?? ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pointSize: Type.caption
+                        color: Theme.textMuted
+                    }
                 }
                 delegate: ItemDelegate {
                     id: row

@@ -423,6 +423,16 @@ void neverTheDevice()
 	const ux::DeviceSaid renamed{.id = Nucleo, .name = QStringLiteral("Something else")};
 	CHECK(ux::sameDevice(one, renamed) == ux::SameDevice::Yes);
 	// A name of the device's own may have anything in it: what stands beside it reads the right way.
+	// A name whose letters go to the left, or that ends in a mark of theirs, does not take the first digits of the ID to its other side.
+	CHECK(names().setName(Other, {}).isEmpty());
+	const auto stands = [&](const QString& name) {
+		const ux::DeviceSaid one{.id = Other, .name = name};
+		return one.told() == names().calledAll({QVariantMap{{QStringLiteral("id"), Other}, {QStringLiteral("name"), name}, {QStringLiteral("keeps"), false}}}).value(0) ? one.told() : QString{};
+	};
+	const auto itsSign = ux::DeviceNames::shortId(Other);
+	CHECK(stands(QStringLiteral("NUCLEO")) == QStringLiteral("NUCLEO ") + itsSign && stands(QStringLiteral("\u041D\u0430\u0441\u043E\u0441")) == QStringLiteral("\u041D\u0430\u0441\u043E\u0441 ") + itsSign);
+	for (const auto& name : {QStringLiteral("\u0645\u0636\u062E\u0629"), QStringLiteral("\u05DE\u05E9\u05D0\u05D1\u05D4 3"), QStringLiteral("Pump\u200F")})
+		CHECK(stands(name) == name + QStringLiteral("\u200E ") + itsSign);
 	const ux::DeviceSaid turned{.id = Other, .name = QStringLiteral("Pump \u202E9"), .keeps = true};
 	CHECK(names().setName(Other, {}).isEmpty() && turned.shown() == QStringLiteral("Pump 9"));
 	// One that says an ID and no name is called by it, whole.

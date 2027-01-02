@@ -980,6 +980,7 @@ struct HistoryReader::Job {
     std::unique_ptr<detail::TableWork> table;
     bool over = false; // under the mutex: the worker is done with it (waitFor)
     std::atomic_bool written{false}; // the table is there: cancelled after that it still is
+    bool plain = false; // the worker's: read alone once (HistoryRequest::once), and somebody wrote meanwhile
 };
 struct HistoryReader::Shared {
     struct Release {
@@ -1308,6 +1309,8 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
         HistoryResult result;
         result.token = job->token; result.generation = request.generation; result.lane = job->lane;
         bool more = false; // of a table
+        bool made = false, alone = false; // the connection is this request's; of the file as it lies there
+        const auto written = [](const QString& path) { return QFileInfo::exists(path + QStringLiteral("-wal")); };
         auto connection = connections.end();
         try {
             if (blocked) fail(QStringLiteral("These recordings are being cleared."));
@@ -1339,7 +1342,9 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
                 connection = connections.emplace(key, std::move(opened)).first;
                 count([&](Statistics& s) { ++s.connections; s.open = int(connections.size()); });
                 auto& db = connection->second.db;
-                nameRecordingDatabase(db, path, QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1000"));
+                made = true;
+                alone = request.once && !job->plain && !written(path);
+                (alone ? detail::nameRecordingFile : nameRecordingDatabase)(db, path, QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=1000"));
                 if (!db.open()) fail(db.lastError());
                 sql(db, QStringLiteral("PRAGMA query_only=ON"));
             }
@@ -1375,10 +1380,19 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             result.error = QString::fromUtf8(error.what()).left(8192);
             withhold(result);
         }
-        // A failed query leaves nothing open behind it: the next opens afresh.
-        if (!result.error.isEmpty() && connection != connections.end()) {
+        // Somebody began to write it in that moment: it is read once more, with what is beside it.
+        const bool again = alone && connection != connections.end() && written(connection->second.path);
+        // A failed query leaves nothing open behind it: the next opens afresh. Nor does a single look.
+        if ((!result.error.isEmpty() || (made && job->request.once)) && connection != connections.end()) {
             if (connection->second.db.isOpen()) connection->second.db.rollback();
             close(connection);
+        }
+        if (again && !job->cancelled.load(std::memory_order_relaxed)) {
+            job->plain = true;
+            QMutexLocker lock(&shared->mutex);
+            shared->running.reset();
+            shared->queue.push_front(std::move(job));
+            continue;
         }
         result.cancelled = job->cancelled.load(std::memory_order_relaxed) && !job->written.load(std::memory_order_relaxed);
         if (more && !result.cancelled && result.error.isEmpty()) {

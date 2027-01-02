@@ -1318,11 +1318,11 @@ TelemetryWindow {
 	};
 	opens(true);
 	shown.picture("devices");
-	CHECK(is({QStringLiteral("Pump %1 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("2A004B0012\u20263333: 1")}));
+	CHECK(is({QStringLiteral("Pump %1 3: 3"), QStringLiteral("Without an ID: 1"), QStringLiteral("2A004B0012\u20263333: 1")}));
 	// Called otherwise while the list is open; and one that has said its own name.
-	CHECK(names.setName(pump, QStringLiteral("Pump 3")).isEmpty() && is({QStringLiteral("Pump 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("2A004B0012\u20263333: 1")}));
+	CHECK(names.setName(pump, QStringLiteral("Pump 3")).isEmpty() && is({QStringLiteral("Pump 3: 3"), QStringLiteral("Without an ID: 1"), QStringLiteral("2A004B0012\u20263333: 1")}));
 	host.setKnownDevices({QVariantMap{{QStringLiteral("id"), other}, {QStringLiteral("name"), QStringLiteral("Inverter 2")}, {QStringLiteral("keeps"), true}}});
-	CHECK(is({QStringLiteral("Pump 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("Inverter 2: 1")}));
+	CHECK(is({QStringLiteral("Pump 3: 3"), QStringLiteral("Without an ID: 1"), QStringLiteral("Inverter 2: 1")}));
 	// A row is that row: the last one, by the keys, is the inverter's; and its button says whose it is, with the time first.
 	auto* list = qobject_cast<QQuickItem*>(shown.object("trendRuns"));
 	QTest::keyClick(shown.window, Qt::Key_End);
@@ -1337,7 +1337,7 @@ TelemetryWindow {
 	host.setBeside({QVariantMap{{QStringLiteral("key"), QStringLiteral("beside.sqlite")}, {QStringLiteral("device"), third}, {QStringLiteral("runs"), 2},
 	                            {QStringLiteral("startUtcMs"), 1'763'200'000'000 + 20 * 3'600'000LL}, {QStringLiteral("endUtcMs"), 1'763'200'003'000 + 20 * 3'600'000LL}}});
 	opens(true);
-	CHECK(is({QStringLiteral("3B005C0012\u20263333: 1"), QStringLiteral("Pump 3: 3"), QStringLiteral("A device without an ID: 1"), QStringLiteral("Inverter 2: 1")}));
+	CHECK(is({QStringLiteral("3B005C0012\u20263333: 1"), QStringLiteral("Pump 3: 3"), QStringLiteral("Without an ID: 1"), QStringLiteral("Inverter 2: 1")}) && !shown.seen("trendRunsNote"));
 	shown.picture("devices-beside");
 	// The mark is where it was, on the run that is shown, though a heading has come over it.
 	auto* again = qobject_cast<QQuickItem*>(shown.object("trendRuns"));
@@ -1345,6 +1345,30 @@ TelemetryWindow {
 		std::printf("  the mark is on row %d\n", again->property("currentIndex").toInt());
 	CHECK(again->property("currentIndex").toInt() == 5);
 	CHECK(shown.saysIn("trendRun_0", QStringLiteral("The newest of 2 runs")));
+	// It is being written: here, by another program, or it waits for its device; or it was cut short. Never as if it had ended. And there are
+	// more of them than the host has looked at.
+	const auto lies = [&](bool open, bool elsewhere, const QString& note) {
+		host.setBeside({QVariantMap{{QStringLiteral("key"), QStringLiteral("beside.sqlite")}, {QStringLiteral("device"), third}, {QStringLiteral("runs"), 1}, {QStringLiteral("runId"), QStringLiteral("other-run")},
+		                            {QStringLiteral("open"), open}, {QStringLiteral("elsewhere"), elsewhere}, {QStringLiteral("startUtcMs"), 1'763'200'000'000 + 20 * 3'600'000LL}, {QStringLiteral("endUtcMs"), 1'763'200'000'000 + 20 * 3'600'000LL}}}, note);
+		const auto row = host.beside().value(0).toMap();
+		return row.value(QStringLiteral("title")).toString() + QStringLiteral(" | ") + row.value(QStringLiteral("detail")).toString();
+	};
+	const auto ended = lies(false, false, {});
+	CHECK(ended.endsWith(QStringLiteral(", 0 s | ")) && lies(true, false, {}).contains(QStringLiteral(" | Cut short: nothing was written after ")));
+	CHECK(lies(true, true, {}).endsWith(QStringLiteral(" to now | Another program is recording it")));
+	host.setLiveRunId(QStringLiteral("other-run"));
+	CHECK(lies(true, false, QStringLiteral("The 40 newest of 73 recordings")).endsWith(QStringLiteral(" to now | Recording")));
+	SOON(shown.saysIn("trendRun_0", host.beside().value(0).toMap().value(QStringLiteral("title")).toString()) && shown.saysIn("trendRun_0", QStringLiteral("Recording")));
+	auto* rows = qobject_cast<QQuickItem*>(shown.object("trendRuns"));
+	QMetaObject::invokeMethod(rows, "positionViewAtEnd");
+	SOON(shown.seen("trendRunsNote") && shown.text("trendRunsNote") == QStringLiteral("The 40 newest of 73 recordings"));
+	shown.picture("devices-note");
+	QMetaObject::invokeMethod(rows, "positionViewAtBeginning");
+	host.setLiveRunId({});
+	// Two that are called the same are two: one without a name has its ID there, and the other one is called so.
+	CHECK(names.setName(pump, QStringLiteral("3B005C0012\u20263333")).isEmpty());
+	SOON(listed().filter(QStringLiteral("3B005C0012\u20263333")).size() == 2);
+	CHECK(names.setName(pump, QStringLiteral("Pump 3")).isEmpty());
 	shown.press("trendRun_0");
 	SOON(host.databasePath().endsWith(QStringLiteral("beside.sqlite")) && !host.busy() && host.runs().size() == 2 && host.run().value(QStringLiteral("device")) == third && !shown.open("trendRunPopup"));
 	// One device alone: nothing is said of it.

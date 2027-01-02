@@ -35,15 +35,20 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - A backend of your own for Details or for the Batch may have `question()` in its `CallActions` and its `BatchList`; one that has `repeatWords()` alone is asked with those, as
   before. In C++ they are `callQuestion()` and `batchQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
 
-## Not released yet
+## Not released yet, with SDK 1.7.0
 
 Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A serial line that loses an answer now and then is no break any more.** That is SDK 1.7.0: a reading is asked for again, and the value comes some hundred milliseconds later. Where the same one is lost three times the bar, the log and the problems say that the line is to blame: "The line
+  on COM6 loses answers: a value was asked for three times and did not arrive. A shorter or a shielded cable helps, or a lower baud rate." How many were lost so far stands at the bar's words on hover, `connection.lostAnswers` in a program of yours. Firmware that you have stays as it is.
+- **A serial device that answers nothing any more while the Watchlist, the Plot or an element reads it is given up after 10 s**, where it took 30. A getter that takes longer than 10 s ends the connection then; a read with a limit of your own is waited for.
 
 - **Which of two boards, wherever one is named.** A name that is the firmware's, or that two devices have, has its sign beside it now in these places too: the list of the last devices under the address, "Looking for NUCLEO-H7S3L8 1D003F0012…3333 on COM6…", the
   question before a file is written, and the device's line in Files. A check of your own that compares those words whole has to expect it.
 - **The list of the ports says who was there last:** "Pump 3 was here, 14:20" at the end of the row. Never that it is there, for that is known once it is connected. It is kept with the other settings of the bar.
 - **The history's list of runs says whose each is** where a file has runs of more than one device: a heading for each, and "Today 14:20 · Pump 3" on the button. In `runs` an entry has `device` and `whose`, in C++ `HistoryRun::sourceId`.
-  A `RecordedTraces` of your own may name the devices it knows (`setKnownDevices()`) and the recordings beside its file (`setBeside()`, `openBeside()`).
+  A `RecordedTraces` of your own may name the devices it knows (`setKnownDevices()`) and the recordings beside its file (`setBeside()`, `openBeside()`). To look at many of them use `HistoryRequest::once`: each file is let go with its answer, and no `-wal` or `-shm`
+  stays beside one that has been closed.
 - `Device.calledAll([{ id, name, keeps }])` says what each of these is called now, for a list of your own, and a row of `ChoiceField` may have a `note` at its end.
 - **A name that turns the text after it round is refused** (U+202E and its like), and such a mark in a device's own name is left out where it is shown: the ID beside it read backwards.
 - **The list of names that another program holds is read again beside the window's work.** Its second tries held the window for 45 ms, once a second, for up to 40 s.

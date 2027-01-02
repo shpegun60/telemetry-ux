@@ -70,6 +70,10 @@ public:
 	// The same beside a name, where two that are known here would look alike: then the whole ID. others: IDs
 	// that are known beyond the list.
 	QString signOf(const QString& id, const QStringList& others = {}) const;
+	// A name and the sign beside it, as they stand in a line: the one place that puts them together. A name of a
+	// script that goes from the right to the left, or one that ends in a mark of it, would take the sign's first
+	// digits to its other side; then a mark stands between them that nobody sees (U+200E).
+	static QString withSign(const QString& name, const QString& sign);
 	// Another ID of the list has this name.
 	bool isShared(const QString& id, const QString& name) const;
 	// What each of these is called in a list of devices, as it is called now: DeviceSaid::told(), and
