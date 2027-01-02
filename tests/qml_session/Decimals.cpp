@@ -468,7 +468,14 @@ void onThePlot()
 		CHECK(found);
 		return found;
 	};
-	CHECK(await([&] { return textIn(chip("grid/Voltage"), "plotChipValue") == QStringLiteral("230.1"); }));
+	// A chip follows a few times a second, and not with each reading.
+	const auto soon = [&](const char* path, const char* part, const QString& text) {
+		const bool there = await([&] { return textIn(chip(path), part) == text; });
+		if (!there)
+			std::printf("  \"%s\", not \"%s\"\n", qPrintable(textIn(chip(path), part)), qPrintable(text));
+		return there;
+	};
+	CHECK(soon("grid/Voltage", "plotChipValue", QStringLiteral("230.1")));
 	CHECK(tipIn(chip("grid/Voltage"), "plotChipValueTip") == QStringLiteral("230.1234 V") && textIn(chip("grid/Plain"), "plotChipValue") == QStringLiteral("1.23456"));
 	shot(bench, "decimals-plot");
 	// From a pinned reading: 0.04 apart is not nothing, nor is 0.004.
@@ -483,16 +490,13 @@ void onThePlot()
 		newest(value);
 		view->hideCursor();
 		calm(bench.window);
-		const auto said = textIn(chip("grid/Voltage"), "plotChipDelta");
-		if (said != QString::fromUtf8(text))
-			std::printf("  \"%s\", not \"%s\"\n", qPrintable(said), text);
-		CHECK(said == QString::fromUtf8(text));
+		CHECK(soon("grid/Voltage", "plotChipDelta", QString::fromUtf8(text)));
 	};
 	delta(230.1634F, "Δ +0.04 V");
 	delta(230.6234F, "Δ +0.50 V");
 	// Outside of its range, as in the rows.
 	newest(250.04F);
-	CHECK(textIn(chip("grid/Voltage"), "plotChipValue") == QStringLiteral("250.04") && tipIn(chip("grid/Voltage"), "plotChipValueTip").startsWith(QStringLiteral("Above the device's range")));
+	CHECK(soon("grid/Voltage", "plotChipValue", QStringLiteral("250.04")) && tipIn(chip("grid/Voltage"), "plotChipValueTip").startsWith(QStringLiteral("Above the device's range")));
 	// Measure: what was read is rounded, a mean and a difference have one digit more.
 	plot->setProperty("measuring", true);
 	calm(bench.window);
@@ -505,6 +509,7 @@ void onThePlot()
 	};
 	find(plot);
 	CHECK(row);
+	CHECK(await([&] { return row->property("cells").value<QJSValue>().toVariant().toMap().value(QStringLiteral("max")) == QStringLiteral("250.04"); }));
 	const auto cells = row->property("cells").value<QJSValue>().toVariant().toMap();
 	std::printf("  now %s, min %s, max %s, mean %s, pk-pk %s; %s\n", qPrintable(cells.value(QStringLiteral("now")).toString()), qPrintable(cells.value(QStringLiteral("min")).toString()),
 	            qPrintable(cells.value(QStringLiteral("max")).toString()), qPrintable(cells.value(QStringLiteral("mean")).toString()), qPrintable(cells.value(QStringLiteral("pkpk")).toString()),
