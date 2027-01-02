@@ -39,7 +39,7 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - A backend of your own for Details or for the Batch may have `question()` in its `CallActions` and its `BatchList`; one that has `repeatWords()` alone is asked with those, as
   before. Its `on` and `goes` say over which connection and what exactly would go, for the panel to hold to; without them it goes by the words and by the object that it asked. In C++ they are `callQuestion()` and `batchQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
 
-## Not released yet, with SDK 1.7.0
+## 1.17.0, with SDK 1.7.0 (January 2027)
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
