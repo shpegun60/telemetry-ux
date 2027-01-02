@@ -55,15 +55,16 @@ export async function runQuestionChecks()
 		const dialog = host.querySelector('[data-role="question"]');
 		const words = () => dialog.open ? [ ...dialog.querySelectorAll('h3, p') ].map(each => each.textContent) : [];
 		const press = action => host.querySelector('[data-action="' + action + '"]').click();
+		const answer = button => dialog.querySelector('[data-question="' + button + '"]').click();
 		const is = (title, text, message) => check(words()[0] === title && words()[1] === text, message + ': ' + JSON.stringify(words()));
 
 		press('execute');
 		is('Run Reset?', 'All settings go back to the factory\'s.', 'A Command, with the device\'s own sentence');
-		check(document.activeElement === dialog.querySelector('[data-action="question-cancel"]') && !sent.length, 'Cancel has the keys, and nothing is sent');
-		press('question-cancel');
+		check(document.activeElement === dialog.querySelector('[data-question="cancel"]') && !sent.length, 'Cancel has the keys, and nothing is sent');
+		answer('cancel');
 		check(!dialog.open && !sent.length, 'Cancel sends nothing');
 		press('execute');
-		press('question-run');
+		answer('run');
 		check(!dialog.open && sent.join() === 'execute', 'Run sends it once');
 		press('execute');
 		check(dialog.open && sent.length === 1, 'It is asked each time');
@@ -91,7 +92,7 @@ export async function runQuestionChecks()
 		publish({selected : endpoints[4]});
 		press('call');
 		is('Run SelfTest?', 'Ten seconds without readings.', 'A Service');
-		press('question-run');
+		answer('run');
 		check(sent.join() === 'execute,call', 'The Service is called');
 		publish({selected : endpoints[3]});
 		press('execute');
@@ -102,7 +103,7 @@ export async function runQuestionChecks()
 		is('Run the Batch?', 'The device wants these confirmed first:\npump / Reset: All settings go back to the factory\'s.\npump / Trip',
 		   'A Batch, each once');
 		check(sent.length === 3, 'And it has not begun');
-		press('question-run');
+		answer('run');
 		check(sent[3] === 'batch' && sent.length === 4, 'One question for all of it');
 		publish({batch : batchOf([ endpoints[1] ])});
 		press('executeBatch');
@@ -113,11 +114,11 @@ export async function runQuestionChecks()
 		press('executeBatch');
 		is('Run the Batch?', 'The device wants these confirmed first:\nvalve / V0\nvalve / V1\nvalve / V2\nvalve / V3\nvalve / V4\nand 2 more',
 		   'The first five of many');
-		const body = dialog.querySelector('.tux-question-text'), run = dialog.querySelector('[data-action="question-run"]');
+		const body = dialog.querySelector('.tux-question-text'), run = dialog.querySelector('[data-question="run"]');
 		const scrolled = body.scrollHeight > body.clientHeight;
 		check(run.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom && dialog.getBoundingClientRect().bottom <= innerHeight,
 		      'The buttons stay in the window');
-		press('question-cancel');
+		answer('cancel');
 		publish({batch : batchOf([ endpoints[3] ])});
 		press('executeBatch');
 		check(!dialog.open && sent.length === 5, 'A Batch that does not ask goes at once');

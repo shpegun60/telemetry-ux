@@ -464,9 +464,9 @@ function mountPresentation(element, provider, categoryFilter, now)
 	question.setAttribute('aria-describedby', questionText.id);
 	const questionActions = node('div', 'tux-actions');
 	const questionRun = node('button', '', 'Run');
-	questionRun.dataset.action = 'question-run';
+	questionRun.dataset.question = 'run';
 	const questionCancel = node('button', '', 'Cancel');
-	questionCancel.dataset.action = 'question-cancel';
+	questionCancel.dataset.question = 'cancel';
 	questionCancel.autofocus = true;
 	questionRun.type = questionCancel.type = 'button';
 	questionActions.append(questionRun, questionCancel);

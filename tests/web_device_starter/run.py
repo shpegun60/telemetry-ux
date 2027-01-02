@@ -201,10 +201,11 @@ def main():
                     select('Reset')
                     previous = native(); action('execute').click()
                     question = view.locator('[data-role="question"]')
+                    answer = lambda button: question.locator('[data-question="' + button + '"]')
                     expect(question).to_contain_text('Run Reset?')
                     expect(question).to_contain_text('Config goes back to what it is at power-up.')
                     check(native()['commands'] == previous['commands'], 'What the device wants asked is asked before it is sent')
-                    action('question-run').click(); idle()
+                    answer('run').click(); idle()
                     check(native()['commands'] == previous['commands'] + 1, 'Run sends one Command')
                     expect(view.locator('[data-role="outcome"][data-operation="command"]')).to_contain_text('Executed')
                     # Optional Session operations remain usable from the same
@@ -247,7 +248,7 @@ def main():
                     expect(question).to_contain_text('Run the Batch?')
                     expect(question).to_contain_text('device / Reset: Config goes back to what it is at power-up.')
                     check(server.exchange_count == exchanges, 'The Batch is asked about once, before it starts')
-                    action('question-run').click()
+                    answer('run').click()
                     expect(view.locator('[data-role="batch-status"]')).to_contain_text('Batch reply received')
                     idle(); now = native()
                     check(server.exchange_count == exchanges + 1, 'Mixed Batch uses one existing Session exchange')
@@ -267,7 +268,7 @@ def main():
                     # Actual native execution occurs, then the reference server discards
                     # its acknowledgement. The app must never replay that mutation.
                     server.drop_reply_once = True
-                    previous = native(); action('execute').click(); action('question-run').click()
+                    previous = native(); action('execute').click(); answer('run').click()
                     wait_native(lambda value: value['commands'] == previous['commands'] + 1)
                     expect(page.locator('#reconnect')).to_be_enabled()
                     expect(view.locator('[data-role="outcome"][data-operation="command"]')).to_contain_text('OutcomeUnknown')
