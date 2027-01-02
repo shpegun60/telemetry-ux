@@ -11,6 +11,7 @@
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
 #include "PanelChecks.hpp"
+#include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
@@ -381,14 +382,16 @@ struct Bench {
 // Execute, Call or Execute Batch is pressed, and what is asked then; "" for nothing.
 struct Question {
 	Bench& bench;
-	QObject* dialog = nullptr;
+	// Made for each question it goes with it.
+	QPointer<QObject> dialog;
 	Question(Bench& where, QQuickItem* panel, const char* button, const char* name) : bench(where)
 	{
 		click(bench, visual(panel, button));
 		dialog = panel->findChild<QObject*>(QLatin1String(name));
 		CHECK(dialog);
 	}
-	bool open() const { return dialog->property("visible").toBool(); }
+	Question(Bench& where, QObject* box) : bench(where), dialog(box) {}
+	bool open() const { return dialog && dialog->property("visible").toBool(); }
 	QString title() const { return open() ? dialog->property("title").toString() : QString{}; }
 	QString sentence() const { return open() ? dialog->property("sentence").toString() : QString{}; }
 	// Why it may have run already, with "HH:MM" for any time.

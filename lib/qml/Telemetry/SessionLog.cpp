@@ -189,9 +189,9 @@ void SessionLog::ended(const LoggedCall& call, Outcome outcome, const QString& w
 	const int category = call.command ? 2 : 3;
 	const QPointer<SessionLog> alive(this);
 	if (lost)
-		lost_.lost(call.command ? TelemetryLog::tr("Command") : TelemetryLog::tr("Service"), whyOf(words), {{category, call.path, call.request, {}}});
+		lost_.lost(call.command ? TelemetryLog::tr("Command") : TelemetryLog::tr("Service"), whyOf(words), {{category, call.path, call.request, {}}}, call.asked);
 	else if (call.number && outcome != Outcome::None && outcome != Outcome::Refused)
-		lost_.sent(category, call.path);
+		lost_.sent(category, call.path, call.asked);
 	if (!alive)
 		return;
 	const auto ms = call.begun.isValid() ? call.begun.elapsed() : 0;

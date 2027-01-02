@@ -47,18 +47,23 @@ QString sentenceOf(const runtime::AskBefore& ask)
 constexpr qsizetype named = 5;
 } // namespace
 
-QVariantMap runQuestion(const runtime::RuntimeSchema& schema, const QString& path, const DeviceSaid& who, const QString& reason)
+QString askText(const runtime::RuntimeSchema& schema, const QString& path)
 {
 	const auto* endpoint = at(schema, path);
 	const auto ask = endpoint ? schema.askBefore(*endpoint) : runtime::AskBefore{};
-	if (!ask && reason.isEmpty())
+	return !ask ? QString{} : ask.text.empty() ? said("The device wants this confirmed first.") : sentenceOf(ask);
+}
+
+QVariantMap runQuestion(const runtime::RuntimeSchema& schema, const QString& path, const DeviceSaid& who, const QString& reason)
+{
+	const auto text = askText(schema, path);
+	if (text.isEmpty() && reason.isEmpty())
 		return {};
+	const auto* endpoint = at(schema, path);
 	const auto name = endpoint ? calledIn(schema, *endpoint, path) : path;
 	const auto device = who.told();
 	return {{QStringLiteral("title"), device.isEmpty() ? said("Run %1?").arg(name) : said("Run %1 on %2?").arg(name, device)},
-	        {QStringLiteral("text"), !ask               ? QString{}
-	                                 : ask.text.empty() ? said("The device wants this confirmed first.")
-	                                                    : sentenceOf(ask)},
+	        {QStringLiteral("text"), text},
 	        {QStringLiteral("reason"), reason}};
 }
 

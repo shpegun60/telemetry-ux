@@ -93,7 +93,7 @@ telemetry::CommandResult reset() noexcept
 constexpr telemetry::Model model{
     telemetry::group("m", telemetry::field("Level", level).unit("V").range(0, 1000),
                      telemetry::field("Samples", samples).unit("A").range(-10, 10),
-                     telemetry::command<&reset>("Reset"), telemetry::service<&add>("Add"))};
+                     telemetry::command<&reset>("Reset").ask("The level goes back to zero."), telemetry::service<&add>("Add").ask())};
 
 struct Device {
 	resource::telemetry::v3::IdentityFile identity;

@@ -425,13 +425,24 @@ Label { text: scale.response?.result ?? "–" }
 | `outcomeText` | why it was refused or is not known; empty when it was done |
 | `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
+| `press(request)` | for a button: asks first, as the library's panels do, where there is something to ask, and sends at *Run*. Below |
+| `askText` | what the device wants a person asked before this runs, in its own words; `""` when it wants nobody asked |
 
-**`execute()` and `call()` ask nobody.** Is the reply lost, `outcome` is `Telemetry.Unknown`: the device may have run it. The library's panels ask before they send the same
-once more ([a change without an answer](#a-change-without-an-answer)); a button of your own sends it. For a Command that must not run twice ask yourself:
+**`execute()` and `call()` ask nobody:** what a program sends is sent, also once more after a reply that was lost (`outcome` is `Telemetry.Unknown` then: the device may have
+run it). **`press()` asks**, with the library's own dialog, [the question of its panels](#a-question-before-a-command): when the device wants a person asked about this one, and
+when it may have run already.
 
 ```qml
-Button { text: "Dose"; onClicked: dose.outcome === Telemetry.Unknown ? sure.open() : dose.execute() }
+TelemetryCommand { id: reset; session: dev; path: "pump/Reset" }
+Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.press() }
 ```
+
+- It is asked in the window that has the keys, or else in the one that the element stands in; where the program shows none, `press()` is `false` and `outcomeText` says so.
+- It returns `true` when the call was made or a person is being asked. At *Cancel* nothing was called, and `finished()` does not come.
+- What would be refused is refused with nobody asked. The question goes when the device does, and with another `path` or `session`.
+- With a dialog of your own: `onClicked: reset.askText ? sure.open() : reset.execute()`, and `reset.askText` is its text.
+
+`press()` and `askText` are new after 1.17.0 and may still change.
 
 ## The log, and what is wrong now
 
@@ -566,7 +577,7 @@ The Batch asks once, before it starts and never in the middle, about each Comman
 > pump/Trip
 
 - **It is no lock.** It guards against a slip of the hand in a window. The device carries out what comes, and what a program sends itself, `reset.execute()`, is sent: it is the
-  program's to ask.
+  program's to ask, and [`reset.press()`](#telemetrycommand-and-telemetryservice) asks for it.
 - The device is called as it is now, and where its name does not tell which of two boards it is, its sign stands beside it. Of two Commands with one name the whole path is there.
 - *Cancel* has the keys, Esc is *Cancel*, and the question goes when something else is picked or the device is gone.
 
@@ -587,7 +598,7 @@ A cable is pulled while a write is on its way. Whether the device has it, nobody
   Command](#a-question-before-a-command), with both reasons where there are two. For a Batch the question names every
   one in it, the first five of many. On another device they do not ask; on one without an ID they do, once. They ask as well after an answer that leaves it open, an internal error;
   that is not in Problems, for the device did answer.
-- **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
+- **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask, or `restart.press()` does. `restart.outcome` is `Telemetry.Unknown` until the next call.
 - A read that was lost is not there, and neither is a call that was given up because its element went, or one that the device did answer, with an internal error: its line in the Log has that.
 
 They are in memory, as the log is, and end with the program.

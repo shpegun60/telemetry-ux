@@ -2,9 +2,11 @@
 // question with "it may have run already" where both are so. Cancel has the keys, and nothing is sent without Run. What a
 // program sends itself is sent. MIT.
 #include "KeptBench.hpp"
+#include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/UX/DeviceNames.hpp>
 #include <QtCore/QScopeGuard>
 #include <QtCore/QTemporaryDir>
+#include <QtQml/QQmlComponent>
 #include <QtTest/QSignalSpy>
 
 namespace {
@@ -349,6 +351,170 @@ void fromAnItem()
 	CHECK(await([&] { return !both.open(); }) && resets == 1);
 }
 
+// A Command or a Service of a program's own, in the bench's window.
+struct Own {
+	Bench& bench;
+	QPointer<QQuickItem> page;
+	ux::TelemetryCall* call = nullptr;
+	Own(Bench& where, const char* type, const char* path) : bench(where)
+	{
+		QQmlComponent component(&bench.engine);
+		component.setData(QByteArray("import QtQuick\nimport Telemetry\nItem { property alias call: one; ") + type + " { id: one; path: \"" + path + "\" } }", QUrl{});
+		page = qobject_cast<QQuickItem*>(component.create());
+		CHECK(page);
+		page->setParentItem(bench.window->contentItem());
+		page->setParent(bench.window->contentItem());
+		call = page->property("call").value<ux::TelemetryCall*>();
+		CHECK(call);
+		call->setSession(bench.session);
+		CHECK(await([&] { return call->available(); }));
+	}
+	// The dialog in the window; null when nobody is asked.
+	QObject* dialog() const { return bench.window->contentItem()->findChild<QObject*>(QStringLiteral("callQuestionDialog")); }
+	Question asked() const
+	{
+		auto* box = dialog();
+		CHECK(box && box->property("visible").toBool());
+		return Question{bench, box};
+	}
+	// Nobody is asked any more, and nothing is left of it.
+	bool gone() const { return await([&] { return !dialog(); }); }
+};
+
+// A button of a program's own asks as the panels do, with press(): the same question, in the window where it is, and
+// execute() and call() ask nobody.
+void ownButton()
+{
+	Bench bench;
+	Own reset(bench, "TelemetryCommand", "pump/Reset");
+	QSignalSpy finished(reset.call, &ux::TelemetryCall::finished);
+	CHECK(reset.call->askText() == QStringLiteral("All settings go back to the factory's."));
+	CHECK(reset.call->press());
+	calm(bench.window);
+	{
+		auto asked = reset.asked();
+		CHECK(asked.title() == QStringLiteral("Run Reset on Bench KEPT-0001?") && asked.sentence() == reset.call->askText() && asked.words().isEmpty() && asked.keys() == QStringLiteral("Cancel"));
+		shot(bench, "asked-own");
+		// One question at a time.
+		CHECK(!reset.call->press() && bench.window->contentItem()->findChildren<QObject*>(QStringLiteral("callQuestionDialog")).size() == 1);
+		asked.answer("Cancel");
+	}
+	CHECK(reset.gone() && resets == 0 && finished.isEmpty() && reset.call->outcome() == ux::Outcome::None && !reset.call->busy());
+	CHECK(reset.call->press());
+	calm(bench.window);
+	reset.asked().answer("Run");
+	CHECK(await([&] { return finished.size() == 1; }) && resets == 1 && reset.call->outcome() == ux::Outcome::Done && reset.gone());
+	CHECK(qobject_cast<ux::TelemetryCommand*>(reset.call)->execute());
+	CHECK(!reset.dialog() && await([&] { return finished.size() == 2; }) && resets == 2);
+
+	// A Service, with its answer.
+	Own test(bench, "TelemetryService", "pump/SelfTest");
+	CHECK(test.call->press() && tests == 0);
+	calm(bench.window);
+	test.asked().answer("Run");
+	CHECK(await([&] { return tests == 1 && !test.call->busy(); }) && test.call->property("response").toMap().value(QStringLiteral("result")).toDouble() == 1);
+
+	// One that does not ask goes at once; and what does not fit is refused, with nobody asked.
+	Own start(bench, "TelemetryCommand", "control/Start");
+	CHECK(start.call->askText().isEmpty());
+	CHECK(start.call->press(QVariantMap{{QStringLiteral("rate"), 2.5}, {QStringLiteral("times"), 1}}) && !start.dialog());
+	CHECK(await([&] { return starts == 1 && !start.call->busy(); }) && startedAt == 2.5F);
+	CHECK(!reset.call->press(QVariantMap{{QStringLiteral("hard"), true}}) && !reset.dialog());
+	CHECK(await([&] { return reset.call->outcome() == ux::Outcome::Refused; }) && !reset.call->outcomeText().isEmpty() && resets == 2);
+}
+
+// What may have run already is asked about here, too: with the device's sentence, and alone.
+void ownLost()
+{
+	Bench bench;
+	Own reset(bench, "TelemetryCommand", "pump/Reset"), start(bench, "TelemetryCommand", "control/Start");
+	const QVariantMap how{{QStringLiteral("rate"), 2.5}, {QStringLiteral("times"), 1}};
+	onCall = bench.cutter();
+	CHECK(qobject_cast<ux::TelemetryCommand*>(reset.call)->execute());
+	bench.gone();
+	bench.open(bench.address);
+	CHECK(await([&] { return start.call->available(); }) && start.call->press(how));
+	bench.gone();
+	onCall = {};
+	CHECK(resets == 1 && starts == 1 && reset.call->outcome() == ux::Outcome::Unknown);
+	bench.open(bench.address);
+	CHECK(await([&] { return start.call->available() && reset.call->available(); }));
+	CHECK(reset.call->press());
+	calm(bench.window);
+	{
+		auto both = reset.asked();
+		CHECK(both.sentence() == reset.call->askText() &&
+		      both.words() == QStringLiteral("pump/Reset was sent to Bench (127.0.0.1:%1) at HH:MM and had no reply: it may have run already.").arg(bench.address));
+		both.answer("Run");
+	}
+	CHECK(await([&] { return resets == 2 && !reset.call->busy(); }) && reset.gone());
+	CHECK(start.call->press(how));
+	calm(bench.window);
+	{
+		auto one = start.asked();
+		CHECK(one.title() == QStringLiteral("Run Start on Bench KEPT-0001?") && one.sentence().isEmpty() && one.words().startsWith(QStringLiteral("control/Start")));
+		one.answer("Run");
+	}
+	CHECK(await([&] { return starts == 2 && !start.call->busy(); }) && start.gone());
+	// Both are answered now.
+	CHECK(start.call->press(how) && !start.dialog() && await([&] { return starts == 3 && !start.call->busy(); }));
+	CHECK(reset.call->press());
+	calm(bench.window);
+	CHECK(reset.asked().words().isEmpty());
+}
+
+// The question goes with what it is about, and nothing is sent: another path, the device gone, changes forbidden, the
+// button gone. Nobody is asked in a window that nobody sees. Called otherwise meanwhile, it is asked anew.
+void ownGoesWithIt()
+{
+	QTemporaryDir folder;
+	auto& names = ux::DeviceNames::instance();
+	const auto was = names.file();
+	names.setFile(folder.filePath(QStringLiteral("names.json")));
+	const auto back = qScopeGuard([&] { names.setFile(was); });
+	Bench bench;
+	Own reset(bench, "TelemetryCommand", "pump/Reset");
+	const auto ask = [&] {
+		CHECK(await([&] { return reset.call->available(); }) && reset.call->press());
+		calm(bench.window);
+		return reset.asked();
+	};
+	ask();
+	reset.call->setPath(QStringLiteral("fan/Trip"));
+	CHECK(reset.gone());
+	CHECK(await([&] { return reset.call->askText() == QStringLiteral("The fan stops."); }));
+	reset.call->setPath(QStringLiteral("pump/Reset"));
+	ask();
+	bench.session->setAllowChanges(false);
+	CHECK(reset.gone());
+	bench.session->setAllowChanges(true);
+	ask();
+	bench.cut();
+	CHECK(reset.gone() && reset.call->askText().isEmpty() && !reset.call->press() && !reset.dialog());
+	bench.open(bench.address);
+	{
+		auto first = ask();
+		CHECK(names.setName(QStringLiteral("KEPT-0001"), QStringLiteral("Pump 3")).isEmpty());
+		first.answer("Run");
+		CHECK(resets == 0);
+		auto second = reset.asked();
+		CHECK(second.title() == QStringLiteral("Run Reset on Pump 3?"));
+		second.answer("Run");
+		CHECK(await([&] { return resets == 1 && !reset.call->busy(); }));
+	}
+	ask();
+	delete reset.page;
+	CHECK(reset.gone());
+	Own last(bench, "TelemetryCommand", "pump/Reset");
+	QGuiApplication::setQuitOnLastWindowClosed(false);
+	CHECK(last.call->press());
+	calm(bench.window);
+	last.asked();
+	bench.window->hide();
+	CHECK(last.gone() && !last.call->press() && !last.dialog());
+	CHECK(await([&] { return last.call->outcome() == ux::Outcome::Refused; }) && last.call->outcomeText().contains(QStringLiteral("no window")) && resets == 1);
+}
+
 // What a program sends itself is sent: it is the program's to ask.
 void byItself()
 {
@@ -378,5 +544,6 @@ int main(int argc, char** argv)
 	return run("Asked", application.arguments().value(1), {
 	    {"a-command", aCommand}, {"by-keys", byKeys}, {"what-it-says", whatItSays}, {"both-reasons", bothReasons},
 	    {"called-now", calledNow}, {"goes-with-it", goesWithIt}, {"low-window", lowWindow}, {"a-batch", aBatch},
-	    {"many-in-a-batch", manyInABatch}, {"from-an-item", fromAnItem}, {"by-itself", byItself}});
+	    {"many-in-a-batch", manyInABatch}, {"from-an-item", fromAnItem}, {"by-itself", byItself},
+	    {"own-button", ownButton}, {"own-lost", ownLost}, {"own-goes-with-it", ownGoesWithIt}});
 }

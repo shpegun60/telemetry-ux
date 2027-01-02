@@ -36,6 +36,10 @@ qml Telemetry.UX ValueCell.qml property string deviceText
 # of their own: DynamicConfiguratorProvider::callQuestion() and batchQuestion(), and DeviceNames::straight().
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method question() -> QVariantMap
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method question(row: int) -> QVariantMap
+member Telemetry Telemetry/TelemetryCall 1.0 method press() -> bool
+member Telemetry Telemetry/TelemetryCall 1.0 method press(request: QVariant) -> bool
+member Telemetry Telemetry/TelemetryCall 1.0 property askText: QString readonly
+member Telemetry Telemetry/TelemetryCall 1.0 signal askTextChanged()
 
 # What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
 # pulled a cable with them. Without a line of their own: `changes` and `why` in

@@ -27,7 +27,8 @@ set(_qml
     device_tree/KindsMenuItem.qml controls/TypeLabel.qml device_tree/DragBadge.qml
     device_tree/DropGhost.qml LogLine.qml trees/TreeGuides.qml trees/TreeBranch.js trees/TreeKeys.js
     controls/RowMenu.qml controls/RowMenuItem.qml controls/RowMenuSeparator.qml
-    trees/BranchGuide.qml trees/TreeRowFill.qml controls/ChoiceField.qml controls/SendAgainDialog.qml)
+    trees/BranchGuide.qml trees/TreeRowFill.qml controls/ChoiceField.qml controls/SendAgainDialog.qml
+    controls/CallQuestion.qml)
 # The installed headers, flat: Telemetry/UX/<name>.
 set(_headers
     PresentationOverlay.hpp QmlTypes.hpp PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp
@@ -98,7 +99,7 @@ set_source_files_properties(
     controls/KindIcon.qml device_tree/KindsMenuItem.qml controls/PathAddRow.qml
     controls/PathAddRowCandidate.qml controls/PlainToolTip.qml plot/PlotAddChip.qml
     controls/RowCheckBox.qml controls/RowMenu.qml controls/RowMenuItem.qml
-    controls/RowMenuSeparator.qml controls/SendAgainDialog.qml trees/TreeGuides.qml trees/TreeRowFill.qml
+    controls/RowMenuSeparator.qml controls/SendAgainDialog.qml controls/CallQuestion.qml trees/TreeGuides.qml trees/TreeRowFill.qml
     details/ValueProperties.qml watchlist/WatchAddRow.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN

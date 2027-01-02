@@ -128,8 +128,10 @@ sentence would turn the text round (`what-it-says`); one question with both reas
 (`both-reasons`); by the name of now (`called-now`); it goes with what it is about (`goes-with-it`); in a low window the
 words are scrolled and the buttons stay (`low-window`). A Batch is asked about once, before it starts, with each Command
 of it that asks (`a-batch`), the first five of many and never in the middle (`many-in-a-batch`), from an item on for what
-goes then (`from-an-item`). What a program sends itself is sent (`by-itself`). `TELEMETRY_SHOTS=<folder>` keeps the
-questions.
+goes then (`from-an-item`). What a program sends itself is sent (`by-itself`); its own button asks with `press()`: the
+same question in the same dialog, a request that does not fit refused with nobody asked (`own-button`), what may have run
+already (`own-lost`), and gone with its path, its device, its button and its window (`own-goes-with-it`).
+`TELEMETRY_SHOTS=<folder>` keeps the questions.
 
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
 changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, nor is a name taken that turns the text beside it round, and why is said

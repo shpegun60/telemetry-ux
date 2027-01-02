@@ -31,6 +31,8 @@ struct LoggedCall {
 	QString path, request;
 	quint64 number = 0;
 	QElapsedTimer begun;
+	// A person was asked about what may have run already, and sent it.
+	bool asked = false;
 };
 
 class SessionLog final : public QObject {
@@ -43,6 +45,8 @@ public:
 	TelemetryLog& log() { return log_; }
 	// A provider whose panels may lose an answer, too: its lines are in the log already.
 	void follow(DynamicConfiguratorProvider* provider) { lost_.follow(provider); }
+	// Why this Command or Service may have run on this device already, in words; "" for none.
+	QString mayHaveRun(bool command, const QString& path) const { return lost_.repeatWords({{command ? 2 : 3, path}}); }
 	// open() begins: where the device is. And has begun: how it ends is said, whatever stood there before.
 	void opening(const QString& where);
 	void opened();
