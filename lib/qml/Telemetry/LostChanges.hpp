@@ -61,7 +61,7 @@ public:
 	// Sent, and answered or not: what was not known of the same before is past. asked: from a panel, which asks where it is no write.
 	void sent(int category, const QString& path, bool asked = false);
 	void lost(const QString& source, const QString& why, QList<Change> changes, bool asked = false);
-	// Every one of these, by category and path, that may have run on this device already, and the question; "" for none.
+	// Every one of these, by category and path, that may have run on this device already, in words without a question; "" for none.
 	[[nodiscard]] QString repeatWords(const QList<std::pair<int, QString>>& changes) const;
 	// Which device is here now, and what of its own can be read again.
 	void look();

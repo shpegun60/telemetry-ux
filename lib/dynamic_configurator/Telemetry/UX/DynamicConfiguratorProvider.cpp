@@ -16,6 +16,7 @@
 #include "OwnSchema.hpp"
 #include "ProviderFacets.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
+#include <Telemetry/UX/RunQuestion.hpp>
 #include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ScalarEditorMetadata.hpp>
@@ -374,6 +375,14 @@ namespace {
 QString said(const char* text)
 {
 	return QCoreApplication::translate("DynamicConfiguratorProvider", text);
+}
+
+// Why something may have run already, with the question after it: several stand in lines.
+QString asked(const QString& reason)
+{
+	return reason.isEmpty()                    ? reason
+	       : reason.contains(QLatin1Char('\n')) ? reason + QLatin1Char('\n') + said("Send them again?")
+	                                           : reason + QLatin1Char(' ') + said("Send it again?");
 }
 
 // Why an action did not finish, in words for "Couldn't read: <why>." - from
@@ -1494,7 +1503,7 @@ struct DynamicConfiguratorProvider::Impl {
 	};
 	Logged action, watchAction, refusedAction, batchAction;
 	// Of a Command or a Service that a device answered so that nobody knows whether it ran, by its category and
-	// path, until its next answer: what is asked before it goes to that device once more.
+	// path, until its next answer: what is said before it goes to that device once more.
 	struct Doubt {
 		std::pair<int, QString> call;
 		DeviceSaid who;
@@ -1512,10 +1521,23 @@ struct DynamicConfiguratorProvider::Impl {
 			return;
 		const auto line = operation.values.isEmpty() ? operation.path : operation.path + QLatin1Char(' ') + operation.values;
 		doubts.append({call, who, session,
-		               said("%1 was sent at %2: %3. Send it again?").arg(line, QTime::currentTime().toString(QStringLiteral("HH:mm")), unsuccessfulEnd(result).why)});
+		               said("%1 was sent at %2: %3.").arg(line, QTime::currentTime().toString(QStringLiteral("HH:mm")), unsuccessfulEnd(result).why)});
 	}
 	// What the one who keeps account of them says of a change sent before and not answered.
 	std::function<QString(const QList<std::pair<int, QString>>&)> unanswered;
+	// Why the selected Command or Service may have run on this device already; "" for nothing.
+	QString callRepeated() const
+	{
+		if ((category != 2 && category != 3) || selection.isEmpty())
+			return {};
+		const std::pair call{category, selection};
+		if (const auto lost = unanswered ? unanswered({call}) : QString{}; !lost.isEmpty())
+			return lost;
+		for (auto at = doubts.crbegin(); state && at != doubts.crend(); ++at)
+			if (at->call == call && sameDevice(at->who, who, at->session == state->view.session()) != SameDevice::No)
+				return at->words;
+		return {};
+	}
 	// One count for every provider there is: two of them may write to one Log.
 	static inline quint64 loggedSerial = 0;
 	// Outcomes taken off the queue in this turn, published once the state is.
@@ -5041,21 +5063,20 @@ QString DynamicConfiguratorProvider::batchRepeatWords(int row) const
 {
 	// What this Batch has sent already, and what was lost of it elsewhere: nothing goes twice that is not named.
 	const auto own = d->batch.repeatWords(row);
-	const auto lost = d->unanswered ? d->unanswered(d->batch.changesFrom(row, !own.isEmpty())) : QString{};
+	const auto lost = asked(d->unanswered ? d->unanswered(d->batch.changesFrom(row, !own.isEmpty())) : QString{});
 	return own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost;
 }
 
 QString DynamicConfiguratorProvider::callRepeatWords() const
 {
+	return asked(d->callRepeated());
+}
+
+QVariantMap DynamicConfiguratorProvider::callQuestion() const
+{
 	if ((d->category != 2 && d->category != 3) || d->selection.isEmpty())
 		return {};
-	const std::pair call{d->category, d->selection};
-	if (const auto lost = d->unanswered ? d->unanswered({call}) : QString{}; !lost.isEmpty())
-		return lost;
-	for (auto at = d->doubts.crbegin(); d->state && at != d->doubts.crend(); ++at)
-		if (at->call == call && sameDevice(at->who, d->who, at->session == d->state->view.session()) != SameDevice::No)
-			return at->words;
-	return {};
+	return runQuestion(d->schema(), d->selection, d->who, d->callRepeated());
 }
 
 void DynamicConfiguratorProvider::setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words)

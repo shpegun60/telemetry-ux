@@ -17,6 +17,11 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A Command that asks now, and decimals, in the table of a refused firmware:** "system/Restart asks before it runs now", in the warning
   colour, for a button of your program runs it with nobody asked until you change it; the build shows where. Of decimals there is nothing to
   do. In `changes` and in C++ `descriptionRows()` `what` is `"ask"` and `"decimals"`.
+- **Details asks before a Command or a Service that the firmware wants a person asked about** ([how](doc/QmlElements.md#a-question-before-a-command)): "Run Reset on Pump 3?",
+  with the device's own sentence. Where the same may have run already it is one question with both reasons. *Cancel* has the keys; its button is called *Run* now, and was *Send
+  again*. `executeCommand()` and `callService()` ask nobody, as ever.
+- A backend of your own for Details may have `question()` in its `CallActions`; one that has `repeatWords()` alone is asked with those, as before. In C++ it is
+  `callQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
 
 ## Not released yet
 

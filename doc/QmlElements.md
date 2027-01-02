@@ -547,6 +547,22 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 | `opensList` | of the button: `false` where the program has a panel for it, with `onClicked: pages.currentIndex = 1` |
 | `quiet` | of the button: both counts always and no fill, for a status bar |
 
+#### A question before a Command
+
+New after 1.17.0, and it may still change.
+
+A firmware may say of a Command or a Service that a person is to be asked first, `.ask("All settings go back to the factory's.")`
+([how](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Commands.md#ask-before-it-runs)). *Details* then asks before it sends it, by the button and by
+Ctrl+Enter alike:
+
+> **Run Reset on Pump 3?**
+> All settings go back to the factory's.
+
+- **It is no lock.** It guards against a slip of the hand in a window. The device carries out what comes, and what a program sends itself, `reset.execute()`, is sent: it is the
+  program's to ask.
+- The device is called as it is now, and where its name does not tell which of two boards it is, its sign stands beside it. Of two Commands with one name the whole path is there.
+- *Cancel* has the keys, Esc is *Cancel*, and the question goes when something else is picked or the device is gone.
+
 #### A change without an answer
 
 New in 1.12.0, and it may still change.
@@ -560,7 +576,8 @@ A cable is pulled while a write is on its way. Whether the device has it, nobody
   may be another, and there the line stands until a person puts it away, or sends the same again from a panel and it is answered. So it is where the connection was gone before the
   device had said its ID: the line has the address and says so, and an address is no device.
 - **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
-  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" For a Batch the question names every
+  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already." It is the same question as [the one before a
+  Command](#a-question-before-a-command), with both reasons where there are two. For a Batch the question names every
   one in it, the first five of many. On another device they do not ask; on one without an ID they do, once. They ask as well after an answer that leaves it open, an internal error;
   that is not in Problems, for the device did answer.
 - **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.

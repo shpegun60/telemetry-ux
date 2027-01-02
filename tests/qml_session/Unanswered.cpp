@@ -57,41 +57,6 @@ QString at(quint16 port)
 {
 	return QStringLiteral("127.0.0.1:%1").arg(port);
 }
-void click(Bench& bench, QQuickItem* item)
-{
-	CHECK(item && item->isVisible() && item->isEnabled());
-	QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
-	calm(bench.window);
-}
-// Execute, Call or Execute Batch is pressed, and what is asked then; "" for nothing.
-struct Question {
-	Bench& bench;
-	QObject* dialog = nullptr;
-	Question(Bench& where, QQuickItem* panel, const char* button, const char* name) : bench(where)
-	{
-		click(bench, visual(panel, button));
-		dialog = panel->findChild<QObject*>(QLatin1String(name));
-		CHECK(dialog);
-	}
-	bool open() const { return dialog->property("visible").toBool(); }
-	QString words() const { return open() ? plain(dialog->property("words").toString()) : QString{}; }
-	void answer(const char* text)
-	{
-		QQuickItem* pressed = nullptr;
-		auto* box = dialog->property("footer").value<QQuickItem*>();
-		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
-			if (item->property("text").toString() == QLatin1String(text) && item->inherits("QQuickButton"))
-				pressed = item;
-			for (auto* child : item->childItems())
-				look(child);
-		};
-		CHECK(box);
-		look(box);
-		click(bench, pressed);
-		CHECK(await([&] { return !open(); }));
-		bench.settle();
-	}
-};
 Question execute(Bench& bench)
 {
 	bench.provider->setAllowMutations(true);
@@ -215,7 +180,7 @@ void ofElements()
 	// The panels ask for it as for one of theirs.
 	bench.pick("control/Start");
 	auto asked = execute(bench);
-	CHECK(asked.words() == QStringLiteral("control/Start (3, 1) was sent to Bench (%1) at HH:MM and had no reply: it may have run already. Send it again?").arg(at(bench.address)));
+	CHECK(asked.words() == QStringLiteral("control/Start (3, 1) was sent to Bench (%1) at HH:MM and had no reply: it may have run already.").arg(at(bench.address)));
 	asked.answer("Cancel");
 	CHECK(starts == 1 && standing(bench).size() == 1);
 	// A program that sends it itself has decided.
@@ -263,7 +228,7 @@ void aCall()
 		calm(bench.window);
 		{
 			Question asked{bench, bench.details, button, "detailsRepeatDialog"};
-			CHECK(asked.words() == QStringLiteral("%1 was sent to %2 at HH:MM and had no reply: it may have run already. Send it again?").arg(line, where));
+			CHECK(asked.words() == QStringLiteral("%1 was sent to %2 at HH:MM and had no reply: it may have run already.").arg(line, where));
 			if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 				CHECK(bench.window->grabWindow().save(shots + QStringLiteral("/send-again-%1.png").arg(int(service))));
 			asked.answer("Cancel");
@@ -271,7 +236,7 @@ void aCall()
 		}
 		Question asked{bench, bench.details, button, "detailsRepeatDialog"};
 		CHECK(asked.open());
-		asked.answer("Send again");
+		asked.answer("Run");
 		CHECK(count == 3 && standing(bench).isEmpty());
 		// Answered this time: nothing is asked any more.
 		CHECK((Question{bench, bench.details, button, "detailsRepeatDialog"}.words().isEmpty()));
@@ -310,7 +275,7 @@ void aBatch()
 		Question asked{bench, bench.batch, "executeBatchButton", "batchRepeatDialog"};
 		std::printf("  %s\n", qPrintable(asked.words()));
 		CHECK(asked.words().startsWith(QStringLiteral("control/Start ")) && asked.words().endsWith(QStringLiteral("had no reply: it may have run already. Send it again?")));
-		asked.answer("Send again");
+		asked.answer("Run");
 	}
 	CHECK(starts == 2 && writes == 1);
 	// The write of it is left.
@@ -358,7 +323,7 @@ void theBatchNamesEach()
 		CHECK(is(words, wanted));
 		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 			CHECK(bench.window->grabWindow().save(shots + QStringLiteral("/send-again-batch-%1.png").arg(int(many))));
-		asked.answer("Send again");
+		asked.answer("Run");
 		CHECK(calls == 2 && starts == 2 && others == (many ? 10U : 0U) && standing(bench).isEmpty());
 	}
 }
@@ -403,13 +368,13 @@ void beforeItSaid()
 	bench.pick("control/Start");
 	{
 		auto asked = execute(bench);
-		CHECK(asked.words() == QStringLiteral("control/Start (3, 1) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(where));
+		CHECK(asked.words() == QStringLiteral("control/Start (3, 1) was sent to %1 at HH:MM and had no reply: it may have run already.").arg(where));
 		asked.answer("Cancel");
 		CHECK(starts == 1 && is(standing(bench), stands));
 	}
 	{
 		auto asked = execute(bench);
-		asked.answer("Send again");
+		asked.answer("Run");
 	}
 	CHECK(starts == 2 && standing(bench).isEmpty());
 	onWrite = bench.cutter();
@@ -453,7 +418,7 @@ void inDoubt()
 	CHECK(press().words().isEmpty());
 	bench.settle();
 	CHECK(strays == 1 && bench.status().startsWith(QStringLiteral("Execute not confirmed ")) && standing(bench).isEmpty());
-	const auto question = QStringLiteral("other/Stray was sent at HH:MM: the device reported an internal error, and it may have run. Send it again?");
+	const auto question = QStringLiteral("other/Stray was sent at HH:MM: the device reported an internal error, and it may have run.");
 	{
 		auto asked = press();
 		CHECK(asked.words() == question);
@@ -462,7 +427,7 @@ void inDoubt()
 	}
 	{
 		auto asked = press();
-		asked.answer("Send again");
+		asked.answer("Run");
 	}
 	// In doubt once more, it is asked about once more; on another device it is not.
 	CHECK(strays == 2 && standing(bench).isEmpty());
@@ -544,7 +509,7 @@ void calledOtherwise()
 		bench.go(bench.address);
 		bench.pick("control/Start");
 		auto asked = execute(bench);
-		CHECK(is(asked.words(), QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(sure.arg(odd, where))));
+		CHECK(is(asked.words(), QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already.").arg(sure.arg(odd, where))));
 		asked.answer("Cancel");
 		// And its own, where it says another one itself.
 		CHECK(calls(first, {}) && bench.device.identity.set("KEPT-0001", "Bench 2", "Test device", "1.0"));
@@ -640,7 +605,7 @@ void doesNotSay()
 	bench.open(bench.address);
 	bench.pick("control/Start");
 	auto asked = execute(bench);
-	CHECK(asked.words() == QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(where));
+	CHECK(asked.words() == QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already.").arg(where));
 	asked.answer("Cancel");
 	CHECK(starts == 1);
 	// Sent again by a person's word and answered, it is not asked about any more. The write still stands: nobody
@@ -650,7 +615,7 @@ void doesNotSay()
 		auto question = execute(bench);
 		CHECK(question.open() == again);
 		if (again)
-			question.answer("Send again");
+			question.answer("Run");
 		bench.settle();
 		CHECK(starts == before + 1 && is(standing(bench), stands));
 	}

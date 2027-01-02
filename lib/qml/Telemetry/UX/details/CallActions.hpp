@@ -8,6 +8,7 @@
 #pragma once
 #include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QString>
+#include <QtCore/QVariantMap>
 
 namespace telemetry::ux {
 
@@ -46,6 +47,18 @@ public:
 	// the connection or one that leaves it open: words that end in the question to ask first; empty when not, and the
 	// panel then sends at once. As BatchList::repeatWords(). May still change.
 	Q_INVOKABLE virtual QString repeatWords() const { return {}; }
+	// The one question before it is sent now, for whatever there is to ask: the device wants a person asked, or it may have
+	// run already. Empty when nothing: the panel then sends at once. Otherwise
+	//   title   "Run Reset on Pump 3?"
+	//   text    the device's own sentence; "" where only the reason asks
+	//   reason  why it may have run already; "" for none
+	// executeCommand() and callService() ask nobody. A backend that has repeatWords() alone is asked with those.
+	// May still change.
+	Q_INVOKABLE virtual QVariantMap question() const
+	{
+		const auto words = repeatWords();
+		return words.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("reason"), words}};
+	}
 
 Q_SIGNALS:
 	// An Execute ended: it ran (`executed`), the device took it (`accepted`).

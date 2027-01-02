@@ -904,6 +904,7 @@ member Telemetry.UX Telemetry.UX/BatchList 1.0 property transfers: QVariantList 
 member Telemetry.UX Telemetry.UX/BatchList 1.0 signal finished()
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method callService() -> bool
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method executeCommand() -> bool
+member Telemetry.UX Telemetry.UX/CallActions 1.0 method question() -> QVariantMap
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method repeatWords() -> QString
 member Telemetry.UX Telemetry.UX/CallActions 1.0 property canCallService: bool readonly
 member Telemetry.UX Telemetry.UX/CallActions 1.0 property canExecute: bool readonly

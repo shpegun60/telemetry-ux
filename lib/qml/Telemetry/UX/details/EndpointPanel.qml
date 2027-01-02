@@ -729,16 +729,16 @@ ThemedPane {
         color: Theme.textMuted
     }
 
-    // Execute and Call, by the button or by the keys: what may have run on this device
-    // already, its answer lost with the connection, is asked about first.
+    // Execute and Call, by the button or by the keys: what the device wants a person asked about,
+    // and what may have run on it already, its answer lost with the connection, is asked about first.
     QtObject {
         id: sending
         function press() {
-            const words = panel.calls.repeatWords()
-            if (words.length === 0)
+            const asked = panel.calls.question()
+            if (!asked || (!asked.title && !asked.text && !asked.reason))
                 send()
             else
-                sendAgainDialog.ask(words)
+                sendAgainDialog.ask(asked, panel.serviceSelected ? qsTr("Call it again?") : qsTr("Execute it again?"))
         }
         function send() {
             if (panel.commandSelected)
@@ -751,7 +751,6 @@ ThemedPane {
         id: sendAgainDialog
         objectName: "detailsRepeatDialog"
         wordsName: "detailsRepeatWords"
-        title: panel.serviceSelected ? qsTr("Call it again?") : qsTr("Execute it again?")
         onAccepted: sending.send()
     }
     // Another endpoint, or no device: the question is of the one before.

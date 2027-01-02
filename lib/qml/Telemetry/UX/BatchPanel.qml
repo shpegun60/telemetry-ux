@@ -1815,11 +1815,10 @@ ThemedPane {
         id: repeatDialog
         objectName: "batchRepeatDialog"
         wordsName: "batchRepeatWords"
-        title: qsTr("Send items again?")
         property int row: -1
         function askFrom(at, said) {
             row = at
-            ask(said)
+            ask({ reason: said }, qsTr("Send items again?"))
         }
         onAccepted: {
             if (repeatDialog.row >= 0)

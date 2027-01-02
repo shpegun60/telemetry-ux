@@ -21,10 +21,12 @@ target_link_libraries(telemetry_qml_session_check PRIVATE TelemetryUX::qml Telem
 
 # What Details and the Batch keep when the link ends (DE-5): a program of its
 # own, for its devices cut the link in the middle of their work.
-# And what is said of the changes among it that were not answered.
+# What is said of the changes among it that were not answered. And the question before
+# a Command that the device wants a person asked about.
 qt_add_executable(telemetry_qml_kept_details KeptDetails.cpp KeptBench.hpp)
 qt_add_executable(telemetry_qml_unanswered Unanswered.cpp KeptBench.hpp)
-foreach(kept telemetry_qml_kept_details telemetry_qml_unanswered)
+qt_add_executable(telemetry_qml_asked Asked.cpp KeptBench.hpp)
+foreach(kept telemetry_qml_kept_details telemetry_qml_unanswered telemetry_qml_asked)
     qt_add_qml_module(${kept} URI KeptDetails VERSION 1.0 NO_CACHEGEN
         OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${kept}_qml"
         QML_FILES Kept.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")

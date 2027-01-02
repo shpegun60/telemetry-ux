@@ -221,6 +221,7 @@ public:
 	bool executeCommand() override { return provider_->executeCommand(); }
 	bool callService() override { return provider_->callService(); }
 	QString repeatWords() const override { return provider_->callRepeatWords(); }
+	QVariantMap question() const override { return provider_->callQuestion(); }
 };
 
 class ProviderEndpointDetails final : public ProviderDetailsFacet<EndpointDetails> {

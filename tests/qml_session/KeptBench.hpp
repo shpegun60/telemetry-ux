@@ -129,6 +129,25 @@ telemetry::CommandResult stray() noexcept
 	++strays;
 	return static_cast<telemetry::CommandResult>(99);
 }
+// Those that a person is to be asked about.
+unsigned resets = 0, trips = 0, tests = 0;
+telemetry::CommandResult reset() noexcept
+{
+	++resets;
+	told(onCall);
+	return telemetry::CommandResult::Executed;
+}
+template<int>
+telemetry::CommandResult trip() noexcept
+{
+	++trips;
+	return telemetry::CommandResult::Executed;
+}
+Answer test() noexcept
+{
+	++tests;
+	return {1};
+}
 Answer scale(const Sum& request) noexcept
 {
 	++calls;
@@ -141,7 +160,10 @@ constexpr telemetry::Model model{
                      telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
     telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::field<&getSteps, &setSteps>("Steps"), telemetry::command<&load>("Load")),
     telemetry::group("other", telemetry::command<&other<1>>("One"), telemetry::command<&other<2>>("Two"), telemetry::command<&other<3>>("Three"),
-                     telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"), telemetry::command<&stray>("Stray"))};
+                     telemetry::command<&other<4>>("Four"), telemetry::command<&other<5>>("Five"), telemetry::command<&stray>("Stray")),
+    telemetry::group("pump", telemetry::command<&reset>("Reset").ask("All settings go back to the factory's."), telemetry::command<&trip<1>>("Trip").ask(),
+                     telemetry::service<&test>("SelfTest").ask("Ten seconds without readings.")),
+    telemetry::group("fan", telemetry::command<&trip<2>>("Trip").ask("\u202eThe fan stops."))};
 // Another device with a Field of the same path and place.
 constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
@@ -187,7 +209,7 @@ struct Bench {
 	{
 		setpoint = 1000;
 		config = {};
-		reads = writes = starts = calls = others = strays = 0;
+		reads = writes = starts = calls = others = strays = resets = trips = tests = 0;
 		onRead = onWrite = onCall = {};
 		engine.loadFromModule("KeptDetails", "Kept");
 		CHECK(!engine.rootObjects().isEmpty());
@@ -346,6 +368,54 @@ struct Bench {
 		QModelIndex index;
 		QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, index), Q_ARG(QString, QLatin1String(path)));
 		return index.data(ux::ValueModel::ValueRole).toString();
+	}
+};
+[[maybe_unused]] void click(Bench& bench, QQuickItem* item)
+{
+	CHECK(item && item->isVisible() && item->isEnabled());
+	QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+	calm(bench.window);
+}
+// Execute, Call or Execute Batch is pressed, and what is asked then; "" for nothing.
+struct Question {
+	Bench& bench;
+	QObject* dialog = nullptr;
+	Question(Bench& where, QQuickItem* panel, const char* button, const char* name) : bench(where)
+	{
+		click(bench, visual(panel, button));
+		dialog = panel->findChild<QObject*>(QLatin1String(name));
+		CHECK(dialog);
+	}
+	bool open() const { return dialog->property("visible").toBool(); }
+	QString title() const { return open() ? dialog->property("title").toString() : QString{}; }
+	QString sentence() const { return open() ? dialog->property("sentence").toString() : QString{}; }
+	// Why it may have run already, with "HH:MM" for any time.
+	QString words() const
+	{
+		static const QRegularExpression time(QStringLiteral("\\b\\d\\d:\\d\\d\\b(?!\\d)"));
+		return open() ? dialog->property("reason").toString().replace(time, QStringLiteral("HH:MM")) : QString{};
+	}
+	// The button that Enter and Space press.
+	QString keys() const
+	{
+		auto* item = bench.window->activeFocusItem();
+		return item && item->inherits("QQuickButton") ? item->property("text").toString() : QString{};
+	}
+	void answer(const char* text)
+	{
+		QQuickItem* pressed = nullptr;
+		auto* box = dialog->property("footer").value<QQuickItem*>();
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+			if (item->property("text").toString() == QLatin1String(text) && item->inherits("QQuickButton"))
+				pressed = item;
+			for (auto* child : item->childItems())
+				look(child);
+		};
+		CHECK(box);
+		look(box);
+		click(bench, pressed);
+		CHECK(await([&] { return !open(); }));
+		bench.settle();
 	}
 };
 } // namespace
