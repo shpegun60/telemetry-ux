@@ -294,6 +294,40 @@ void rows()
 	CHECK(bench.delegate("grid/Voltage")->property("beyond").toInt() == 1 && bench.drawn("grid/Voltage") == QStringLiteral("230.1"));
 }
 
+// Min and Max stand beside the value as it is drawn, Mean with one digit more; each with the rest in its tooltip.
+void besideThem()
+{
+	Bench bench;
+	bench.watch({QStringLiteral("grid/Voltage"), QStringLiteral("grid/Plain")});
+	auto* rows = qobject_cast<ux::WatchRows*>(bench.watchlist->property("rows").value<QObject*>());
+	CHECK(rows);
+	rows->setColumns({QStringLiteral("minimum"), QStringLiteral("maximum"), QStringLiteral("mean")});
+	for (const float value : {229.1234F, 230.9876F}) {
+		voltage = value;
+		bench.read();
+	}
+	const auto cell = [&](const char* path, const char* name) { return visual(bench.delegate(path), name); };
+	const auto said = [&](const char* path, const char* name, const char* text) {
+		const bool there = await([&] { auto* item = cell(path, name); return item && item->property("text") == QLatin1String(text); });
+		if (!there)
+			std::printf("  %s %s is \"%s\", not \"%s\"\n", path, name, cell(path, name) ? qPrintable(cell(path, name)->property("text").toString()) : "(none)", text);
+		return there;
+	};
+	CHECK(said("grid/Voltage", "watchRow_minimum", "229.1") && said("grid/Voltage", "watchRow_maximum", "231.0") && said("grid/Voltage", "watchRow_mean", "230.08"));
+	CHECK(tipIn(cell("grid/Voltage", "watchRow_minimum"), "watchStatToolTip") == QStringLiteral("229.1234") && tipIn(cell("grid/Voltage", "watchRow_maximum"), "watchStatToolTip") == QStringLiteral("230.9876") &&
+	      tipIn(cell("grid/Voltage", "watchRow_mean"), "watchStatToolTip") == QStringLiteral("230.078"));
+	// Each ends where its title does.
+	for (const char* name : {"minimum", "maximum", "mean"}) {
+		auto *title = visual(bench.watchlist, qPrintable(QStringLiteral("watchColumn_") + QLatin1String(name))), *number = cell("grid/Voltage", qPrintable(QStringLiteral("watchRow_") + QLatin1String(name)));
+		CHECK(title && number && qAbs(title->mapToScene(QPointF(title->width(), 0)).x() - number->mapToScene(QPointF(number->width(), 0)).x()) < 1);
+	}
+	// As before: where the device says nothing, and where a person chose how the numbers are shown.
+	CHECK(said("grid/Plain", "watchRow_minimum", "1.23456") && said("grid/Plain", "watchRow_mean", "1.23456") && tipIn(cell("grid/Plain", "watchRow_mean"), "watchStatToolTip").isEmpty());
+	shot(bench, "decimals-min-max");
+	CHECK(bench.provider->setWatchRowFormat({bench.row(QStringLiteral("grid/Voltage")).row()}, QStringLiteral("original")));
+	CHECK(said("grid/Voltage", "watchRow_minimum", "229.123") && said("grid/Voltage", "watchRow_mean", "230.078"));
+}
+
 // A format that a person chose for the row comes first, the one of the whole list too; and the last value of a device
 // that has gone is as it was.
 void chosen()
@@ -564,6 +598,6 @@ int main(int argc, char** argv)
 	QGuiApplication application(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
-	return run("Decimals", application.arguments().value(1), {{"rule", rule}, {"rows", rows}, {"chosen", chosen}, {"on-one-line", onOneLine},
+	return run("Decimals", application.arguments().value(1), {{"rule", rule}, {"rows", rows}, {"beside-them", besideThem}, {"chosen", chosen}, {"on-one-line", onOneLine},
 	                                                                         {"details", details}, {"answers", answers}, {"in-the-batch", inTheBatch}, {"on-the-plot", onThePlot}});
 }

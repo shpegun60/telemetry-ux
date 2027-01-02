@@ -135,7 +135,7 @@ already (`own-lost`), and gone with its path, its device, its button and its win
 
 How many digits after the point are drawn (`telemetry_qml_decimals`), over the panels of a device that says so of some of its values: the one rule, value by value, as a program's own label has it (`rule`); the rows, with the
 whole number in the tooltip, in the editor and in what is copied, and whole where a limit marks it and the rounding would
-hide that (`rows`); a format that a person chose first, and a device that has gone (`chosen`); a struct and an array on one
+hide that (`rows`); Min, Max and Mean beside them (`beside-them`); a format that a person chose first, and a device that has gone (`chosen`); a struct and an array on one
 line, in both trees (`on-one-line`); Details, with the whole number in the editor, and what was typed as it was typed
 (`details`); a Service's request and its answer (`answers`); the Batch, in its rows and beside them (`in-the-batch`);
 the Plot's chips and *Measure*, where a difference smaller than what is drawn is there all the same (`on-the-plot`).

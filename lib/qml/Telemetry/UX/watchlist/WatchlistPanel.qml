@@ -1163,6 +1163,16 @@ ThemedPane {
         function extraLeast(name) {
             return name === "age" ? panel.ageColumn : Math.max(Math.ceil(panel.statSeen), Type.bodyPixels * 2)
         }
+        // The same beside a value that is drawn with as many digits after the point as its device says: Min and Max as the
+        // value is, for they are readings, and Mean with one digit more. text is what stands there, whole what is left out.
+        function drawn(path, name, value) {
+            const all = panel.statText(value), none = {text: all, whole: ""}
+            const count = panel.plotTraces && typeof panel.plotTraces.drawnText === "function" && all.length > 0 ? panel.plotTraces.decimals(path) : -1
+            if (count < 0)
+                return none
+            const text = name === "mean" ? value.toFixed(count + 1).replace(/^-(0(?:\.0*)?)$/, "$1") : panel.plotTraces.drawnText(path, value)
+            return text.indexOf("e") >= 0 ? none : {text: text, whole: name === "mean" ? (Number(text) === Number(all) ? "" : all) : panel.plotTraces.wholeText(path, value)}
+        }
     }
     // The type scopes give way third (the review's 14.2, after rw and
     // Status, before any name elides): the whole column shows "…::Config"
@@ -3796,7 +3806,8 @@ ThemedPane {
                         id: extraCell
                         required property string modelData
                         objectName: "watchRow_" + modelData
-                        x: watchRow.valueLeft + panel.valueColumn + panel.columnGap + panel.extraOffset(modelData)
+                        // Under its title; where a deep name moved the value aside, as far aside.
+                        x: panel.xOf(modelData) + watchRow.valueLeft - panel.valueX
                         width: panel.extraWidth(modelData)
                         height: Type.rowHeight
                         verticalAlignment: Text.AlignVCenter
@@ -3823,7 +3834,22 @@ ThemedPane {
                                 return recent.lastUtcMs !== undefined ? panel.ageText(Date.now() - recent.lastUtcMs) : ""
                             if (watchRow.recentStates || !recent.count)
                                 return ""
-                            return panel.statText(recent[modelData])
+                            return stat.text
+                        }
+                        readonly property var stat: {
+                            const recent = watchRow.recent, name = modelData
+                            if (!recent || !recent.count || watchRow.recentStates || (name !== "minimum" && name !== "maximum" && name !== "mean"))
+                                return {text: "", whole: ""}
+                            // A number format that a person chose comes first, as for the value.
+                            return watchRow.ownFormat.length === 0 && panel.format === "original" ? columnRules.drawn(watchRow.name, name, recent[name])
+                                                                                                  : {text: panel.statText(recent[name]), whole: ""}
+                        }
+                        HoverHandler { id: statHover; enabled: extraCell.stat.whole.length > 0 }
+                        PlainToolTip {
+                            objectName: "watchStatToolTip"
+                            visible: statHover.hovered && text.length > 0
+                            delay: 700
+                            text: extraCell.stat.whole
                         }
                         onTextChanged: if (modelData !== "age") panel.noteStat(implicitWidth)
                         Accessible.ignored: true

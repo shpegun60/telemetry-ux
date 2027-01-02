@@ -577,7 +577,7 @@ Batch, the chips of the Plot, its *Measure* and `TelemetryField.text` then show 
 - **What a person puts together is shown as it was typed:** the arguments of a Command, the request of a Service, a write in the Batch, and a value in Details until it is applied.
 - A number format that a person chose, *Dec* or *Hex*, comes first. *Original* chosen for one row shows all of its digits.
 - **A difference in the Plot has one digit more,** and a mean too, so two readings that look the same are still seen to be 0.04 apart. Its axis keeps steps of its own.
-- *Min*, *Max* and *Mean* of the Watchlist have six digits, as ever, and a recording does not know the decimals: History shows whole numbers.
+- *Min* and *Max* beside a value are shown as the value is, and *Mean* with one digit more; the tooltip has the rest. A recording does not know the decimals: History shows whole numbers.
 
 #### A question before a Command
 
