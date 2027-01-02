@@ -36,6 +36,7 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A name that turns the text after it round is refused** (U+202E and its like), and such a mark in a device's own name is left out where it is shown: the ID beside it read backwards.
 - **The list of names that another program holds is read again beside the window's work.** Its second tries held the window for 45 ms, once a second, for up to 40 s.
 - **The file of a Modbus map is called as the device is, in every script:** of "Насос 3" the name offered was "3-modbus-….xlsx". With the sign for one of two boards of one kind.
+- **It builds with the SDK that comes after 1.6.0 too**, which knows more kinds of change in a description. One that this library does not know is `"other"`, with the SDK's words for it and `advice` `""`.
 - **The thermostat of *Your device in 15 minutes*** takes its plan in order: a piece of the file counts only where the one before it ended. One that came alone counted too, and made a plan of two halves. The file has two digits after the point now, so what is read and written back changes nothing.
 
 ## 1.16.0, with SDK 1.6.0 (January 2027)

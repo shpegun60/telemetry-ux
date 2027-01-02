@@ -43,6 +43,8 @@ Kind kindOf(What what)
 		case What::Order: return {QStringLiteral("order"), 9};
 		case What::Added: return {QStringLiteral("added"), 10};
 		case What::Other: break;
+		// Of an SDK that came after this library: it stands with its own words.
+		default: break;
 	}
 	return {QStringLiteral("other"), 11};
 }
@@ -167,9 +169,12 @@ QString adviceOf(const DescriptionChange& change, const Moves& moves)
 			                                                : said("Nothing to do");
 		// Of the device's own values it is nothing.
 		case What::Order: return change.path.isEmpty() ? said("Nothing to do") : said("Check your numbers; the build shows where");
-		default: break;
+		case What::Default:
+		case What::Step:
+		case What::Other: return said("Check your numbers; the build does not show where");
+		// What the build says of a kind that this library does not know it does not know either.
+		default: return {};
 	}
-	return said("Check your numbers; the build does not show where");
 }
 } // namespace
 

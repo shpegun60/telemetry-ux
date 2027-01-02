@@ -987,6 +987,18 @@ TelemetryWindow {
 	                           QStringLiteral("misleads room/Zones: member0 1st, member1 2nd, member2 3rd, m"), QStringLiteral("minor : room/Limit, room/Wave"), QStringLiteral("minor room/Zones.member7.deep: ")}));
 	CHECK(rows[3].toMap().value(QStringLiteral("is")).toString().startsWith(QStringLiteral("member0 2nd, member1 3rd, member2 4th, ")) && rows[3].toMap().value(QStringLiteral("is")).toString().contains(QStringLiteral("member10 12th, member11 13th")) &&
 	      rows[3].toMap().value(QStringLiteral("was")).toString().contains(QStringLiteral("member20 21st, ")));
+	// A kind of change that this library does not know, of an SDK that came after it: its words, and no advice, for nobody knows what the build says.
+	{
+		const qt::DescriptionChange later{static_cast<What>(200), QStringLiteral("room/Reset"), QStringLiteral("a"), QStringLiteral("b")};
+		qt::DescriptionChanges all;
+		all.rows = {later, {What::Step, QStringLiteral("room/Limit"), QStringLiteral("1"), QStringLiteral("0.5")}};
+		const auto told = ux::descriptionRows(all);
+		const auto row = told.value(1).toMap();
+		std::printf("  \"%s\" \"%s\"\n", qUtf8Printable(row.value(QStringLiteral("text")).toString()), qUtf8Printable(row.value(QStringLiteral("advice")).toString()));
+		CHECK(told.size() == 2 && row.value(QStringLiteral("what")) == QStringLiteral("other") && row.value(QStringLiteral("weight")) == QStringLiteral("minor") && row.value(QStringLiteral("path")) == QStringLiteral("room/Reset"));
+		CHECK(!later.text().isEmpty() && row.value(QStringLiteral("text")) == later.text() && row.value(QStringLiteral("advice")).toString().isEmpty());
+		CHECK(told.value(0).toMap().value(QStringLiteral("advice")) == QStringLiteral("Check your numbers; the build does not show where"));
+	}
 	// With a member that is new or gone the others are told as they stand: {Kp, Ki, Kd} is {Limit, Kp, Kd, Ki}, and Ki is the fourth.
 	for (const auto& [what, member] : {std::pair{What::Added, "room/Gains.Limit"}, std::pair{What::Gone, "room/Gains.Limit"}, std::pair{What::Added, "room/Gains[][].Limit"}, std::pair{What::Added, "room/Gains2.Limit"}}) {
 		qt::DescriptionChanges both;
