@@ -41,6 +41,9 @@ Otherwise compatible: an application changes nothing. All that is new *may still
 - In C++ `<Telemetry/UX/DeviceNames.hpp>` is the list of names, for a dialog of your own, and `<Telemetry/UX/DeviceHere.hpp>` who a connection's device is, with what it is called.
   In a check of your own set `TELEMETRY_DEVICE_NAMES` to another file: the list is its person's.
 - A line that stays among the problems is called as its device is called now: when names change, no line goes on naming what is another board by then. Where another one that is there has the same name, the ID stands beside it.
+- **The third run that is chosen offers all its values, and nothing of the program's memory is damaged by it.** Since 1.13.0, in `TelemetryHistoryPanel` and `TelemetryHistoryPlot` as in the universal client's Trend: in a file with more values than are read
+  at once, a run was chosen, another one and then a third, and of that one only the values of its last part were offered in *+ Value*. What its other parts had, before a break or a changed list, was missing. The program also wrote into memory that it had given away,
+  and could crash by it, on Windows and on Linux; what was seen was a crash as it ended. Recordings are whole: this was only in what is shown of them.
 - **The table of a refused firmware says where a new member of a struct stands,** and one that is gone: "f32, before hold". C++ that writes the struct in braces still compiles with one more in its
   middle, and its numbers go into other members; the row stood among what needs nothing. Now it has the warning colour and says what to do: "Where C++ writes the struct in braces, add a number for it before that of "hold"". A member that only has
   another name moves none and does not warn. In `changes` and in C++ `descriptionRows()` it is `standsBefore`, and `weight` is `"misleads"` for such a new one.
