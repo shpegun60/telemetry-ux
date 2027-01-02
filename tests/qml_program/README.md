@@ -33,7 +33,7 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `memory` | the last choice at the next start, for each device by itself; where `autoConnect` goes |
 | `shared` | two devices under one name of the settings, and a program without a name: a warning each |
 | `last-ones` | the last devices under the address: their names, where and when, eight, one row for each; a row fills the fields and connects nothing; "host:port" typed and pasted |
-| `guests` | who was at each port last: "was here" and when, never "is"; none for one without an ID; a name given since; two boards of one kind with their signs; whole in the list, and there at the next start too |
+| `guests` | who was at each port last: "was here" and when, never "is"; none for one without an ID; a name given since; two boards of one kind with their signs; there at the next start too; it is where the connection stood, whatever port or way is named for the next one; "was here" and the time whole from 280 px on, with a German, an Arabic and a short name; and after midnight "yesterday" |
 | `slow` | how much of a slow device's description has come |
 | `widths`, `widths-large` | from 280 to 1,600 px, in eight states: no word cut, nothing over anything else, nothing past the edge; the same in letters of 13 pt |
 | `elsewhere` | a link the program has by itself |

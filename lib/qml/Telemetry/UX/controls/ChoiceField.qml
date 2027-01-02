@@ -16,9 +16,11 @@ import QtQuick.Controls.Basic as Basic
 
 TextField {
     id: field
-    // [{ value, detail, title, note }]: the text that a row puts in the field, its second line
-    // ("" for none), what its first line says where that is not the text itself, and a word at
-    // the end of that line, which gives way to it.
+    // [{ value, detail, title, note, noteName }]: the text that a row puts in the field, its second
+    // line ("" for none), what its first line says where that is not the text itself, and a word at
+    // the end of that line, or on a line of its own where the two have no room beside each other.
+    // noteName: the part of the note that is shortened where even that line is too short, a name as
+    // a rule; the rest of it never is.
     property var choices: []
     // Said in the list when it is empty. "": an empty list is not offered.
     property string noChoices: ""
@@ -122,12 +124,26 @@ TextField {
                 readonly property string title: row.modelData.title ?? row.modelData.value
                 objectName: field.objectName + "Row_" + index // untranslated: a name for the checks
                 width: ListView.view.width
-                implicitHeight: row.modelData.detail.length > 0 ? Type.rowHeight * 2 - Type.padding : Type.rowHeight
+                readonly property int lines: 1 + (row.modelData.detail.length > 0 ? 1 : 0) + (row.note.length > 0 && !row.noteBeside ? 1 : 0)
+                implicitHeight: Type.rowHeight + (lines - 1) * (Type.rowHeight - Type.padding)
                 verticalPadding: 0
                 horizontalPadding: Type.padding
                 highlighted: ListView.isCurrentItem
                 focusPolicy: Qt.NoFocus
                 readonly property string note: row.modelData.note ?? ""
+                readonly property bool noteBeside: measure.advanceWidth(note) + 2 <= availableWidth - title.implicitWidth - Type.groupSpacing
+                // The note as it stands there, its name shortened in the middle where the line is too short.
+                readonly property string noteShown: {
+                    const name = row.modelData.noteName ?? "", at = name.length > 0 ? note.indexOf(name) : -1
+                    if (at < 0 || noteBeside || measure.advanceWidth(note) + 2 <= availableWidth)
+                        return note
+                    const before = note.slice(0, at), after = note.slice(at + name.length)
+                    return before + measure.elidedText(name, Text.ElideMiddle, Math.max(0, availableWidth - measure.advanceWidth(before + after) - 2)) + after
+                }
+                FontMetrics { id: measure; font: aside.font }
+                ToolTip.visible: hovered && (noteShown !== note || aside.truncated || title.truncated || detail.truncated)
+                ToolTip.delay: 700
+                ToolTip.text: [row.title, row.note, row.modelData.detail].filter(each => each.length > 0).join("\n")
                 text: [row.title, row.note, row.modelData.detail].filter(each => each.length > 0).join(", ")
                 onClicked: field.pick(row.modelData.value)
                 background: Rectangle {
@@ -140,7 +156,7 @@ TextField {
                     Item {
                         id: words
                         width: parent.width
-                        height: title.implicitHeight
+                        height: title.implicitHeight + (aside.visible && !row.noteBeside ? aside.implicitHeight : 0)
                         Label {
                             id: title
                             width: Math.min(implicitWidth, parent.width)
@@ -150,12 +166,13 @@ TextField {
                             elide: Text.ElideRight
                         }
                         Label {
+                            id: aside
                             objectName: row.objectName + "Note" // untranslated: a name for the checks
-                            anchors.right: parent.right
-                            anchors.baseline: title.baseline
-                            width: Math.min(implicitWidth, Math.max(0, parent.width - title.width - Type.groupSpacing))
-                            visible: row.note.length > 0 && width > Type.bodyPixels * 2
-                            text: row.note
+                            x: row.noteBeside ? parent.width - width : 0
+                            y: row.noteBeside ? title.baselineOffset - baselineOffset : title.implicitHeight
+                            width: Math.min(implicitWidth, parent.width)
+                            visible: row.note.length > 0
+                            text: row.noteShown
                             color: row.highlighted ? Theme.selectedForeground : Theme.textSecondary
                             font.pointSize: Type.caption
                             textFormat: Text.PlainText

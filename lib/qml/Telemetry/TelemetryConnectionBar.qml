@@ -14,7 +14,7 @@
 // - The address has a list of the last eight devices there were, by their names, with where and when; a row
 //   fills the fields and connects nothing. "192.168.1.10:5577", typed or pasted, fills both.
 // - The ports say which device was there last, "Pump 3 was here, 14:20": never that it is, for nobody knows
-//   that before a connection, and nothing of one that does not say who it is.
+//   that before a connection, and nothing where the last one did not say who it is, or was refused before it did.
 // - How much of a slow device's description has come is said after a second.
 // - What a person chose last is there at the next start, from the program's own
 //   settings (QCoreApplication::setOrganizationName and setApplicationName give them
@@ -96,8 +96,14 @@ ThemedPane {
         // The one that is there, as it was written down last: when it goes is when it was there.
         property var guest: null
         property date today: new Date()
-        // One that has said its name, or that it has none.
-        readonly property bool known: connected && !naming
+        // One that has said its name, or that it has none; also one that serves its files alone.
+        readonly property bool known: !!bar.session && (connected || bar.session.connection.filesOnly) && bar.session.connection.identityState !== 1
+        // A refused one was there last, and nobody knows who it was.
+        onRefusedChanged: if (refused && settings) {
+            const port = standsAt("serial")
+            guests = lastOnes("ports").filter(each => port.length === 0 || !same(each.place, port))
+            settings.setValue("ports", JSON.stringify(guests))
+        }
         onKnownChanged: {
             if (known)
                 remember()
@@ -310,21 +316,28 @@ ThemedPane {
         function remember() {
             if (!known || !settings)
                 return
-            const connection = bar.session.connection, link = keeper.link
+            const connection = bar.session.connection, port = standsAt("serial")
             const now = { id: connection.deviceId, name: bar.session.deviceName, keeps: connection.keepsName, at: Date.now() }
-            const place = link ? null : /^tcp:(.+):(\d+)$/.exec(connection.target())
-            if (place)
+            const place = /^(.+):(\d+)$/.exec(standsAt("tcp"))
+            if (port.length > 0)
+                guest = Object.assign({ place: port }, now)
+            else if (place)
                 guest = Object.assign({ host: place[1], port: Number(place[2]) }, now)
-            else if (link && link.portName !== undefined && link.portName.length > 0)
-                guest = Object.assign({ place: link.portName }, now)
             else
                 return
             note()
+        }
+        // Where the connection that there is, or was last, leads, "COM6" of "serial:COM6": the session's link, and its
+        // address, are those of the next one. "" when it is of another kind.
+        function standsAt(kind) {
+            const target = bar.session.connection.target()
+            return target.startsWith(kind + ":") ? target.slice(kind.length + 1) : ""
         }
         // It went, just now.
         function left() {
             if (!guest)
                 return
+            today = new Date()
             guest = Object.assign({}, guest, { at: Date.now() })
             note()
             guest = null
@@ -343,10 +356,15 @@ ThemedPane {
                 devices = all
             settings.setValue(key, JSON.stringify(all))
         }
-        // "Pump 3 was here, 14:20": by port, as each is called now.
+        // "Pump 3 was here, 14:20": by port, as each is called now, and its name alone, which may be shortened; the sign
+        // beside it, the first digits of its ID, may not.
         function guestAt(port, called) {
             const at = guests.findIndex(each => same(each.place, port))
-            return at < 0 || !called[at] ? "" : Panels.fill(qsTr("%1 was here, %2"), called[at], when(guests[at].at))
+            if (at < 0 || !called[at])
+                return { note: "", noteName: "" }
+            const name = called[at], space = name.lastIndexOf(" "), sign = name.slice(space + 1).split("…")[0] // untranslated: as shortId() has it
+            return { note: Panels.fill(qsTr("%1 was here, %2"), name, when(guests[at].at)),
+                     noteName: space > 0 && sign.length > 0 && guests[at].id.startsWith(sign) ? name.slice(0, space) : name }
         }
         // "12:04", "yesterday", "24/12/2026".
         function when(at) {
@@ -580,8 +598,10 @@ ThemedPane {
             choices: {
                 void own.today
                 const called = bar.session ? bar.session.calledAll(own.guests) : []
-                return Array.from(own.ports, (name, at) => ({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "", note: own.guestAt(name, called) }))
+                return Array.from(own.ports, (name, at) => Object.assign({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "" }, own.guestAt(name, called)))
             }
+            // "14:20" is of today: the day may be another one since that was written.
+            onActiveFocusChanged: if (activeFocus) own.today = new Date()
             inputMethodHints: Qt.ImhNoPredictiveText
             onListOpening: {
                 own.today = new Date()
@@ -597,7 +617,7 @@ ThemedPane {
             onAccepted: own.press()
             Accessible.name: qsTr("Serial port")
             Accessible.description: words
-            HoverHandler { id: overPort }
+            HoverHandler { id: overPort; onHoveredChanged: if (hovered) own.today = new Date() }
             ToolTip.visible: overPort.hovered && words.length > 0 && !listOpen
             ToolTip.text: words
         }
