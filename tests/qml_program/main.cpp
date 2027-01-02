@@ -1141,7 +1141,12 @@ void guests()
 		CHECK(kept.value(QStringLiteral("at")).toDouble() >= double(went) && kept.value(QStringLiteral("id")) == QLatin1String(first));
 		CHECK(names.setName(QLatin1String(first), QStringLiteral("Pump %1 3")).isEmpty() && is(shown, {QStringLiteral("COM3: "), QStringLiteral("COM6: Pump %1 3 was here, HH:MM")}));
 		CHECK(names.setName(QLatin1String(first), QStringLiteral("Pump 3")).isEmpty());
+		// Typed in another way where that is the same port: on Windows alone.
+#ifdef Q_OS_WIN
 		(void)visit(shown, other, "com3");
+#else
+		(void)visit(shown, other, "COM3");
+#endif
 		CHECK(is(shown, {QStringLiteral("COM3: NUCLEO-H7S3L8 2A004B0012\u20263333 was here, HH:MM"), QStringLiteral("COM6: Pump 3 was here, HH:MM")}));
 		CHECK(shown.item("connectionSerialPort")->property("words").toString().startsWith(QStringLiteral("NUCLEO-H7S3L8 2A004B0012\u20263333 was here, ")));
 	}
