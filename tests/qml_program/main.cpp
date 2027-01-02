@@ -1267,21 +1267,24 @@ public:
 			far->connectToHost(QHostAddress(QHostAddress::LocalHost), device);
 			QObject::connect(near, &QTcpSocket::readyRead, far, [this, near, far] {
 				const auto asked = near->readAll();
-				large = asked.size() > 60;
 				if (!silent)
 					far->write(asked);
 			});
 			QObject::connect(far, &QTcpSocket::readyRead, near, [this, near, far] {
 				const auto said = far->readAll();
-				if (!silent && !(loses && said.size() > most))
+				const bool large = said.size() > most;
+				if (silent || (large && (loses || once)))
+					once = once && !large;
+				else
 					near->write(said);
 			});
 			QObject::connect(near, &QTcpSocket::disconnected, near, &QObject::deleteLater);
 		});
 	}
 	quint16 port() const { return server_.serverPort(); }
-	bool silent = false, loses = false, large = false;
-	qsizetype most = 0;
+	bool silent = false, loses = false, once = false;
+	// An answer with values is longer than one that says that there is no such Field.
+	qsizetype most = 50;
 
 private:
 	QTcpServer server_;
@@ -1313,8 +1316,18 @@ void silentLine()
 		provider.setWatchIntervalMs(50);
 		provider.startWatch();
 		CHECK(await([&] { return provider.watchPace().value(QStringLiteral("cycles")).toInt() > 3; }));
-		// An answer with values is longer than one that says that there is no such Field.
-		cable.most = 50;
+		// One that is lost is asked for again: the connection stands, and whoever points at its state is told.
+		const auto lost = [&] { return shown.item("connectionState")->property("lost").toString(); };
+		if (loses) {
+			CHECK(lost().isEmpty());
+			cable.once = true;
+			const auto cycles = [&] { return provider.watchPace().value(QStringLiteral("cycles")).toInt(); };
+			CHECK(await([&] { return !cable.once; }));
+			const auto then = cycles();
+			CHECK(await([&] { return cycles() > then + 3; }) && shown.session->connected());
+			std::printf("  %s\n", qUtf8Printable(lost()));
+			CHECK(lost().contains(QRegularExpression(QStringLiteral("^1 answer was lost on the line and asked for again, at \\d\\d:\\d\\d$"))));
+		}
 		(loses ? cable.loses : cable.silent) = true;
 		QElapsedTimer clock;
 		clock.start();

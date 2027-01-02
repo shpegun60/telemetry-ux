@@ -294,6 +294,7 @@ Where the device is, the button, how the connection stands and why there is no d
   refused. A long name is shortened in its middle where there is no room; "was here", when, and the sign of an ID never are, and the whole of it is there on hover.
 - **"192.168.1.10:5577" fills both fields**, pasted at once, typed when the field is left or with Enter. An IPv6 address has brackets then: "[fe80::1]:5577".
 - **A slow device says how far it is**: "Connecting… 40 %", once its description has taken a second.
+- **What a serial line lost and was asked for again** is said on hover of the state: "3 answers were lost on the line and asked for again, the last at 14:20". One in an hour is nothing; several in a minute are a cable that is too long, or a baud rate too high for it.
 - **The reason stands still** while the session tries again, and the button is *Cancel* all that time; after a break it says "Looking for
   Pump 3 on COM6…", with *Stop looking*.
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no

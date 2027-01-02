@@ -123,6 +123,17 @@ ThemedPane {
         property string written: ""
         property TelemetrySession writer: null
 
+        // What a serial line lost and the session has asked for again (SDK 1.7.0): the value came, a little later, and
+        // nothing else says so. Several in a minute are a cable that is too long, or a rate too high for it.
+        readonly property string lostWords: {
+            const connection = bar.session?.connection ?? null, lost = connected ? connection.lostAnswers ?? 0 : 0
+            if (lost === 0)
+                return ""
+            const last = connection.lastLostAnswer.toLocaleTimeString(Qt.locale(), "HH:mm")
+            return lost === 1 ? qsTr("1 answer was lost on the line and asked for again, at %1").arg(last)
+                              : qsTr("%L1 answers were lost on the line and asked for again, the last at %2").arg(lost).arg(last)
+        }
+
         // Widths, so that every word fits: all on one line, or the way to the device over
         // the button and the state, or the fields under the way too, or the program's own
         // controls on a line of theirs.
@@ -688,8 +699,10 @@ ThemedPane {
             // Not each per cent.
             onWordsChanged: if (own.begun) Accessible.announce(words)
             HoverHandler { id: over }
-            ToolTip.visible: over.hovered && truncated
-            ToolTip.text: text
+            readonly property string lost: own.lostWords
+            Accessible.description: lost
+            ToolTip.visible: over.hovered && ToolTip.text.length > 0
+            ToolTip.text: [truncated ? text : "", lost].filter(each => each.length > 0).join("\n")
         }
         RowLayout {
             id: extras

@@ -15,7 +15,7 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 Compatible: an application changes nothing. All that is new *may still change*.
 
 - **A serial line that loses an answer now and then is no break any more.** That is SDK 1.7.0: a reading is asked for again, and the value comes some hundred milliseconds later. Where the same one is lost three times the bar, the log and the problems say that the line is to blame: "The line
-  on COM6 loses answers: a value was asked for three times and did not arrive. A shorter or a shielded cable helps, or a lower baud rate." `connection.lostAnswers` counts them. Firmware that you have stays as it is.
+  on COM6 loses answers: a value was asked for three times and did not arrive. A shorter or a shielded cable helps, or a lower baud rate." How many were lost so far stands at the bar's words on hover, `connection.lostAnswers` in a program of yours. Firmware that you have stays as it is.
 - **A serial device that answers nothing any more while the Watchlist, the Plot or an element reads it is given up after 10 s**, where it took 30. A getter that takes longer than 10 s ends the connection then; a read with a limit of your own is waited for.
 
 - **Which of two boards, wherever one is named.** A name that is the firmware's, or that two devices have, has its sign beside it now in these places too: the list of the last devices under the address, "Looking for NUCLEO-H7S3L8 1D003F0012…3333 on COM6…", the
