@@ -469,6 +469,8 @@ public:
 	// A device that keeps its answer back: requests stay unread in the socket
 	// until read() is called with hold off.
 	bool hold = false;
+	// A device made later: it refuses a file with this number where the file here says InternalError.
+	char number = 0;
 
 	explicit Peer(resource::FileSystemView table)
 	{
@@ -504,8 +506,11 @@ public:
 			pending.remove(0, static_cast<qsizetype>(result.consumed));
 			if (result.status == tcp::Status::NeedMore)
 				break;
-			const auto bytes = server->reply();
-			socket->write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+			const auto reply = server->reply();
+			QByteArray bytes(reinterpret_cast<const char*>(reply.data()), static_cast<qsizetype>(reply.size()));
+			if (number && bytes.startsWith(char(resource::Status::InternalError)))
+				bytes[0] = number;
+			socket->write(bytes);
 			server->releaseReply();
 		}
 	}
@@ -547,6 +552,7 @@ struct Store {
 	resource::Status refusal = resource::Status::Ok;
 	std::size_t refusesFrom = 0;
 	mutable int busy = 0;
+	resource::Status busySays = resource::Status::Busy;
 	// Called as a WRITE reaches the file, before its reply: the request is in flight.
 	std::function<void()> onWrite;
 
@@ -559,7 +565,7 @@ struct Store {
 	{
 		if (busy > 0) {
 			--busy;
-			return {resource::Status::Busy, cursor};
+			return {busySays, cursor};
 		}
 		return resource::BytesFile{bytes}.read(cursor, output);
 	}
@@ -1356,7 +1362,7 @@ void uploads(const QString& folder)
 
 	// It has no room for it, which a person can do something about; or not now, and then the same press is good a moment later. A number of a device made later is said as it is.
 	CHECK(put(copyOf("/cfg/kept.bin"), QByteArray(16, 'r')));
-	for (const auto& [number, words] : {std::pair(resource::Status::NoRoom, QStringLiteral("there is no room on the device for its 16\u00a0B")),
+	for (const auto& [number, words] : {std::pair(resource::Status::NoRoom, QStringLiteral("there is no room on the device for a file of 16\u00a0B")),
 	                                    std::pair(resource::Status::Busy, QStringLiteral("the device cannot do it just now, try again in a moment"))}) {
 		keptStore.refusal = number;
 		row = upload("/cfg/kept.bin", copyOf("/cfg/kept.bin"));
@@ -1365,6 +1371,31 @@ void uploads(const QString& folder)
 	}
 	keptStore.refusal = resource::Status::Ok;
 	CHECK(retried(row, false) == State::Written && outcome(row) == Outcome::Checked && keptStore.bytes[0] == std::byte{'r'});
+	// A number of a device made later: nobody here knows what it did with the piece.
+	const auto unnamed = QStringLiteral("the device reported an error this program does not know (number 12)");
+	CHECK(put(copyOf("/cfg/kept.bin"), QByteArray(16, 'R')));
+	keptStore.refusal = resource::Status::InternalError;
+	peer.number = 12;
+	row = upload("/cfg/kept.bin", copyOf("/cfg/kept.bin"));
+	CHECK(ended(transfers, row) == State::Failed && outcome(row) == Outcome::Partial && result(row).startsWith(QStringLiteral("Writing stopped at 0")) &&
+	      result(row).contains(unnamed + QStringLiteral(". The device's kept.bin may now be part old, part new.")));
+	keptStore.refusal = resource::Status::Ok;
+	peer.number = 0;
+	// Written, and then it says not now to who reads it back: asked once more, and no oftener.
+	for (const int times : {1, 2}) {
+		keptStore.onWrite = [times] { keptStore.busy = times; };
+		row = upload("/cfg/kept.bin", copyOf("/cfg/kept.bin"), true);
+		CHECK(ended(transfers, row) == State::Written && keptStore.busy == 0 && outcome(row) == (times == 1 ? Outcome::Checked : Outcome::NotChecked) &&
+		      result(row) == (times == 1 ? QStringLiteral("Written · checked") : QStringLiteral("Written · not checked: the device cannot do it just now, try again in a moment")));
+	}
+	// Cancelled while it waits to ask once more: at once, and it does not ask.
+	keptStore.onWrite = [] { keptStore.busy = 9; };
+	row = upload("/cfg/kept.bin", copyOf("/cfg/kept.bin"), true);
+	CHECK(await([&] { return keptStore.busy == 8; }));
+	transfers.cancel(row);
+	CHECK(ended(transfers, row) == State::Written && result(row) == QStringLiteral("Written · not checked: cancelled") && keptStore.busy == 8);
+	keptStore.onWrite = {};
+	keptStore.busy = 0;
 	// What the device writes itself just then cannot be read either: said so, and it can be asked again; while it is watched that goes by itself.
 	keptStore.busy = 1;
 	row = transfers.download(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), 16, folder + QStringLiteral("/busy.bin"));
@@ -1379,6 +1410,16 @@ void uploads(const QString& folder)
 		CHECK(await([&] { return live.reads() > 0; }) && live.problem().isEmpty() && live.running() && keptStore.busy == 0);
 		live.setRunning(false);
 		CHECK(await([&] { return !live.reading(); }));
+		// A number that nobody here knows ends it, and it says which.
+		keptStore.busySays = resource::Status::InternalError;
+		for (const char number : {char(0), char(12)}) {
+			keptStore.busy = 1;
+			peer.number = number;
+			live.setRunning(true);
+			CHECK(await([&] { return !live.running(); }) && live.problem() == (number ? unnamed : QStringLiteral("the device refused to read the file")));
+		}
+		keptStore.busySays = resource::Status::Busy;
+		peer.number = 0;
 	}
 
 	// Another size, and a file the device does not let be written.

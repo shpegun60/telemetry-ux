@@ -6,6 +6,7 @@
  */
 #include "InspectorController.hpp"
 #include <Telemetry/UX/ScalarEditor.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include "DemoPeer.hpp"
 #include <integration/qt/ConnectionSession.hpp>
 #include <integration/qt/SessionTransport.hpp>
@@ -130,6 +131,17 @@ QString serviceStatusName(std::uint8_t status)
 			return QStringLiteral("Failed");
 	}
 	return QStringLiteral("Unknown endpoint status %1").arg(status);
+}
+
+// What is added where the device's answer does not say whether it was done: a number without a name here,
+// or the router's word that the answer could not be made.
+QString doubt(cl::Operation operation, const auto& result)
+{
+	return result.status == cl::Status::Ok &&
+	               telemetry::ux::status_words::mayHaveRun(operation, result.dispatch,
+	                                                       result.endpointStatus)
+	           ? QStringLiteral(" It may have been done: look at the device before you send it again.")
+	           : QString();
 }
 
 } // namespace
@@ -508,7 +520,8 @@ std::optional<bool> InspectorController::consumeApply(State& state, bool display
 		writeOutcome_ = QStringLiteral("Write finished: %1 · dispatch %2 · endpoint %3.")
 		                    .arg(statusName(applied.write.status))
 		                    .arg(applied.write.dispatch)
-		                    .arg(applied.write.endpointStatus);
+		                    .arg(applied.write.endpointStatus) +
+		                doubt(cl::Operation::FieldWrite, applied.write);
 		status_ = writeOutcome_;
 	}
 	const auto fatal = [](cl::Status value) {
@@ -541,12 +554,14 @@ std::optional<std::pair<bool, bool>> InspectorController::consumeCommand(State& 
 		    "OutcomeUnknown · the Command may have executed. It will not be retried.");
 	else if (result.status == cl::Status::Ok && result.dispatch == 0)
 		commandOutcome_ =
-		    QStringLiteral("Command result: %1.").arg(commandStatusName(result.endpointStatus));
+		    QStringLiteral("Command result: %1.").arg(commandStatusName(result.endpointStatus)) +
+		    doubt(cl::Operation::Command, result);
 	else
 		commandOutcome_ = QStringLiteral("Command finished: %1 · dispatch %2 · endpoint %3.")
 		                      .arg(statusName(result.status))
 		                      .arg(result.dispatch)
-		                      .arg(result.endpointStatus);
+		                      .arg(result.endpointStatus) +
+		                  doubt(cl::Operation::Command, result);
 	status_ = commandOutcome_;
 	const bool fatal = result.status == cl::Status::TransportError ||
 	                   result.status == cl::Status::MalformedReply ||
@@ -594,7 +609,8 @@ std::optional<std::pair<bool, bool>> InspectorController::consumeService(State& 
 		        .arg(result.operation.dispatch)
 		        .arg(result.operation.endpointStatus)
 		        .arg(static_cast<unsigned>(result.valueStatus))
-		        .arg(static_cast<unsigned>(result.modelStatus));
+		        .arg(static_cast<unsigned>(result.modelStatus)) +
+		    doubt(cl::Operation::Service, result.operation);
 	}
 	status_ = serviceOutcome_;
 	if (live && state.inspector.isCurrent()) {

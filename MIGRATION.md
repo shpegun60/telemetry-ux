@@ -15,11 +15,13 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 Compatible: an application changes nothing. All that is new *may still change*.
 
 - **A device can say that it has no room for a file, or that it does not take it just now**, with an SDK after 1.7.0 on both sides (`resource::Status::NoRoom` and `Busy`). The row in Transfers, the problem and the log have it in words: "Not written: there is no room
-  on the device for its 64 KiB", "Writing stopped at 16 of 64 KiB: there is no room on the device for the rest", "Not written: the device cannot do it just now, try again in a moment"; *Write again…* and *Try again* are there as for any other. The file that is read by itself after a write was
-  cut is asked for again while the device says not now, twice a second and for ten seconds as before, and that is no refusal; `Live` goes on. **A program of yours that is built with an older library loses its connection by these two over TCP**
+  on the device for a file of 64 KiB", "Writing stopped at 16 of 64 KiB: there is no room on the device for the rest", "Not written: the device cannot do it just now, try again in a moment"; *Write again…* and *Try again* are there as for any other. The file that is read by itself after a write was
+  cut is asked for again while the device says not now, twice a second and for ten seconds as before, and that is no refusal; what is read back right after a write once more; `Live` goes on. **A program of yours that is built with an older library loses its connection by these two over TCP**
   ([what the SDK says of it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md#no-room-and-not-now)).
 - **An error that a device made later than your program reports is said with its number:** "the device reported an error this program does not know (number 12)", where it was "the device refused it" and the connection ended. Of a write or a call it is "not confirmed", for nobody
   knows whether it was done. In C++ `status_words::mayHaveRun()` takes the endpoint's number as well.
+- **So it is in the browser:** a value that the device refuses with such a number is "Error 12" in its own row, and the others go on, where the whole Watchlist stopped; a write or a Command says the sentence above with ": it may have been done" and "Verify the device before a manual
+  retry". An outcome has `inDoubt` for it, for a page of your own.
 
 ## 1.17.0, with SDK 1.7.0 (January 2027)
 

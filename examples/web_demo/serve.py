@@ -213,6 +213,9 @@ def create_server(device, public_root, data_dir, port=0, *, leases=False):
                     if not re.fullmatch(r'(?:[0-9a-f]{2})+', answer):
                         raise RuntimeError('Invalid native reply')
                     response = bytes.fromhex(answer)
+                    if self.server.next_reply:
+                        change, self.server.next_reply = self.server.next_reply, None
+                        response = change(response)
                     self.server.exchange_count += 1
                     if self.server.reply_delay_seconds:
                         time.sleep(self.server.reply_delay_seconds)
@@ -235,6 +238,7 @@ def create_server(device, public_root, data_dir, port=0, *, leases=False):
     server.exchange_count = 0
     # Qualification can retain replies after actual execution. No retry occurs.
     server.reply_delay_seconds = 0
+    server.next_reply = None  # For a check: the next answer of the device, changed by this on its way.
     return server
 
 

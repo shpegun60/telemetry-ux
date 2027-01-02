@@ -126,6 +126,7 @@ dts web/Provider.d.ts export interface PresentationOutcome { > readonly endpoint
 dts web/Provider.d.ts export interface PresentationOutcome { > readonly endpointStatus: number|null;
 dts web/Provider.d.ts export interface PresentationOutcome { > readonly executed: boolean;
 dts web/Provider.d.ts export interface PresentationOutcome { > readonly historical: boolean;
+dts web/Provider.d.ts export interface PresentationOutcome { > readonly inDoubt?: boolean;
 dts web/Provider.d.ts export interface PresentationOutcome { > readonly name: string;
 dts web/Provider.d.ts export interface PresentationOutcome { > readonly operation: OutcomeKind;
 dts web/Provider.d.ts export interface PresentationOutcome { > readonly requestId: number;

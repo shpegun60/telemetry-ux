@@ -97,6 +97,9 @@ struct DeviceFileTransfers::Job {
 	bool locked = false;
 	// The host keeps something first (goOnWriting), and has.
 	bool waits = false, goesOn = false;
+	// What was written is read back once more at this moment, for the device had said not now; and has been.
+	qint64 againMs = 0;
+	bool again = false;
 	Step step = Step::Check;
 	Outcome outcome = Outcome::None;
 	QByteArray local, device;
@@ -266,6 +269,8 @@ std::size_t pieceBytes(const Session& session)
 }
 
 constexpr qint64 publishEveryMs = 500;
+// How soon a device that says not now is asked again.
+constexpr int lookAgainMs = 500;
 constexpr double rateWindowSeconds = 2.0;
 
 // Received and total in the total's unit, written once: "96 / 128 KiB", or as
@@ -1037,7 +1042,8 @@ void DeviceFileTransfers::startNext()
 bool DeviceFileTransfers::beginUpload(Job& job)
 {
 	job.outcome = Outcome::Failed;
-	job.cancelRequested = job.locked = job.waits = job.goesOn = false;
+	job.cancelRequested = job.locked = job.waits = job.goesOn = job.again = false;
+	job.againMs = 0;
 	if (job.generation != sessionGeneration_) {
 		end(job, State::Failed, tr("Not written: the connection changed; start a new upload from the current device"));
 		return false;
@@ -1179,6 +1185,12 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		unknown();
 		return ending(State::Written, Outcome::NotChecked, keeping(tr("Written · not checked: %1").arg(why)));
 	};
+	const auto readBack = [&] {
+		job.device.clear();
+		job.reader = std::make_unique<Job::Reader>(*session_, Job::Sink{&job});
+		(void)job.reader->start(index);
+		return false;
+	};
 	if (!session_) {
 		// Part written only while the write itself was on its way; once it was
 		// whole, what is lost is the save or the read back.
@@ -1213,6 +1225,13 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		                        pieceBytes(*session_));
 		return false;
 	};
+	if (job.againMs) {
+		const bool lost = job.generation != sessionGeneration_;
+		if (!lost && !job.cancelRequested && clock_.elapsed() < job.againMs)
+			return false;
+		job.againMs = 0;
+		return lost ? notChecked(tr("the connection was lost")) : job.cancelRequested ? notChecked(tr("cancelled")) : readBack();
+	}
 	if (job.waits)
 		return job.goesOn || job.cancelRequested || job.generation != sessionGeneration_ ? (job.waits = job.goesOn = false, goes()) : false;
 	if (job.reader) {
@@ -1266,6 +1285,12 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		// Nobody cancelled it: its connection went.
 		if (state == files::ReadState::Cancelled)
 			return notChecked(tr("the connection was lost"));
+		// A device that is still at what it was given says not now: asked once more in a moment.
+		if (state == files::ReadState::Refused && said == resource::Status::Busy && !job.again) {
+			job.again = true;
+			job.againMs = clock_.elapsed() + lookAgainMs;
+			return false;
+		}
 		if (state != files::ReadState::Complete)
 			return notChecked(over(status) ? tr("the connection has ended") : readFailure(state, status, said));
 		if (job.device.size() != job.local.size())
@@ -1292,7 +1317,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 	const bool lost = state == files::WriteState::Cancelled && !job.cancelRequested;
 	const auto reason = lost ? tr("the connection was lost") : over(job.writer->clientStatus()) ? tr("the connection has ended")
 	                         : writeFailure(state, job.writer->clientStatus(), job.writer->deviceStatus(),
-	                                        job.step != Step::Write ? QString{} : job.writer->written() > 0 ? tr("the rest") : tr("its %1").arg(DeviceFilesModel::sizeText(job.size)));
+	                                        job.step != Step::Write ? QString{} : job.writer->written() > 0 ? tr("the rest") : tr("a file of %1").arg(DeviceFilesModel::sizeText(job.size)));
 	if (job.step == Step::Write) {
 		job.sent = job.writer->written();
 		if (state == files::WriteState::Complete) {
@@ -1307,12 +1332,12 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		// Nothing reached the file when its Stat stopped it - or never came
 		// back, so no WRITE left - or the device refused the first piece, or
 		// the session refused it before it left; anything else may have
-		// changed it.
+		// changed it, and so may a refusal of which nobody here knows what it is.
 		const bool statted = job.writer->size() == job.size && job.size != 0;
 		const bool heldBack = job.writer->clientStatus() == client::Status::ReadOnly && job.sent == 0;
 		const bool untouched = state == files::WriteState::NotWritable ||
 		                       state == files::WriteState::SizeMismatch || (job.sent == 0 && !statted) ||
-		                       ((state == files::WriteState::Refused || state == files::WriteState::Cancelled) &&
+		                       (((state == files::WriteState::Refused && job.writer->deviceStatus() <= resource::Status::Busy) || state == files::WriteState::Cancelled) &&
 		                        job.sent == 0) ||
 		                       heldBack;
 		if (untouched) {
@@ -1343,10 +1368,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 	if (job.cancelRequested || state == files::WriteState::Cancelled)
 		return notChecked(tr("cancelled"));
 	job.step = Step::Verify;
-	job.device.clear();
-	job.reader = std::make_unique<Job::Reader>(*session_, Job::Sink{&job});
-	(void)job.reader->start(index);
-	return false;
+	return readBack();
 }
 
 void DeviceFileTransfers::goOnWriting(const QString& id)
@@ -1378,8 +1400,6 @@ namespace {
 // What is on the line at the least for the question what a file is, and for a piece of it beside its bytes, both ways.
 constexpr qint64 statBytes = 11, readBytes = 25;
 constexpr qint64 msNs = 1000000;
-// How soon a device that says not now is asked again.
-constexpr int lookAgainMs = 500;
 } // namespace
 
 bool DeviceFileTransfers::look(const QString& path, int fileIndex, qulonglong size, Pace before, std::function<bool()> free, std::function<void(const Look&)> done)

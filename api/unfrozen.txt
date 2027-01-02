@@ -23,6 +23,9 @@ member Telemetry.Recording telemetry::ux::RecordedTraces method openBeside(*
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method dropTyped() -> bool
 
+# What is open about a write or a call in the browser: until a page of somebody else's says it.
+dts web/Provider.d.ts export interface PresentationOutcome { > readonly inDoubt?: boolean;
+
 # A cell in which somebody types while something else changes the device: until a program's own panel or backend has it.
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method stayOpen(*
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackText(*
