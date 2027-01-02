@@ -50,7 +50,7 @@ struct telemetry::reflection::TypeReflection<Gains> {
 	static constexpr auto limits = telemetry::memberLimits(telemetry::decimals("gain", 2), telemetry::unit("gain", "V/V"));
 };
 namespace {
-float voltage = 0, current = 0, plain = 1.23456F;
+float voltage = 0, current = 0, plain = 1.23456F, near = 0, nearer = 0;
 double energy = 0;
 std::array<float, 3> phases{229.9876F, 230.1234F, 231};
 Gains gains;
@@ -72,7 +72,9 @@ Answer measure(const Ask& request) noexcept { return {230.1234F * request.factor
 constexpr telemetry::Model model{telemetry::group(
     "grid", telemetry::field("Voltage", std::cref(voltage)).unit("V").range(0, 250).decimals(1), telemetry::field<&getCurrent, &setCurrent>("Current").unit("A").decimals(1),
     telemetry::field("Energy", std::cref(energy)).unit("kWh").decimals(0), telemetry::field("Phases", std::cref(phases)).unit("V").decimals(2), telemetry::field("Plain", std::cref(plain)),
-    telemetry::field<&getGains, &setGains>("Gains"), telemetry::service<&measure>("Measure"))};
+    telemetry::field<&getGains, &setGains>("Gains"), telemetry::service<&measure>("Measure")),
+    // Limits that are no round number of those digits.
+    telemetry::group("tight", telemetry::field("Near", std::cref(near)).range(-0.02F, 249.98F).decimals(1), telemetry::field("Nearer", std::cref(nearer)).range(0.51F, 4.99F).decimals(0))};
 
 struct Device {
 	resource::telemetry::v3::IdentityFile identity;
@@ -244,6 +246,18 @@ void rule()
 		CHECK(await([&] { return field->available() && field->value().toDouble() == value; }));
 		if (field->text() != QLatin1String(text))
 			std::printf("  %g is \"%s\", not \"%s\"\n", value, qPrintable(field->text()), text);
+		CHECK(field->text() == QLatin1String(text));
+	}
+	// Within a limit it does not read as outside of it either, for no mark says so.
+	for (const auto& [path, reading, value, text] : std::initializer_list<std::tuple<const char*, float*, float, const char*>>{
+	         {"tight/Near", &near, 249.97F, "249.97"}, {"tight/Near", &near, 249.94F, "249.9"}, {"tight/Near", &near, 249.99F, "250.0"}, {"tight/Near", &near, -0.01F, "0.0"},
+	         {"tight/Near", &near, -0.03F, "-0.03"}, {"tight/Near", &near, -0.06F, "-0.1"}, {"tight/Nearer", &nearer, 4.96F, "4.96"}, {"tight/Nearer", &nearer, 4.4F, "4"},
+	         {"tight/Nearer", &nearer, 5.2F, "5"}, {"tight/Nearer", &nearer, 0.52F, "1"}, {"tight/Nearer", &nearer, 0.5F, "0.5"}}) {
+		*reading = value;
+		field->setPath(QLatin1String(path));
+		CHECK(await([&] { return field->available() && field->value().toDouble() == double(value); }));
+		if (field->text() != QLatin1String(text))
+			std::printf("  %s, %g, is \"%s\", not \"%s\"\n", path, double(value), qPrintable(field->text()), text);
 		CHECK(field->text() == QLatin1String(text));
 	}
 	field->setPath(QStringLiteral("grid/Plain"));

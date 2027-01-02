@@ -399,7 +399,7 @@ inline Beyond beyond(const Facts& facts, std::uint64_t bits)
 // sent, copied, compared, recorded or said in a sentence is the whole number, which stands in the tooltip too.
 // Rounded as the whole number reads, its last digit up from 5. Empty where the whole number is shown:
 //  - the device says nothing of decimals, or it is the same text;
-//  - it is outside the device's range and would read as inside it: 30.04 of at most 30;
+//  - it would read on the other side of a limit: 30.04 of at most 30 as inside, 249.97 of at most 249.98 as outside;
 //  - it is NaN or an infinity, or so large that it is written with an exponent.
 inline QString rounded(const Facts& facts, std::uint64_t bits, ScalarCode code)
 {
@@ -451,8 +451,8 @@ inline QString rounded(const Facts& facts, std::uint64_t bits, ScalarCode code)
 		text.prepend(QLatin1Char('-'));
 	if (text == whole)
 		return {};
-	if (const auto where = beyond(facts, bits); where != Beyond::Within)
-		if (const auto read = bitsOf(text, code); !read || beyond(facts, *read) != where)
+	if (facts.range)
+		if (const auto read = bitsOf(text, code); !read || beyond(facts, *read) != beyond(facts, bits))
 			return {};
 	return text;
 }

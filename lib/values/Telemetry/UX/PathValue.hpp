@@ -65,10 +65,11 @@ struct PathValue {
 // would round it.
 struct ShownValue {
 	QString text;
-	// The text as it is drawn, with as many digits after the point as the device says; "" where that is text.
-	QString rounded;
 	QVariant value;
 	bool outOfRange = false;
+	// The text as it is drawn, with as many digits after the point as the device says; "" where that is text.
+	// May still change.
+	QString rounded;
 };
 [[nodiscard]] ShownValue shown(const PathValue& of, const WatchValueBits& bits);
 
