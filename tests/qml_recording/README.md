@@ -117,7 +117,9 @@ hundred. The history taken away, given back and its recorder gone while a list i
 where that gives somebody room. In a window of Qt's own styles, *Basic* and *Fusion*, every word of the three lists has 4.5:1 on its ground.
 
 In the panel's lists the row one stands on stays while a run comes above it, and Enter takes that run; a list scrolled with the
-wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked.
+wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked. Where the runs are of
+more than one device (`panel-devices`) each has its name over its runs, as it is called at that moment, with what lies beside the
+file; the mark stays on its run when a name comes over it, and of one device nothing is said.
 
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up

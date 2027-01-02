@@ -122,8 +122,8 @@ settles nothing (`does-not-say`); a lost read is not there (`a-read`). Nothing i
 `TELEMETRY_SHOTS=<folder>` keeps the question.
 
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
-changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, and why is said
-(`refused`); a file that cannot be read in that moment takes no name away, and is read again by itself (`not-now`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost, nor does a third one that reads meanwhile miss any (`two-writers`); in a session the log, the words and the sign, another program's name at
+changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, nor is a name taken that turns the text beside it round, and why is said
+(`refused`); a file that cannot be read in that moment takes no name away, is read again by itself, and holds nobody up meanwhile (`not-now`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost, nor does a third one that reads meanwhile miss any (`two-writers`); in a session the log, the words and the sign, another program's name at
 the next connection, and the folder, which keeps the device's own (`called-here`); a device that keeps its name is called by that (`its-own`); no ID, no name, and a name never says which device it is (`never-the-device`).
 
 Where Details' parts stand (`telemetry_qml_details_places`, DE-3): the buttons, the
