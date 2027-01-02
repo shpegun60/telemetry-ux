@@ -27,6 +27,9 @@
 #include <QtCore/QList>
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
+#include <cstdint>
+#include <functional>
+#include <optional>
 
 namespace telemetry::ux {
 class ArrayReader;
@@ -96,6 +99,7 @@ Q_SIGNALS:
 
 private:
 	friend class ArrayReader;
+	friend class TelemetryArrayView;
 	struct State {
 		bool available = false;
 		Status status = Status::Idle;
@@ -106,9 +110,14 @@ private:
 		QByteArray bytes;
 		quint32 width = 0;
 		ScalarCode code = ScalarCode::Bool;
+		// A number as it is drawn with so many digits after the point as the device says; none where it says nothing.
+		std::function<QString(std::uint64_t)> drawn;
 		QDateTime readAt;
 		quint64 reading = 0;
 	};
+	std::optional<std::uint64_t> bitsAt(int index) const;
+	// The number for a cursor; "" where the device says nothing of its digits.
+	QString drawnAt(int index) const;
 	void moved() override;
 	void lost() override;
 	void join();

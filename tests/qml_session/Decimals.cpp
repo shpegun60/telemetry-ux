@@ -4,7 +4,9 @@
 #include <Telemetry/TelemetrySession.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/TraceView.hpp>
 #include <Telemetry/UX/WatchRows.hpp>
+#include <Telemetry/UX/WatchTraces.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
@@ -434,6 +436,84 @@ void inTheBatch()
 	shot(bench, "decimals-batch");
 }
 
+// The Plot: its chips and Measure, with the whole number in their tooltips; and a difference that is smaller than what is
+// drawn is there all the same.
+void onThePlot()
+{
+	Bench bench;
+	auto* plot = bench.window->findChild<QQuickItem*>(QStringLiteral("plot"));
+	auto* traces = qobject_cast<ux::WatchTraces*>(bench.provider->watchTraces());
+	CHECK(plot && traces);
+	bench.watch({QStringLiteral("grid/Voltage"), QStringLiteral("grid/Plain")});
+	traces->plot(QStringLiteral("grid/Voltage"));
+	traces->plot(QStringLiteral("grid/Plain"));
+	CHECK(traces->decimals(QStringLiteral("grid/Voltage")) == 1 && traces->decimals(QStringLiteral("grid/Plain")) == -1);
+	const auto newest = [&](float value) {
+		voltage = value;
+		bench.read();
+		CHECK(await([&] { return traces->latest(QStringLiteral("grid/Voltage")).toFloat() == value; }));
+		calm(bench.window);
+	};
+	newest(229.1234F);
+	newest(230.1234F);
+	const auto chip = [&](const char* path) {
+		auto* found = static_cast<QQuickItem*>(nullptr);
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+			if (item->isVisible() && item->objectName() == QStringLiteral("plotChip") && item->property("path").toString() == QLatin1String(path))
+				found = item;
+			for (auto* child : item->childItems())
+				look(child);
+		};
+		look(plot);
+		CHECK(found);
+		return found;
+	};
+	CHECK(await([&] { return textIn(chip("grid/Voltage"), "plotChipValue") == QStringLiteral("230.1"); }));
+	CHECK(tipIn(chip("grid/Voltage"), "plotChipValueTip") == QStringLiteral("230.1234 V") && textIn(chip("grid/Plain"), "plotChipValue") == QStringLiteral("1.23456"));
+	shot(bench, "decimals-plot");
+	// From a pinned reading: 0.04 apart is not nothing, nor is 0.004.
+	auto* view = plot->findChild<ux::TraceView*>();
+	CHECK(view);
+	// Just after the newest: its time is whole milliseconds, and the reading before it is as near.
+	view->putCursorAt(traces->lastReadUtcMs(QStringLiteral("grid/Voltage")) + 5);
+	view->pinReference();
+	calm(bench.window);
+	CHECK(view->referenceValue(QStringLiteral("grid/Voltage")).toFloat() == 230.1234F);
+	const auto delta = [&](float value, const char* text) {
+		newest(value);
+		view->hideCursor();
+		calm(bench.window);
+		const auto said = textIn(chip("grid/Voltage"), "plotChipDelta");
+		if (said != QString::fromUtf8(text))
+			std::printf("  \"%s\", not \"%s\"\n", qPrintable(said), text);
+		CHECK(said == QString::fromUtf8(text));
+	};
+	delta(230.1634F, "Δ +0.04 V");
+	delta(230.6234F, "Δ +0.50 V");
+	// Outside of its range, as in the rows.
+	newest(250.04F);
+	CHECK(textIn(chip("grid/Voltage"), "plotChipValue") == QStringLiteral("250.04") && tipIn(chip("grid/Voltage"), "plotChipValueTip").startsWith(QStringLiteral("Above the device's range")));
+	// Measure: what was read is rounded, a mean and a difference have one digit more.
+	plot->setProperty("measuring", true);
+	calm(bench.window);
+	auto* row = static_cast<QQuickItem*>(nullptr);
+	const std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
+		if (item->isVisible() && item->objectName() == QStringLiteral("plotMeasureRow") && item->property("path").toString() == QStringLiteral("grid/Voltage"))
+			row = item;
+		for (auto* child : item->childItems())
+			find(child);
+	};
+	find(plot);
+	CHECK(row);
+	const auto cells = row->property("cells").value<QJSValue>().toVariant().toMap();
+	std::printf("  now %s, min %s, max %s, mean %s, pk-pk %s; %s\n", qPrintable(cells.value(QStringLiteral("now")).toString()), qPrintable(cells.value(QStringLiteral("min")).toString()),
+	            qPrintable(cells.value(QStringLiteral("max")).toString()), qPrintable(cells.value(QStringLiteral("mean")).toString()), qPrintable(cells.value(QStringLiteral("pkpk")).toString()),
+	            qPrintable(row->property("whole").toString()));
+	CHECK(cells.value(QStringLiteral("min")) == QStringLiteral("229.1") && cells.value(QStringLiteral("max")) == QStringLiteral("250.04") && cells.value(QStringLiteral("pkpk")) == QStringLiteral("20.92"));
+	CHECK(row->property("whole").toString() == QStringLiteral("Min 229.1234"));
+	shot(bench, "decimals-measure");
+}
+
 // A struct on one line: in the Watchlist's tree and in the Device tree, whose rows are so too.
 void onOneLine()
 {
@@ -480,5 +560,5 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	return run("Decimals", application.arguments().value(1), {{"rule", rule}, {"rows", rows}, {"chosen", chosen}, {"on-one-line", onOneLine},
-	                                                                         {"details", details}, {"answers", answers}, {"in-the-batch", inTheBatch}});
+	                                                                         {"details", details}, {"answers", answers}, {"in-the-batch", inTheBatch}, {"on-the-plot", onThePlot}});
 }

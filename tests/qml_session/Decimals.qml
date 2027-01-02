@@ -6,7 +6,7 @@ import Telemetry
 TelemetryWindow {
     id: window
     width: 1400
-    height: 900
+    height: 1100
     visible: true
 
     property alias session: dev
@@ -22,13 +22,24 @@ TelemetryWindow {
     RowLayout {
         anchors.fill: parent
         spacing: 0
-        EndpointTreePanel {
-            objectName: "tree"
-            provider: dev.provider
-            previewValues: true
-            previewInterval: 1000
-            Layout.preferredWidth: 420
-            Layout.fillHeight: true
+        ColumnLayout {
+            spacing: 0
+            EndpointTreePanel {
+                objectName: "tree"
+                provider: dev.provider
+                previewValues: true
+                previewInterval: 1000
+                Layout.preferredWidth: 520
+                Layout.fillHeight: true
+            }
+            TracePlot {
+                objectName: "plot"
+                provider: dev.provider
+                reducedMotion: true
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                Layout.preferredHeight: 420
+            }
         }
         ColumnLayout {
             spacing: 0

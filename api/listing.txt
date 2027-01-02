@@ -1440,6 +1440,8 @@ member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method clearReadings(paths: QSt
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method color(path: QString) -> QString
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method colorIndex(path: QString) -> int
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method count(path: QString) -> int
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method decimals(path: QString) -> int
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method drawnText(path: QString, value: QVariant) -> QString
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method isPlotted(path: QString) -> bool
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method lastReadUtcMs(path: QString) -> double
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method latest(path: QString) -> QVariant
@@ -1462,6 +1464,7 @@ member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method unit(path: QString) -> Q
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method unplot(path: QString)
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method unplotMany(paths: QStringList)
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method watched(path: QString) -> bool
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method wholeText(path: QString, value: QVariant) -> QString
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property appearanceRevision: qulonglong readonly
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property glide: bool
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property history: telemetry::ux::UndoHistory pointer

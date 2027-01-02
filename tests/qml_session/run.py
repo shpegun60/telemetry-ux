@@ -52,7 +52,7 @@ with Installed(__doc__) as check:
     # What the device wants a person asked about, before it is sent from a panel.
     check.run_check('check', 'telemetry_qml_asked', 'Asked', 550)
     # How many digits after the point the panels draw.
-    check.run_check('check', 'telemetry_qml_decimals', 'Decimals', 180)
+    check.run_check('check', 'telemetry_qml_decimals', 'Decimals', 210)
     # What a device is called, and the list of names that all programs of a person share.
     check.run_scenarios('check', 'telemetry_device_names', 'Device names', 700, timeout=400)
     # The arrays' pictures, and what sends an array to them.

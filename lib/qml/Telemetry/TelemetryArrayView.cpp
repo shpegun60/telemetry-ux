@@ -321,7 +321,9 @@ void TelemetryArrayView::sayCursor()
 		text = numberText(place * scale.unit);
 		if (!scale.name.isEmpty())
 			text += u' ' + scale.name;
-		text += u' ' + QString(QChar(0x00b7)) + u' ' + numberText(array_->values()[cursor_]);
+		// With as many digits after the point as the device says; all of them are in what is copied.
+		auto drawn = array_->drawnAt(cursor_);
+		text += u' ' + QString(QChar(0x00b7)) + u' ' + (drawn.isEmpty() ? numberText(array_->values()[cursor_]) : drawn.replace(u'-', QChar(0x2212)));
 		if (!array_->unit().isEmpty())
 			text += u' ' + array_->unit();
 	}

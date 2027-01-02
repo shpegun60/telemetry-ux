@@ -137,7 +137,8 @@ How many digits after the point are drawn (`telemetry_qml_decimals`), over the p
 whole number in the tooltip, in the editor and in what is copied, and whole where a limit marks it and the rounding would
 hide that (`rows`); a format that a person chose first, and a device that has gone (`chosen`); a struct and an array on one
 line, in both trees (`on-one-line`); Details, with the whole number in the editor, and what was typed as it was typed
-(`details`); a Service's request and its answer (`answers`); the Batch, in its rows and beside them (`in-the-batch`).
+(`details`); a Service's request and its answer (`answers`); the Batch, in its rows and beside them (`in-the-batch`);
+the Plot's chips and *Measure*, where a difference smaller than what is drawn is there all the same (`on-the-plot`).
 `TELEMETRY_SHOTS=<folder>` keeps pictures of each.
 
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is

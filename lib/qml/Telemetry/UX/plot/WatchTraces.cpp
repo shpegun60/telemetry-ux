@@ -457,6 +457,42 @@ QString WatchTraces::unit(const QString& path) const
 	return store_->units.value(path);
 }
 
+void WatchTraces::setDecimals(const QString& path, int decimals, std::function<Drawn(double)> drawn)
+{
+	const bool says = decimals >= 0 && drawn;
+	const int was = store_->decimals.value(path).count;
+	if (says)
+		store_->decimals.insert(path, {decimals, std::move(drawn)});
+	else
+		store_->decimals.remove(path);
+	if (was != (says ? decimals : -1))
+		Q_EMIT appearanceChanged();
+}
+
+int WatchTraces::decimals(const QString& path) const
+{
+	return store_->decimals.value(path).count;
+}
+
+QString WatchTraces::drawnText(const QString& path, const QVariant& value) const
+{
+	const auto it = store_->decimals.constFind(path);
+	bool number = false;
+	const double reading = value.toDouble(&number);
+	return it == store_->decimals.cend() || !number || std::isnan(reading) ? QString{} : it->drawn(reading).text;
+}
+
+QString WatchTraces::wholeText(const QString& path, const QVariant& value) const
+{
+	const auto it = store_->decimals.constFind(path);
+	bool number = false;
+	const double reading = value.toDouble(&number);
+	if (it == store_->decimals.cend() || !number || std::isnan(reading))
+		return {};
+	const auto both = it->drawn(reading);
+	return both.text == both.whole ? QString{} : both.whole;
+}
+
 void WatchTraces::setRange(const QString& path, double low, double high, const QString& above, const QString& below,
                            const QString& outside, const QString& lowText, const QString& highText)
 {

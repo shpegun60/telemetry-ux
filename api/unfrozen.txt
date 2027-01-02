@@ -42,6 +42,9 @@ member Telemetry Telemetry/TelemetryCall 1.0 property askText: QString readonly
 member Telemetry Telemetry/TelemetryCall 1.0 signal askTextChanged()
 # How many decimals the device wants shown. Without a line of their own: RoundedTextRole of WatchlistModel, PreviewRoundedRole of
 # EndpointModel, RoundedRole and SummaryRoundedRole and setTyped() of ValueModel, RoundedRole of BatchListModel, "roundedText" of WatchRows.
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method decimals(path: QString) -> int
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method drawnText(path: QString, value: QVariant) -> QString
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method wholeText(path: QString, value: QVariant) -> QString
 qml Telemetry.UX ValueCell.qml property string rounded
 qml Telemetry.UX ValueCell.qml property var summaryRounded
 dts web/Provider.d.ts export interface PresentationAsk*

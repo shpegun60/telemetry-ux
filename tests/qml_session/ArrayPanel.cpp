@@ -121,7 +121,7 @@ std::array<Channel, 40> readBank() noexcept { return {}; }
 
 constexpr telemetry::Model model{
     telemetry::group("scope", telemetry::group("spectrum", telemetry::field<&readSpectrum>("Lines").unit("V")),
-                     telemetry::field<&readWave>("Samples").unit("V"), telemetry::field<&readFrame>("Frame")),
+                     telemetry::field<&readWave>("Samples").unit("V").decimals(2), telemetry::field<&readFrame>("Frame")),
     telemetry::group("kinds", telemetry::field<&readFlags>("Flags"), telemetry::field<&readPhases>("Phases"),
                      telemetry::field<&readMatrix>("Matrix"), telemetry::field<&readSerials>("Serials"),
                      telemetry::field<&readLong>("Long"), telemetry::field<&readVoltage>("Voltage")),
@@ -326,6 +326,24 @@ void steps()
 	CHECK(refuses("1e999 s", "1e999 is no number this can take."));
 	step.setText(QStringLiteral("  "));
 	CHECK(!step.known() && step.problem().isEmpty());
+}
+
+// The number at the cursor has as many digits after the point as the device says; what is copied has all of them.
+void atTheCursor()
+{
+	Device device;
+	Bench bench(device.listener.port());
+	bench.read("scope/Samples");
+	auto* plot = bench.item("arrayPlot");
+	int looked = 0;
+	for (int at = 1; at < 40 && looked < 8; at += 3) {
+		const auto whole = bench.array().textAt(at);
+		plot->setProperty("cursor", at);
+		const auto said = bench.view().cursorText().section(QStringLiteral(" \u00b7 "), 1).remove(QStringLiteral(" V")).replace(QChar(0x2212), QLatin1Char('-'));
+		CHECK(said.section(QLatin1Char('.'), 1).size() == 2 && std::abs(said.toDouble() - whole.toDouble()) <= 0.00501);
+		looked += whole.section(QLatin1Char('.'), 1).size() > 2;
+	}
+	CHECK(looked > 3);
 }
 
 // The peak of a known sine's spectrum stands at its frequency once the step is typed.
@@ -1033,6 +1051,7 @@ int main(int argc, char** argv)
 	    {"paths", paths},
 	    {"steps", steps},
 	    {"peak", peak},
+	    {"at-the-cursor", atTheCursor},
 	    {"kept", kept},
 	    {"sight", sight},
 	    {"paused", paused},
