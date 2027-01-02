@@ -91,8 +91,10 @@ public:
     bool current() const;
     runtime::RuntimeSchema schema() const;
     QVariantMap info(quint32 id) const;
-    // rounded: a struct's or an array's line with as many digits after the point as the device says, for the eye.
-    QString value(quint32 id, TypeId typeId, quint32 offset, bool rounded = false) const;
+    QString value(quint32 id, TypeId typeId, quint32 offset) const;
+    // A struct's or an array's line as it is drawn, with as many digits after the point as the device says; "" where
+    // that is value(). path is the value's own. May still change.
+    QString drawnLine(quint32 id, TypeId typeId, quint32 offset, const QString& path) const;
     int cachedFields() const;
     int cachedBytes() const;
     bool pending() const;

@@ -1462,14 +1462,13 @@ QVariant EndpointModel::data(const QModelIndex& index, int role) const
 		case PreviewRoundedRole: {
 			if (!row->previewOwner || row->previewRange || !impl_->previewCurrent())
 				return QString{};
-			const auto value = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset);
-			if (row->aggregate) {
-				const auto drawn = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset, true);
-				return drawn == value ? QString{} : drawn;
-			}
-			const auto& facts = impl_->limitsOf(row->path.isEmpty() ? row->name : row->path);
-			if (facts.decimals < 0 || value.isEmpty())
+			const auto& path = row->path.isEmpty() ? row->name : row->path;
+			if (row->aggregate)
+				return impl_->previews->drawnLine(row->previewFieldId, row->typeId, row->previewOffset, path);
+			const auto& facts = impl_->limitsOf(path);
+			if (facts.decimals < 0)
 				return QString{};
+			const auto value = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset);
 			const auto schema = impl_->previews->schema();
 			const auto* type = schema.type(row->typeId);
 			const auto bits = type && type->kind == TypeKind::Scalar ? value_limits::bitsOf(value, type->scalarCode) : std::nullopt;

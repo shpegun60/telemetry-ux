@@ -98,6 +98,15 @@ struct EndpointPreviews::Impl {
         return source.current && source.current() && source.schema && source.schema().valid();
     }
     runtime::RuntimeSchema schema() const { return current() ? source.schema() : runtime::RuntimeSchema{}; }
+    // A value of what was read last; none while it is not read, or names a place outside it.
+    runtime::Result<runtime::DynamicValueView> view(const runtime::RuntimeSchema& schema, quint32 id, TypeId typeId, quint32 offset) const {
+        const auto it = entries.constFind(id);
+        const auto* type = schema.type(typeId);
+        if (!schema.valid() || it == entries.cend() || !it->ready || !type || offset > quint32(it->bytes.size()) ||
+            type->wireBytes > quint32(it->bytes.size()) - offset)
+            return {};
+        return runtime::DynamicValueView::create(schema, typeId, {reinterpret_cast<const std::byte*>(it->bytes.constData()) + offset, type->wireBytes});
+    }
     int bytes() const {
         int n = 0;
         for (const auto& entry : entries) n += int(entry.bytes.size());
@@ -397,17 +406,18 @@ QVariantMap EndpointPreviews::info(quint32 id) const {
     out[QStringLiteral("hasValue")] = it->ready;
     return out;
 }
-QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset, bool rounded) const {
-    auto p = d;
-    if (!p->current()) return {};
-    const auto it = p->entries.constFind(id);
-    if (it == p->entries.cend() || !it->ready) return {};
-    const auto schema = p->schema();
-    const auto* type = schema.type(typeId);
-    if (!type || offset > quint32(it->bytes.size()) || type->wireBytes > quint32(it->bytes.size()) - offset) return {};
-    const runtime::Input bytes{reinterpret_cast<const std::byte*>(it->bytes.constData()) + offset, type->wireBytes};
-    const auto view = runtime::DynamicValueView::create(schema, typeId, bytes);
+QString EndpointPreviews::drawnLine(quint32 id, TypeId typeId, quint32 offset, const QString& path) const {
+    const auto schema = d->schema();
+    const auto view = d->view(schema, id, typeId, offset);
     if (!view) return {};
+    const auto drawn = schema_text::summaryText(schema, view.value, path, true);
+    return drawn == schema_text::summaryText(schema, view.value, path) ? QString{} : drawn;
+}
+QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset) const {
+    const auto schema = d->schema();
+    const auto view = d->view(schema, id, typeId, offset);
+    if (!view) return {};
+    const auto* type = schema.type(typeId);
     // A struct or array folded onto one line, as values.bin writes it; an
     // array of structs, which has none, by its size.
     if (type->kind == TypeKind::Struct || type->kind == TypeKind::Array) {
@@ -423,7 +433,7 @@ QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset, bool 
             if (below != QStringLiteral("?")) path = QString::fromStdString(written) + below;
             break;
         }
-        const auto summary = schema_text::summaryText(schema, view.value, path, rounded);
+        const auto summary = schema_text::summaryText(schema, view.value, path);
         return !summary.isEmpty() ? summary : tr("%1 elements").arg(type->elementCount);
     }
     return schema_text::valueText(schema, view.value).text;
