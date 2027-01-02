@@ -543,6 +543,10 @@ struct Store {
 	// The pieces of the last write, and the largest of them.
 	std::size_t pieces = 0, largest = 0;
 	bool guarded = false, ownFirstByte = false;
+	// What it says to a piece from here on, and to so many readings.
+	resource::Status refusal = resource::Status::Ok;
+	std::size_t refusesFrom = 0;
+	mutable int busy = 0;
 	// Called as a WRITE reaches the file, before its reply: the request is in flight.
 	std::function<void()> onWrite;
 
@@ -553,6 +557,10 @@ struct Store {
 
 	[[nodiscard]] resource::ReadResult read(resource::Cursor cursor, resource::Output output) const noexcept
 	{
+		if (busy > 0) {
+			--busy;
+			return {resource::Status::Busy, cursor};
+		}
 		return resource::BytesFile{bytes}.read(cursor, output);
 	}
 
@@ -560,6 +568,8 @@ struct Store {
 	{
 		if (onWrite)
 			onWrite();
+		if (refusal != resource::Status::Ok && cursor >= refusesFrom)
+			return {refusal, cursor};
 		if (cursor == 0)
 			taken = pieces = largest = 0;
 		++pieces;
@@ -1343,6 +1353,33 @@ void uploads(const QString& folder)
 	      result(row) == QStringLiteral("Not written: the device refused the content") &&
 	      DeviceBytes::matches(copyOf("/cfg/kept.bin"), QStringLiteral("/cfg/kept.bin"), held));
 	keptStore.guarded = false;
+
+	// It has no room for it, which a person can do something about; or not now, and then the same press is good a moment later. A number of a device made later is said as it is.
+	CHECK(put(copyOf("/cfg/kept.bin"), QByteArray(16, 'r')));
+	for (const auto& [number, words] : {std::pair(resource::Status::NoRoom, QStringLiteral("there is no room on the device for its 16\u00a0B")),
+	                                    std::pair(resource::Status::Busy, QStringLiteral("the device cannot do it just now, try again in a moment"))}) {
+		keptStore.refusal = number;
+		row = upload("/cfg/kept.bin", copyOf("/cfg/kept.bin"));
+		CHECK(ended(transfers, row) == State::Failed && outcome(row) == Outcome::NotWritable && result(row) == QStringLiteral("Not written: ") + words &&
+		      DeviceBytes::matches(copyOf("/cfg/kept.bin"), QStringLiteral("/cfg/kept.bin"), held));
+	}
+	keptStore.refusal = resource::Status::Ok;
+	CHECK(retried(row, false) == State::Written && outcome(row) == Outcome::Checked && keptStore.bytes[0] == std::byte{'r'});
+	// What the device writes itself just then cannot be read either: said so, and it can be asked again; while it is watched that goes by itself.
+	keptStore.busy = 1;
+	row = transfers.download(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), 16, folder + QStringLiteral("/busy.bin"));
+	CHECK(ended(transfers, row) == State::Failed && result(row) == QStringLiteral("the device cannot do it just now, try again in a moment"));
+	CHECK(retried(row, false) == State::Saved);
+	{
+		telemetry::ux::DeviceFileLive live(&session, &files, QStringLiteral("/cfg/kept.bin"));
+		live.setInterval(50);
+		keptStore.busy = 3;
+		live.setRunning(true);
+		CHECK(await([&] { return live.problem() == QStringLiteral("the device cannot give the file just now"); }) && live.running() && live.reads() == 0);
+		CHECK(await([&] { return live.reads() > 0; }) && live.problem().isEmpty() && live.running() && keptStore.busy == 0);
+		live.setRunning(false);
+		CHECK(await([&] { return !live.reading(); }));
+	}
 
 	// Another size, and a file the device does not let be written.
 	CHECK(put(copyOf("/cfg/kept.bin"), QByteArray(15, 'g')));
@@ -5203,7 +5240,7 @@ int main(int argc, char** argv)
 		namespace words = telemetry::ux::file_status_words;
 		const QRegularExpression plain(QStringLiteral("^[a-z][a-z ',-]*[a-z]$"));
 		QSet<QString> terms;
-		for (unsigned code = 0; code <= static_cast<unsigned>(resource::Status::InternalError); ++code) {
+		for (unsigned code = 0; code <= static_cast<unsigned>(resource::Status::Busy); ++code) {
 			const auto status = static_cast<resource::Status>(code);
 			const auto why = words::why(status);
 			const auto term = words::term(status);
@@ -5215,7 +5252,7 @@ int main(int argc, char** argv)
 			      term.endsWith(QStringLiteral(" (%1)").arg(code)) && !terms.contains(term));
 			terms.insert(term);
 		}
-		CHECK(words::why(resource::Status(40)) == QStringLiteral("the device refused it") &&
+		CHECK(words::why(resource::Status(40)) == QStringLiteral("the device reported an error this program does not know (number 40)") &&
 		      words::term(resource::Status(40)) == QStringLiteral("resource 40"));
 		telemetry::ux::Wording::showTerms(true);
 		CHECK(words::said(resource::Status::InvalidFile) == QStringLiteral("the device has no such file [resource InvalidFile (1)]"));

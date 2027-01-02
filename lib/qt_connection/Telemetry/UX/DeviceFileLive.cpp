@@ -258,6 +258,7 @@ void DeviceFileLive::poll()
 		return;
 	const auto state = job_->reader->state();
 	const auto status = job_->reader->clientStatus();
+	const auto said = job_->reader->deviceStatus();
 	auto bytes = std::move(job_->bytes);
 	job_.reset();
 	endedMs_ = clock_.elapsed();
@@ -275,8 +276,12 @@ void DeviceFileLive::poll()
 			break;
 		case files::ReadState::Cancelled:
 			break;
-		// The device says no: asking again at every period would not change it.
+		// The device says no: asking again at every period would not change it, unless it says not now.
 		case files::ReadState::Refused:
+			if (said == resource::Status::Busy) {
+				problem_ = tr("the device cannot give the file just now");
+				break;
+			}
 			stopBecause(tr("the device refused to read the file"));
 			return;
 		case files::ReadState::NotReadable:

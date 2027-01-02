@@ -413,10 +413,10 @@ QString operationText(const ins::OperationResult& result)
 	    .arg(result.endpointStatus);
 }
 
-// Answered, and still nobody knows whether it was done (the router's 6 to 8).
+// Answered, and still nobody knows whether it was done (the router's 6 to 8, and a number without a name here).
 bool answeredInDoubt(const ins::OperationResult& result)
 {
-	return result.status == cl::Status::Ok && status_words::mayHaveRun(result.operation, result.dispatch);
+	return result.status == cl::Status::Ok && status_words::mayHaveRun(result.operation, result.dispatch, result.endpointStatus);
 }
 
 // What became of an operation that did not succeed: turned down by the

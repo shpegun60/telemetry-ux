@@ -52,11 +52,8 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 }
 // Whether a write or a call the router answered so may have been done all the same: it says that it had too
 // little room, or an internal error, also when the setter, the Command or the Service has run and its answer
-// could not be made. May still change.
-[[nodiscard]] inline bool mayHaveRun(client::Operation operation, std::uint8_t dispatch)
-{
-	return !client::isReadOnly(operation) && dispatch >= 6 && dispatch <= 8;
-}
+// could not be made. Nor does anybody know it of a number without a name here. May still change.
+[[nodiscard]] bool mayHaveRun(client::Operation operation, std::uint8_t dispatch, std::uint8_t endpoint = 0);
 // Whether a request turned away with this status only came too early: the
 // session is in the middle of its work, or its queue has no place, or no room
 // for so many bytes, just then. Asked again in a moment it is taken; nothing is

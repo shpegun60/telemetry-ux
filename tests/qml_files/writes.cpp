@@ -181,7 +181,7 @@ void writeCut()
 			const char* const after = refusedAtOnce ? "failed" : how == Wrong::LosesSave || how == Wrong::LosesReadBack ? "unchecked" : how == Wrong::Full ? "unkept" : "partial";
 			{
 				CHECK(p.troubles().size() == 1 && said.startsWith(QStringLiteral("plan.csv: ")) && said.contains(QStringLiteral(". Store (127.0.0.1:%1), ").arg(p.address.port())));
-				CHECK(how == Wrong::LosesSave || how == Wrong::LosesReadBack ? said.contains(QStringLiteral("not checked")) : refusedAtOnce ? said.contains(QStringLiteral("Not written")) : how == Wrong::Full ? said.contains(QStringLiteral("may be lost when the device restarts")) : said.contains(QStringLiteral("part old, part new")));
+				CHECK(how == Wrong::LosesSave || how == Wrong::LosesReadBack ? said.contains(QStringLiteral("not checked")) : refusedAtOnce ? said.contains(QStringLiteral("Not written")) : how == Wrong::Full ? said.contains(QStringLiteral("may be lost when the device restarts: there is no room on the device")) : how == Wrong::RefusesLater ? said.contains(QStringLiteral(": there is no room on the device for the rest. The device's plan.csv may now be part old, part new")) : said.contains(QStringLiteral("part old, part new")));
 			}
 			// Whoever waits for the end of it hears that it was none.
 			CHECK(p.ended.size() > 0 && p.ended.last().startsWith(plan + QStringLiteral(": ")) && p.ended.last().size() > plan.size() + 10);

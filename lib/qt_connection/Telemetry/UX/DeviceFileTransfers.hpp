@@ -347,7 +347,8 @@ public:
 	// the first `false` ends it as `late`, for somebody else has the line now. So does lookMostMs, and a piece that would take longer than lookPieceMs, by the pace of the last one, `before`
 	// being the pace of the same file before: whoever begins meanwhile waits for the piece that is on its way. How large that is says the device. Without `free` a person waits for it: as
 	// a download then. `size` is how much it reckons with, and no more is read. A row that begins stops it. `done` hears once how it ended, and destroys nothing of this model. False where
-	// there is no such file now, or a row runs, or another is read so. May still change.
+	// there is no such file now, or a row runs, or another is read so. A device that says not now is asked again twice a second while nobody waits, and ends it as `late` when the time is over.
+	// May still change.
 	static constexpr qint64 lookPieceMs = 300;
 	static constexpr qint64 lookMostMs = 10000;
 	struct Look {

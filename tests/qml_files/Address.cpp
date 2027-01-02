@@ -253,6 +253,7 @@ using files::Wrong;
 struct Trouble {
 	Wrong next = Wrong::Nothing;
 	std::atomic<qint64> written = 0;
+	std::atomic<int> busy = 0;
 	std::function<void()> cut;
 
 	bool is(Wrong how) { return next == how && (next = Wrong::Nothing, true); }
@@ -270,6 +271,10 @@ struct Held {
 	{
 		if (cursor > resource::Cursor(bytes.size()))
 			return {resource::Status::InvalidCursor, cursor};
+		if (trouble && trouble->busy > 0) {
+			--trouble->busy;
+			return {resource::Status::Busy, cursor};
+		}
 		if (broken && cursor >= resource::Cursor(bytes.size()) / 3)
 			return {resource::Status::InternalError, cursor};
 		const auto n = std::min<std::size_t>(out.size(), std::size_t(bytes.size()) - std::size_t(cursor));
@@ -287,7 +292,7 @@ struct Held {
 		if (piece == 1 && trouble->is(Wrong::RefusesFirst))
 			return {resource::Status::InvalidData, cursor};
 		if (piece == 3 && trouble->is(Wrong::RefusesLater))
-			return {resource::Status::InternalError, cursor};
+			return {resource::Status::NoRoom, cursor};
 		deaf = piece == 1 ? trouble->is(Wrong::Ignores) : deaf;
 		if (!deaf)
 			std::memcpy(bytes.data() + cursor, in.data(), in.size());
@@ -305,7 +310,7 @@ struct Kept : Held {
 	resource::SaveResult save(resource::Cursor cursor) noexcept
 	{
 		if (trouble->is(Wrong::Full))
-			return {resource::Status::InternalError, cursor};
+			return {resource::Status::NoRoom, cursor};
 		kept = bytes;
 		if (trouble->is(Wrong::LosesSave))
 			trouble->cut();
@@ -505,6 +510,16 @@ void files::Address::change(Who who, const QString& path, char to)
 void files::Address::breaks(const QString& path)
 {
 	QMetaObject::invokeMethod(&impl_->there, [&] { impl_->of(path == otherPlan || impl_->target == impl_->of(Who::TwoPlans).port ? Who::TwoPlans : path == plan || impl_->target == impl_->of(Who::Store).port ? Who::Store : Who::Kitchen).breaks(path); }, Qt::BlockingQueuedConnection);
+}
+
+void files::Address::busy(int answers)
+{
+	impl_->trouble.busy = answers;
+}
+
+int files::Address::busy() const
+{
+	return impl_->trouble.busy;
 }
 
 void files::Address::cut()

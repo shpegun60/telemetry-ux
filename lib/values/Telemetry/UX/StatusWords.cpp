@@ -15,6 +15,9 @@ struct Entry {
 	const char* name;  // the protocol's name, never translated
 };
 
+// Of a device made later than this program: the number is all there is to say of it.
+constexpr Entry unknownNumber{QT_TRANSLATE_NOOP("StatusWords", "the device reported an error this program does not know (number %1)"), nullptr};
+
 QString translated(const char* text)
 {
 	return text && *text ? QCoreApplication::translate("StatusWords", text) : QString();
@@ -66,7 +69,6 @@ Entry clientEntry(client::Status status)
 	return {QT_TRANSLATE_NOOP("StatusWords", "the request did not complete"), nullptr};
 }
 
-constexpr const char* refused = QT_TRANSLATE_NOOP("StatusWords", "the device refused it");
 constexpr const char* notFound = QT_TRANSLATE_NOOP("StatusWords", "the device does not have it");
 constexpr const char* unavailable = QT_TRANSLATE_NOOP("StatusWords", "it is unavailable on the device");
 constexpr const char* busy = QT_TRANSLATE_NOOP("StatusWords", "the device was busy");
@@ -91,7 +93,7 @@ Entry dispatchEntry(std::uint8_t code)
 		case 9:
 			return {unavailable, "Unavailable"};
 		default:
-			return {refused, nullptr};
+			return unknownNumber;
 	}
 }
 
@@ -147,12 +149,19 @@ Entry endpointEntry(client::Operation operation, std::uint8_t code)
 			break;
 		case client::Operation::Batch:
 		case client::Operation::Resource:
-			// No endpoint of their own: 0 is no refusal, any other code an unnamed one.
+			// No endpoint of their own: 0 is no refusal, any other code one without a name.
 			if (code == 0)
 				return {"", "Ok"};
 			break;
 	}
-	return {refused, nullptr};
+	return unknownNumber;
+}
+
+// What the device said in words; its number where it has none here.
+QString answered(const Entry& entry, std::uint8_t code)
+{
+	const auto words = translated(entry.words);
+	return entry.name ? words : words.arg(code);
 }
 
 const char* operationName(client::Operation operation)
@@ -201,7 +210,14 @@ QString said(client::Status status)
 
 QString why(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
 {
-	return dispatchCode != 0 ? translated(dispatchEntry(dispatchCode).words) : translated(endpointEntry(operation, endpointCode).words);
+	return dispatchCode != 0 ? answered(dispatchEntry(dispatchCode), dispatchCode) : answered(endpointEntry(operation, endpointCode), endpointCode);
+}
+
+bool mayHaveRun(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	if (client::isReadOnly(operation))
+		return false;
+	return (dispatchCode >= 6 && dispatchCode <= 8) || !(dispatchCode != 0 ? dispatchEntry(dispatchCode) : endpointEntry(operation, endpointCode)).name;
 }
 
 QString term(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
@@ -247,7 +263,7 @@ NotDone notDone(client::Status status, client::Operation operation, std::uint8_t
 	const auto tr = [](const char* words) { return QCoreApplication::translate("StatusWords", words); };
 	const auto name = term(status, operation, dispatchCode, endpointCode);
 	const bool answered = status == client::Status::Ok;
-	if (status == client::Status::OutcomeUnknown || (answered && mayHaveRun(operation, dispatchCode))) {
+	if (status == client::Status::OutcomeUnknown || (answered && mayHaveRun(operation, dispatchCode, endpointCode))) {
 		// 7 means "to run it" only when it has not run.
 		const auto what = !answered           ? tr("the reply was lost")
 		                  : dispatchCode == 7 ? tr("the device had too little memory for it")

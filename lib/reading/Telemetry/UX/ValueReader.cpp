@@ -42,6 +42,7 @@ QString failureOf(const WatchFrame& frame, const WatchFrameRow& row)
 	const auto item = frame.operation == WatchOperation::ReadMany ? Item(row.itemStatus) : Item::Ok;
 	return item == Item::Unavailable ? said("The device has no value of it now.")
 	       : item == Item::ReadError ? said("The device could not read it.")
+	       : item > Item::ReadError  ? said("The device reported an error this program does not know (number %1).").arg(row.itemStatus)
 	                                 : said("The device gave no value.");
 }
 

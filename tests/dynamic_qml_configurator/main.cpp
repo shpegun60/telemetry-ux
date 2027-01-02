@@ -2855,20 +2855,22 @@ static void statusWordsTable()
 	}
 	CHECK(words::why(Status::Timeout) == QStringLiteral("the device did not answer in time"));
 	// The device's refusals: the router's, then each operation's own codes.
+	// One that has no name here ends with its number.
 	for (unsigned code = 0; code < 16; ++code) {
+		const auto shape = [&](QString why) { return plain.match(why.remove(QStringLiteral(" (number %1)").arg(code))).hasMatch(); };
 		for (const auto operation : {Operation::FieldWrite, Operation::Command, Operation::Service, Operation::FieldRead,
 		                             Operation::ReadMany, Operation::Batch, Operation::Resource}) {
 			const auto why = words::why(operation, 0, std::uint8_t(code));
 			const auto term = words::term(operation, 0, std::uint8_t(code));
 			const bool success = code == 0 || (operation == Operation::Command && code == 1);
-			const bool shaped = success ? why.isEmpty() && term.isEmpty() : plain.match(why).hasMatch() && !term.isEmpty();
+			const bool shaped = success ? why.isEmpty() && term.isEmpty() : shape(why) && !term.isEmpty();
 			if (!shaped)
 				std::fprintf(stderr, "operation %u code %u: \"%s\" [%s]\n", unsigned(operation), code, qPrintable(why),
 				             qPrintable(term));
 			CHECK(shaped);
 		}
 		const auto why = words::why(Operation::FieldWrite, std::uint8_t(code), 0);
-		CHECK(code == 0 ? why.isEmpty() : plain.match(why).hasMatch());
+		CHECK(code == 0 ? why.isEmpty() : shape(why));
 	}
 	CHECK(words::why(Operation::FieldWrite, 0, 3) == QStringLiteral("the device does not take this value") &&
 	      words::term(Operation::FieldWrite, 0, 3) == QStringLiteral("FieldWrite InvalidValue (3)"));
@@ -2876,9 +2878,12 @@ static void statusWordsTable()
 	      words::term(Operation::Command, 0, 6) == QStringLiteral("Command Busy (6)"));
 	CHECK(words::why(Operation::Service, 4, 1) == QStringLiteral("the device does not have it") &&
 	      words::term(Operation::Service, 4, 1) == QStringLiteral("dispatch NotFound (4)"));
-	CHECK(words::why(Operation::Service, 12, 0) == QStringLiteral("the device refused it") &&
+	// Of a device made later: the number, and of a write or a call nobody knows whether it was done.
+	CHECK(words::mayHaveRun(Operation::Service, 12, 0) && words::mayHaveRun(Operation::FieldWrite, 0, 40) && !words::mayHaveRun(Operation::FieldRead, 12, 0) &&
+	      !words::mayHaveRun(Operation::FieldWrite, 0, 3) && !words::mayHaveRun(Operation::Command, 4, 0));
+	CHECK(words::why(Operation::Service, 12, 0) == QStringLiteral("the device reported an error this program does not know (number 12)") &&
 	      words::term(Operation::Service, 12, 0) == QStringLiteral("dispatch 12"));
-	CHECK(words::why(Operation::FieldWrite, 0, 40) == QStringLiteral("the device refused it") &&
+	CHECK(words::why(Operation::FieldWrite, 0, 40) == QStringLiteral("the device reported an error this program does not know (number 40)") &&
 	      words::term(Operation::FieldWrite, 0, 40) == QStringLiteral("FieldWrite 40"));
 	// The client's status before the device's.
 	CHECK(words::why(Status::Timeout, Operation::FieldWrite, 0, 3) == words::why(Status::Timeout));
