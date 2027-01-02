@@ -69,7 +69,8 @@ Read readNow(const QString& path, bool known)
 	}
 }
 // What turns the text after it round, or holds it in a direction until it is closed: a number beside the name, the ID for one,
-// would stand the other way about. A mark that is a letter's own direction (U+200E, U+200F, U+061C) does not.
+// would stand the other way about, and the rest of the line with it. A mark that is a letter's own direction (U+200E,
+// U+200F, U+061C) turns no more than such a letter does: withSign() has both.
 bool isTurning(QChar each)
 {
 	return (each >= QChar(0x202A) && each <= QChar(0x202E)) || (each >= QChar(0x2066) && each <= QChar(0x2069));
@@ -297,6 +298,18 @@ QString DeviceNames::signOf(const QString& id, const QStringList& others) const
 	return std::any_of(others.cbegin(), others.cend(), alike) || std::any_of(names_.keyBegin(), names_.keyEnd(), alike) ? id : sign;
 }
 
+QString DeviceNames::withSign(const QString& name, const QString& sign)
+{
+	if (sign.isEmpty() || name.isEmpty())
+		return name + sign;
+	const auto letters = name.toUcs4();
+	const bool leftwards = std::any_of(letters.cbegin(), letters.cend(), [](uint each) {
+		const auto way = QChar::direction(each);
+		return way == QChar::DirR || way == QChar::DirAL;
+	});
+	return name + (leftwards ? QStringLiteral("\u200E ") : QStringLiteral(" ")) + sign;
+}
+
 bool DeviceNames::isShared(const QString& id, const QString& name) const
 {
 	readOnce();
@@ -326,7 +339,7 @@ QStringList DeviceNames::calledAll(const QVariantList& devices) const
 		const bool twin = !said.id.isEmpty() && !name.isEmpty() &&
 		                  (isShared(said.id, name) || std::any_of(all.cbegin(), all.cend(), [&](const One& other) { return !other.said.id.isEmpty() && other.said.id != said.id && other.said.shown() == name; }));
 		out << (name.isEmpty() && !said.id.isEmpty()              ? signOf(said.id, ids)
-		        : twin || (known && !said.sign().isEmpty()) ? name + QLatin1Char(' ') + signOf(said.id, ids)
+		        : twin || (known && !said.sign().isEmpty()) ? withSign(name, signOf(said.id, ids))
 		                                                       : name);
 	}
 	return out;
@@ -340,6 +353,11 @@ QString DeviceSaid::shown() const
 	// Its own may have anything in it; what stands beside it reads the right way all the same.
 	auto own = name;
 	return own.removeIf(isTurning);
+}
+
+QString DeviceSaid::told() const
+{
+	return DeviceNames::withSign(words(), sign());
 }
 
 QString DeviceSaid::sign() const
