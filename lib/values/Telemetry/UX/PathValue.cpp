@@ -157,6 +157,8 @@ ShownValue shown(const PathValue& of, const WatchValueBits& value)
 	const bool holds = value_limits::floating(of.scalar) ? std::isfinite(number) : std::abs(number) <= exact;
 	if (holds)
 		out.value = number;
+	if (!of.type.enumeration)
+		out.rounded = value_limits::rounded(of.facts, bits, of.scalar);
 	out.outOfRange = !of.type.enumeration && of.facts.range &&
 	                 value_limits::beyond(of.facts, bits) != value_limits::Beyond::Within;
 	return out;

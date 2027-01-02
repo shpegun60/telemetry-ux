@@ -148,15 +148,27 @@ QDateTime TelemetryArray::readAt() const
 	return state_.readAt;
 }
 
-QString TelemetryArray::textAt(int index) const
+std::optional<std::uint64_t> TelemetryArray::bitsAt(int index) const
 {
 	const auto width = qsizetype(state_.width);
 	if (index < 0 || index >= count() || width <= 0 || (index + 1) * width > state_.bytes.size())
-		return {};
+		return std::nullopt;
 	std::uint64_t bits = 0;
 	for (qsizetype byte = 0; byte < width; ++byte)
 		bits |= std::uint64_t(static_cast<unsigned char>(state_.bytes[index * width + byte])) << (8 * byte);
-	return value_limits::numberText(bits, state_.code);
+	return bits;
+}
+
+QString TelemetryArray::textAt(int index) const
+{
+	const auto bits = bitsAt(index);
+	return bits ? value_limits::numberText(*bits, state_.code) : QString{};
+}
+
+QString TelemetryArray::drawnAt(int index) const
+{
+	const auto bits = state_.drawn ? bitsAt(index) : std::nullopt;
+	return bits ? state_.drawn(*bits) : QString{};
 }
 
 bool TelemetryArray::available() const

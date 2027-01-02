@@ -258,7 +258,7 @@ QString LostChanges::repeatWords(const QList<std::pair<int, QString>>& changes) 
 			if (each == at->changes.cend())
 				continue;
 			if (lines.isEmpty())
-				one = TelemetryLog::tr("%1 was sent to %2 at %3 and had no reply: it may have run already. Send it again?")
+				one = TelemetryLog::tr("%1 was sent to %2 at %3 and had no reply: it may have run already.")
 				          .arg(lineOf(*each), whose(*at), when(at->at));
 			lines << TelemetryLog::tr("%1, sent to %2 at %3").arg(lineOf(*each), whose(*at), when(at->at));
 			break;
@@ -272,7 +272,6 @@ QString LostChanges::repeatWords(const QList<std::pair<int, QString>>& changes) 
 		lines << TelemetryLog::tr("and %L1 more").arg(more);
 	}
 	lines.prepend(TelemetryLog::tr("These were sent and had no reply, so they may have run already:"));
-	lines << TelemetryLog::tr("Send them again?");
 	return lines.join(QLatin1Char('\n'));
 }
 

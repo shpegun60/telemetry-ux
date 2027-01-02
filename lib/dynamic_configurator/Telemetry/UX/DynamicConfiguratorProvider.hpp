@@ -219,12 +219,20 @@ public:
 	// that end in the question to ask first ("Items 33-64 may already have
 	// run on the device. Send them again?"); empty when nothing would be.
 	QString batchRepeatWords(int row) const;
+	// The one question before the Batch is sent from this item on, or whole with -1: { title, text,
+	// reason, device, on, goes }, as BatchList::question() has it; empty when nothing is to be asked. executeBatch() and
+	// executeBatchFrom() ask nobody. May still change.
+	QVariantMap batchQuestion(int row) const;
 	// The same of the selected Command or Service, answered by this device in doubt the last time or
 	// not at all. Of those without an answer a TelemetrySession keeps account (its log's Problems).
 	// May still change.
 	QString callRepeatWords() const;
+	// The one question before the selected Command or Service is sent: { title, text, reason, device, on, goes }, as
+	// CallActions::question() has it; empty when nothing is to be asked. executeCommand() and
+	// callService() ask nobody. May still change.
+	QVariantMap callQuestion() const;
 	// Who keeps the account: words that name every one of these changes (1 a Field, 2 a Command, 3 a
-	// Service, and its path) that may have run on this device already, and end in the question; ""
+	// Service, and its path) that may have run on this device already, without a question; ""
 	// when none has. May still change.
 	void setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words);
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a

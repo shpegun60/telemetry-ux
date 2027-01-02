@@ -31,7 +31,9 @@ class BatchList : public PanelFacet {
 	// words after a run; made from the status when missing), notSent (bool),
 	// uid (a string that names the item for as long as it lives, to keep what
 	// is open in it) and transfer (its transfer's number, where the Batch has
-	// several).
+	// several). value, valueUnit and rounded: what a read brought, its unit, and
+	// the value as it is drawn, with as many digits after the point as the device
+	// says ("" where that is value; may still change).
 	Q_PROPERTY(QAbstractItemModel* items READ items NOTIFY changed)
 	Q_PROPERTY(int count READ count NOTIFY changed)
 	// The current item's row, -1 for none.
@@ -102,6 +104,17 @@ public:
 	{
 		Q_UNUSED(row)
 		return {};
+	}
+	// The one question before the Batch is sent from row on, or whole with -1, for whatever there is to ask: a Command or
+	// a Service in it that the device wants a person asked about, or one that may have run already. Asked before it
+	// starts and never in the middle of it. As CallActions::question(): { title, text, reason, device, on, goes }, where goes
+	// is every item that would be sent, in its order and with its values, and not the number that it stands at; empty when
+	// the panel sends at once. execute() and executeFrom() ask nobody. A backend that has repeatWords() alone is asked with
+	// those. May still change.
+	Q_INVOKABLE virtual QVariantMap question(int row) const
+	{
+		const auto words = repeatWords(row);
+		return words.isEmpty() ? QVariantMap{} : QVariantMap{{QStringLiteral("reason"), words}};
 	}
 	Q_INVOKABLE virtual bool remove(int row)
 	{

@@ -141,7 +141,13 @@ public:
 		RangeTextRole,
 		DefaultShortRole,
 		DefaultWordsRole,
-		DefaultTextRole
+		DefaultTextRole,
+		// shownText as it is drawn, with as many digits after the point as the
+		// device says: "230.1" of 230.1234. "" where shownText is: the device
+		// says nothing of it, a number format was chosen for the row or for all,
+		// the rounding would hide that the value is outside its range, or the
+		// device reads back otherwise than was written. May still change.
+		RoundedTextRole
 	};
 	Q_ENUM(Role)
 	static constexpr int maxRows = watchlistRowLimit;
@@ -314,6 +320,8 @@ private:
 		// descriptor gave): what an unbound row keeps, since nothing of the
 		// descriptor stays.
 		QString typeLabel;
+		// And its last value as it was drawn.
+		QString rounded;
 		TypeId type = 0;
 		quint32 others = 0;
 		WatchEntry::Kind kind = WatchEntry::Kind::Members;
@@ -336,6 +344,7 @@ private:
 	};
 	// The row's value in its format, word and code apart.
 	watch_format::Parts partsOf(const Row& row) const;
+	[[nodiscard]] QString roundedOf(const Row& row) const;
 	Row makeRow(const WatchEntry& entry);
 	bool insertable(const QVector<WatchEntry>& entries) const;
 

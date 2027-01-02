@@ -9,6 +9,7 @@
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
+#include <QtGui/QStyleHints>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
@@ -158,6 +159,9 @@ import Telemetry.UX
 	void click(const char* name) const
 	{
 		checks::calm(window);
+		// A question takes no press for as long as a double click takes.
+		if (qstrncmp(name, "filesQuestion", 13) == 0)
+			QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
 		press(item(name));
 	}
 	void key(Qt::Key key, Qt::KeyboardModifiers with = {}) const

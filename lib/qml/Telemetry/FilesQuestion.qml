@@ -7,9 +7,10 @@ import Telemetry
 import Telemetry.UX
 import "FilesPanels.js" as Panels
 
-Dialog {
+QuestionDialog {
     id: dialog
     objectName: "filesQuestion"
+    cancelButton: cancel
     property TelemetryFiles files: null
     // This panel is the one that asks.
     property bool asks: false
@@ -20,9 +21,8 @@ Dialog {
 
     QtObject {
         id: own
-        // What is asked, kept while the window goes; and whether it waited behind another.
+        // What is asked, kept while the window goes.
         property var it: ({})
-        property bool following: false
         // The file that something else than Cancel was pressed for, until it is on its way or has ended.
         property string pressed: ""
         readonly property bool several: it.what === "files"
@@ -88,8 +88,6 @@ Dialog {
         }
         function sizeOf(bytes) { return dialog.files ? dialog.files.list.formatSize(bytes) : "" }
         function press(how, opens) {
-            if (settling.running)
-                return
             const files = dialog.files, path = it.path
             answer(opens ? TelemetryFiles.Cancel : how)
             if (opens)
@@ -100,7 +98,6 @@ Dialog {
             dialog.close()
             pressed = how === TelemetryFiles.Cancel || several ? "" : it.path
             dialog.files.answer(number, how)
-            following = dialog.files.question.number !== undefined
         }
     }
     onAsksChanged: asking.start()
@@ -133,24 +130,8 @@ Dialog {
         function onAsked() { own.look() }
     }
 
-    parent: Overlay.overlay
-    anchors.centerIn: parent
     width: Math.max(264, Math.min(33 * Type.bodyPixels, (parent ? parent.width : 440) - 2 * Type.groupSpacing))
-    modal: true
     title: own.title
-    // The next question opens where the last one stood, with its buttons under the pointer: the second press of a double
-    // click is not its answer.
-    Timer { id: settling; interval: Application.styleHints.mouseDoubleClickInterval }
-    onAboutToShow: {
-        if (own.following)
-            settling.restart()
-        own.following = false
-    }
-    onOpened: {
-        cancel.forceActiveFocus(Qt.TabFocusReason)
-        // The second time it has them already, as far as it knows: its ring is to be seen all the same.
-        cancel.focusReason = Qt.TabFocusReason
-    }
     onRejected: own.answer(TelemetryFiles.Cancel)
 
     contentItem: ColumnLayout {
@@ -255,6 +236,7 @@ Dialog {
                     highlighted: modelData.safe
                     enabled: !own.writes || modelData.opens === true || !own.held(modelData.how)
                     onClicked: own.press(modelData.how, modelData.opens === true)
+                    Component.onCompleted: dialog.byKeys(this)
                 }
             }
             Button {
@@ -262,7 +244,8 @@ Dialog {
                 objectName: "filesQuestionCancel"
                 // The write is past; this only puts the window away.
                 text: own.writes && ["partial", "unchecked", "unkept", "differs"].includes(write.after) ? qsTr("Close") : qsTr("Cancel")
-                onClicked: if (!settling.running) dialog.reject()
+                onClicked: dialog.reject()
+                Component.onCompleted: dialog.byKeys(this)
             }
         }
     }

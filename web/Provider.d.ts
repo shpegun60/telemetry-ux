@@ -13,8 +13,15 @@ export interface PresentationLimits {
 	readonly depth?: number;
 	readonly wireBytes?: number;
 }
+/** What the device wants a person asked before a Command or a Service is sent. May still change. */
+export interface PresentationAsk {
+	/** The device's own sentence; empty where it has none, and the person is asked all the same. */
+	readonly text: string;
+}
 export interface PresentationEndpoint {
 	readonly presentation?: PresentationHints;
+	/** The mounted views ask before they call execute(), call() or executeBatch(); these ask nobody. May still change. */
+	readonly ask?: PresentationAsk;
 	readonly key: string;
 	readonly category: 1|2|3;
 	readonly id: number;
@@ -48,6 +55,9 @@ export interface PresentationState {
 	readonly busy: boolean;
 	readonly writesEnabled: boolean;
 	readonly revision: number;
+	/** Another number each time the values that go with execute() or call() are set: after a question goes exactly what was
+	 *  asked about, or nothing. Without it every change of revision is taken for one of them. May still change. */
+	readonly requestRevision?: number;
 	readonly hasValue: boolean;
 	readonly hasDraft: boolean;
 	readonly hasResponse: boolean;
@@ -163,6 +173,10 @@ export interface PresentationBatchItem {
 	readonly name: string;
 	readonly catalog: string;
 	readonly operation: BatchOperation;
+	/** Another number each time its values are set, as the state has one. May still change. */
+	readonly requestRevision?: number;
+	/** May still change. */
+	readonly ask?: PresentationAsk;
 	readonly status: string;
 	readonly outcome?: PresentationOutcome;
 }

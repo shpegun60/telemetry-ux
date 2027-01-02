@@ -14,6 +14,7 @@
 #include <QtCore/QVariant>
 #include <QtQml/qqmlregistration.h>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -122,6 +123,18 @@ public:
 	// difference and its Measure row; empty where it declares none.
 	void setUnit(const QString& path, const QString& unit);
 	Q_INVOKABLE QString unit(const QString& path) const;
+	// With how many digits after the point its device wants a reading shown, -1 where
+	// it does not say, and the two texts a reading has then: the one that is drawn,
+	// "230.1", and all of it, "230.1234", for the tooltip. May still change.
+	struct Drawn {
+		QString text, whole;
+	};
+	void setDecimals(const QString& path, int decimals, std::function<Drawn(double)> drawn = {});
+	Q_INVOKABLE int decimals(const QString& path) const;
+	// "" where the device says nothing of decimals, or value is no number.
+	Q_INVOKABLE QString drawnText(const QString& path, const QVariant& value) const;
+	// "" where the text that is drawn is all of it.
+	Q_INVOKABLE QString wholeText(const QString& path, const QVariant& value) const;
 	// The range its device declares for a value (VL-1), for the chip that
 	// marks a reading past it (VL-3f): the bounds as numbers and the words
 	// for a reading above, below or outside (NaN) it, and the bounds as the
@@ -439,6 +452,11 @@ private:
 		QHash<QString, bool> categorical;
 		QHash<QString, QHash<qint64, QString>> states;
 		QHash<QString, QString> units;
+		struct Decimals {
+			int count = -1;
+			std::function<Drawn(double)> drawn;
+		};
+		QHash<QString, Decimals> decimals;
 		struct Range {
 			double low = 0, high = 0;
 			QString above, below, outside;

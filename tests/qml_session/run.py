@@ -49,6 +49,10 @@ with Installed(__doc__) as check:
     check.run_scenarios('check', 'telemetry_qml_kept_details', 'Kept details', 490)
     # What was sent and not answered: in Problems until it is settled, and asked about before it goes again.
     check.run_check('check', 'telemetry_qml_unanswered', 'Unanswered', 100)
+    # What the device wants a person asked about, before it is sent from a panel.
+    check.run_check('check', 'telemetry_qml_asked', 'Asked', 950)
+    # How many digits after the point the panels draw.
+    check.run_check('check', 'telemetry_qml_decimals', 'Decimals', 340)
     # What a device is called, and the list of names that all programs of a person share.
     check.run_scenarios('check', 'telemetry_device_names', 'Device names', 700, timeout=400)
     # The arrays' pictures, and what sends an array to them.

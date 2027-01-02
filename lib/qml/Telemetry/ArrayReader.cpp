@@ -212,6 +212,12 @@ bool ArrayReader::known(const QString& path, Entry& entry, const Storage& storag
 	entry.state.unit = facts.unit;
 	entry.state.low = facts.range ? QVariant(value_limits::numberOf(facts.low, facts.number)) : QVariant{};
 	entry.state.high = facts.range ? QVariant(value_limits::numberOf(facts.high, facts.number)) : QVariant{};
+	entry.state.drawn = {};
+	if (const auto* number = schema.type(type->relatedTypeId); facts.decimals >= 0 && number)
+		entry.state.drawn = [facts, code = number->scalarCode](std::uint64_t bits) {
+			const auto text = value_limits::rounded(facts, bits, code);
+			return text.isEmpty() ? value_limits::numberText(bits, code) : text;
+		};
 	entry.type = type->id;
 	return true;
 }

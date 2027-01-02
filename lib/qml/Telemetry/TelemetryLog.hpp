@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  *
  *   TelemetryLogPanel { log: dev.log }
- *   Button { text: "Start"; onClicked: { pump.execute(); dev.log.add("Started by hand") } }
+ *   Button { text: "Note"; onClicked: dev.log.add("The pump was refilled by hand") }
  *
  *   session->log()->error("The pump runs dry", "Pump");     // C++, from any thread
  *

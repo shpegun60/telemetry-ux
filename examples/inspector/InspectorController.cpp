@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "InspectorController.hpp"
+#include <Telemetry/UX/DeviceNames.hpp>
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include "DemoPeer.hpp"
 #include <integration/qt/ConnectionSession.hpp>
@@ -206,6 +207,7 @@ public:
 	QString serviceOutcomeText() const override { return c_->serviceOutcome(); }
 	bool executeCommand() override { return c_->executeCommand(); }
 	bool callService() override { return c_->callService(); }
+	QVariantMap question() const override { return c_->callQuestion(); }
 
 private:
 	InspectorController* c_;
@@ -1304,6 +1306,28 @@ bool InspectorController::apply()
 	updating_ = false;
 	Q_EMIT stateChanged();
 	return true;
+}
+
+// Where the device wants a person asked. This program does not read what a device is called, so it names none.
+QVariantMap InspectorController::callQuestion() const
+{
+	if (!canExecute() && !canCallService())
+		return {};
+	const auto path = selection_.toUtf8();
+	const auto found = state_->schema.askBefore(std::string_view(path.constData(), std::size_t(path.size())));
+	if (!found || !found.value)
+		return {};
+	const auto sentence = QString::fromUtf8(found.value.text.data(), qsizetype(found.value.text.size()));
+	// What goes with it, and over which connection: the panel sends it after Run only when both are the same still.
+	QStringList values;
+	const auto texts = values_.texts();
+	for (auto at = texts.begin(); at != texts.end(); ++at)
+		values << at.key() + QLatin1Char('=') + at.value();
+	values.sort();
+	return {{QStringLiteral("title"), tr("Run %1?").arg(selection_)},
+	        {QStringLiteral("text"), sentence.isEmpty() ? tr("The device wants this confirmed first.") : telemetry::ux::DeviceNames::straight(sentence)},
+	        {QStringLiteral("on"), QString::number(state_->inspector.session())},
+	        {QStringLiteral("goes"), selection_ + QLatin1Char('\n') + values.join(QLatin1Char('\n'))}};
 }
 
 bool InspectorController::executeCommand()

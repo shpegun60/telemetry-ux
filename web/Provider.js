@@ -31,6 +31,9 @@ const dispatchNames = {
 	8 : 'InternalError',
 	9 : 'Unavailable'
 };
+// What the device wants a person asked before this is sent, { text }, or nothing. The view asks; no call here does.
+const askOf = (endpoint, asks) => asks && typeof endpoint.ask?.text === 'string'
+    ? {ask : freeze({text : endpoint.ask.text})} : {};
 const pathKey = path => JSON.stringify(path);
 const define = (object, key, value) => Object.defineProperty(
     object, key, {value, writable : true, enumerable : true, configurable : true});
@@ -322,6 +325,8 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 	let value, draft, response, hasValue = false, hasDraft = false, hasResponse = false,
 	                            dirty = false, error = '';
 	let valuePayload, draftPayload;
+	// What was set last, each time another one: a request is never changed in place.
+	let countedDraft, draftRevision = 0, requestCount = 0;
 	let texts = new Map(), outcomes = Object.create(null);
 	const outcomeVersions = Object.create(null);
 	let watched = [], watchCapability, watchRunning = false, watchCycle = false, watchPending,
@@ -395,6 +400,15 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 		      idle = !active && !batchPending && !publishing && !watchActive() && valid;
 		const endpoint = selectedInternal();
 		const canMutate = idle && writesEnabled && !!endpoint && !draftStale;
+		if (countedDraft !== draft) {
+			countedDraft = draft;
+			draftRevision = ++requestCount;
+		}
+		for (const item of batchItems)
+			if (item.counted !== item.request || !item.requestRevision) {
+				item.counted = item.request;
+				item.requestRevision = ++requestCount;
+			}
 		const facts = Object.create(null);
 		for (const [key, fact] of Object.entries(outcomes))
 			facts[key] =
@@ -408,6 +422,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 			busy : !!active || !!watchPending || !!batchPending,
 			writesEnabled,
 			revision,
+			requestRevision : draftRevision,
 			hasValue : valid && hasValue,
 			hasDraft : valid && hasDraft,
 			hasResponse : valid && hasResponse,
@@ -443,6 +458,8 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 					    name : item.endpoint.name,
 					    catalog : String(item.endpoint.catalog),
 					    operation : item.operation,
+					    requestRevision : item.requestRevision,
+					    ...askOf(item.endpoint, item.endpoint.category !== 1),
 					    status : valid ? item.status : 'Historical - ' + item.status,
 					    outcome :
 					        item.outcome && freeze({
@@ -573,6 +590,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 				                                             id : row.id,
 				                                             catalog : String(row.catalog),
 			                                             name : String(row.name),
+			                                             ...askOf(row, row.category !== 1),
 			                                             presentation : lookup(live.schema.fingerprint, row.category, row.id,
 			                                                 row.category === 1 ? 'value' : 'request', [])
 			                                             })));

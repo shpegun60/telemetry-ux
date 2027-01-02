@@ -38,6 +38,8 @@ export function dynamicWindow(client: DynamicClient, host: HTMLElement) {
     provider.executeBatch();
     provider.rows([], {source: 'batchResponse'});
     const batchCount: number = provider.snapshot().batch.items.length;
+    const asked: string | undefined = state.selected?.ask?.text ?? state.batch.items[0]?.ask?.text;
+    void asked;
     // @ts-expect-error operations use the checked public operation names
     provider.addBatch('arbitrary');
     void batchCount;

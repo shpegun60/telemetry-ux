@@ -175,6 +175,8 @@ canonical zero values, not defaults supplied by the device. Open enum zero may
 therefore appear as an unknown code. Unchanged arguments can also be executed.
 
 The demo includes `Accept`, `Ping` (no arguments) and `Empty` (an empty Struct).
+`Accept` is one that its device wants a person asked about: the window asks before
+it sends it. `executeCommand()` of the controller asks nobody.
 `Executed` confirms endpoint execution. `Accepted` only confirms acceptance of
 work and does not claim it has finished. A Command has no automatic Field refresh
 or automatic second execution. `OutcomeUnknown` means it may have run; reconnect

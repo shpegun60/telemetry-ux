@@ -34,8 +34,9 @@ struct BatchRow {
 	// device since: kept, and shown old.
 	bool old = false;
 	// The value a read brought, for its row: "230.4" and "V", or a
-	// structure's summary.
-	QString shown, unit;
+	// structure's summary. rounded: as it is drawn, with as many digits after the
+	// point as the device says; empty where that is shown.
+	QString shown, unit, rounded;
 	// The request's values in one line, "value=2 factor=0.1", and when the
 	// item last ran, "14:02:11".
 	QString line, at;
@@ -94,7 +95,10 @@ public:
 		OldRole,
 		// The value a read brought and its unit, empty for anything else.
 		ValueRole,
-		ValueUnitRole
+		ValueUnitRole,
+		// The value as it is drawn, with as many digits after the point as the
+		// device says; empty where that is the value. May still change.
+		RoundedRole
 	};
 	Q_ENUM(Role)
 	int rowCount(const QModelIndex& parent = {}) const override;
@@ -221,8 +225,8 @@ public:
 	// items the device checked done ("Items 41-45 already ran; executing from
 	// item 40 runs them again.") and items whose outcome is unknown, the reply
 	// lost or late ("Items 33-64 may already have run on the device. Send them
-	// again?"). Items never sent do not count.
-	[[nodiscard]] QString repeatWords(int from) const;
+	// again?"). Items never sent do not count. asking: with the question at the end; else why alone.
+	[[nodiscard]] QString repeatWords(int from, bool asking = true) const;
 	// What changes the device from that item on, or in all with -1: each its category and its path.
 	// unasked: without those that repeatWords() names.
 	[[nodiscard]] QList<std::pair<int, QString>> changesFrom(int from, bool unasked) const;

@@ -7,7 +7,7 @@ if(NOT TARGET Telemetry::workbench)
 endif()
 telemetry_ux_layer(values EXPORT TelemetryUXValuesTargets HEADERS_TO Telemetry/UX
     SOURCES Telemetry/UX/DynamicWatchlist.cpp Telemetry/UX/PathValue.cpp Telemetry/UX/ReadPortions.cpp
-            Telemetry/UX/SchemaText.cpp Telemetry/UX/StatusWords.cpp Telemetry/UX/WatchFormat.cpp
+            Telemetry/UX/RunQuestion.cpp Telemetry/UX/RunQuestion.hpp Telemetry/UX/SchemaText.cpp Telemetry/UX/StatusWords.cpp Telemetry/UX/WatchFormat.cpp
             Telemetry/UX/WatchLeaves.cpp Telemetry/UX/WatchlistModel.cpp
     HEADERS Telemetry/UX/DynamicWatchlist.hpp Telemetry/UX/PathValue.hpp Telemetry/UX/ReadPortions.hpp
             Telemetry/UX/ScalarEditor.hpp Telemetry/UX/ScalarEditorMetadata.hpp Telemetry/UX/SchemaText.hpp

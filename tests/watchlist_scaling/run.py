@@ -15,7 +15,7 @@ import own_names
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DEFAULT_DESCRIPTOR_SHA256 = '76958cea31642e66438d820d3f05550ced61b690cbaba30c6ed850d8b4b81e53'
+DEFAULT_DESCRIPTOR_SHA256 = 'fc15b550a0931d30f2013b7a42d8ba187561727ec4510a136b063bc7d0bb91cf'
 
 
 def digest(path):

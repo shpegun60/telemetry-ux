@@ -280,9 +280,12 @@ private:
 	void sourceDataChanged(const QModelIndex& topLeft, const QModelIndex& bottomRight, const QList<int>& roles);
 	void sourceRowsInserted(const QModelIndex& parent, int first, int last);
 	void tellParents();
+	// shownText as it is drawn, with as many digits after the point as the device says ("roundedText"); "" where that is
+	// shownText. By its name alone: what it is called in C++ may still change.
+	static constexpr Role RoundedText = static_cast<Role>(ChangedBelowRole + 1);
 	QVariant sourceData(int sourceRow, Role role) const;
 	QVariant nodeData(const Node& node, Role role) const;
-	QString summary(const Node& node) const;
+	QString summary(const Node& node, bool rounded = false) const;
 	QString heldBelow(const Node& node) const;
 	QVariantList changedBelow(const Node& node) const;
 	int firstLeaf(const Node& node) const;

@@ -41,6 +41,9 @@ Item {
     // The row's name, as a host's check finds a cell by it.
     readonly property string scalarName: name
     property string value: ""
+    // The value as the closed cell draws it, with as many digits after the point as the device says; "" where that is
+    // value, which is whole: in the tooltip and, as editorText, in the editor.
+    property string rounded: ""
     property string typeText: ""
     property string detail: ""
     property bool isAggregate: false
@@ -147,6 +150,8 @@ Item {
     // shows its summary in the Value column and over the Name's spare room.
     property bool expanded: false
     property var summaryParts: []
+    // The parts as they are drawn, with so many digits; [] where those are summaryParts.
+    property var summaryRounded: []
     property string summaryKind: ""
     // Elements or members under a branch (an array shown as ranges holds more than childCount); -1: childCount.
     property int itemCount: -1
@@ -584,30 +589,35 @@ Item {
     // The folded summary that fits `room` characters: whole parts only, then
     // the tail ("…}" or "… 64 items]"); "{…}" / "[… N items]" when none fits.
     function summaryFor(room) {
-        const count = function(n) { return n === 1 ? qsTr("1 item") : qsTr("%L1 items").arg(n) }
-        const parts = summaryParts || []
-        const total = itemCount >= 0 ? itemCount : childCount
-        if (summaryKind === "arrayOfAggregates")
-            return "[" + count(total) + "]"
-        const isStruct = summaryKind === "struct"
-        const open = isStruct ? "{" : "[", close = isStruct ? "}" : "]"
-        const tail = isStruct ? "…" : "… " + count(total)
-        const complete = parts.length >= total
-        if (complete) {
-            const whole = open + parts.join(", ") + close
-            if (whole.length <= room)
-                return whole
-        }
-        for (let k = complete ? parts.length - 1 : parts.length; k >= 1; --k) {
-            const text = open + parts.slice(0, k).join(", ") + ", " + tail + close
-            if (text.length <= room)
-                return text
-        }
-        return open + tail + close
+        return brief.of(room, summaryRounded && summaryRounded.length > 0 ? summaryRounded : summaryParts || [])
     }
-    // Everything the model gave, up to its eight parts, for the tooltip.
+    // Everything the model gave, up to its eight parts and every digit of them, for the tooltip.
     function summaryAll() {
-        return summaryFor(1e9)
+        return brief.of(1e9, summaryParts || [])
+    }
+    QtObject {
+        id: brief
+        function of(room, parts) {
+            const count = function(n) { return n === 1 ? qsTr("1 item") : qsTr("%L1 items").arg(n) }
+            const total = cell.itemCount >= 0 ? cell.itemCount : cell.childCount
+            if (cell.summaryKind === "arrayOfAggregates")
+                return "[" + count(total) + "]"
+            const isStruct = cell.summaryKind === "struct"
+            const open = isStruct ? "{" : "[", close = isStruct ? "}" : "]"
+            const tail = isStruct ? "…" : "… " + count(total)
+            const complete = parts.length >= total
+            if (complete) {
+                const whole = open + parts.join(", ") + close
+                if (whole.length <= room)
+                    return whole
+            }
+            for (let k = complete ? parts.length - 1 : parts.length; k >= 1; --k) {
+                const text = open + parts.slice(0, k).join(", ") + ", " + tail + close
+                if (text.length <= room)
+                    return text
+            }
+            return open + tail + close
+        }
     }
 
     // A choice's words with its code beside the name, so the constant
@@ -732,7 +742,7 @@ Item {
                 elide: Text.ElideRight
                 // An enum reads its name with the code, as its list does.
                 text: cell.editorKind === "enum" && cell.optionIndex >= 0 && !cell.isAggregate
-                      ? cell.options[cell.optionIndex].label : cell.value
+                      ? cell.options[cell.optionIndex].label : cell.rounded.length > 0 ? cell.rounded : cell.value
                 color: cell.highlighted ? Theme.selectedForeground
                     : cell.stale || cell.noValue ? Theme.textMuted : cell.outOfRange ? Theme.warning
                     : cell.changed ? Theme.info : Theme.textPrimary
@@ -743,16 +753,17 @@ Item {
                 Accessible.name: cell.noValue ? (cell.unit.length > 0 ? qsTr("not read, unit %1").arg(cell.unit) : qsTr("not read"))
                     : cell.unit.length > 0 ? qsTr("%1 %2").arg(text).arg(cell.unit) : text
                 Accessible.description: [cell.stale ? qsTr("From an earlier run; the values have changed since.") : "",
+                                         cell.rounded.length > 0 ? cell.value : "",
                                          cell.outOfRange ? cell.beyondWords : "", cell.limitsHint]
                     .filter(function(part) { return part.length > 0 }).join(" ")
                 HoverHandler { id: shownHover }
                 // The closed cell tells what the device declares (VL-3a): the
-                // value whole when cut, the stale note, a reading past its
+                // value whole when cut or rounded, the stale note, a reading past its
                 // range, and the range line - without opening an editor.
                 PlainToolTip {
                     objectName: "valueToolTip"
                     readonly property string words: [
-                        shown.truncated ? (cell.unit.length > 0 ? qsTr("%1 %2").arg(cell.value).arg(cell.unit) : cell.value) : "",
+                        shown.truncated || cell.rounded.length > 0 ? (cell.unit.length > 0 ? qsTr("%1 %2").arg(cell.value).arg(cell.unit) : cell.value) : "",
                         cell.stale && cell.staleNote.length > 0 ? cell.staleNote : "",
                         cell.outOfRange ? cell.beyondWords : "",
                         cell.limitsHint].filter(function(part) { return part.length > 0 }).join("\n")

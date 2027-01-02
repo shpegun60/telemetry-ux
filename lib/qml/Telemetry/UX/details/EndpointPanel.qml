@@ -415,8 +415,13 @@ ThemedPane {
     readonly property var statusInfo: {
         void valueModelRevision
         void valueRowsRevision
-        if (details && details.status && typeof details.status.text === "string")
-            return details.status
+        const said = details && details.status && typeof details.status.text === "string" ? details.status : null
+        // What stands there to be answered is not put aside.
+        if (sendAgainDialog.notRun.length > 0 && hasSelection)
+            return said && (said.typedBefore || said.typedWaits) ? Object.assign({}, said, { text: sendAgainDialog.notRun + " " + said.text, warning: true })
+                                                                 : ({ text: sendAgainDialog.notRun, failed: false, warning: true, tip: "" })
+        if (said)
+            return said
         if (!hasSelection)
             return ({ text: "", failed: false, tip: "" })
         if (providerBusy)
@@ -729,16 +734,17 @@ ThemedPane {
         color: Theme.textMuted
     }
 
-    // Execute and Call, by the button or by the keys: what may have run on this device
-    // already, its answer lost with the connection, is asked about first.
+    // Execute and Call, by the button or by the keys: what the device wants a person asked about,
+    // and what may have run on it already, its answer lost with the connection, is asked about first.
     QtObject {
         id: sending
         function press() {
-            const words = panel.calls.repeatWords()
-            if (words.length === 0)
+            const asked = panel.calls.question()
+            sendAgainDialog.notRun = ""
+            if (!asked || (!asked.title && !asked.text && !asked.reason))
                 send()
             else
-                sendAgainDialog.ask(words)
+                sendAgainDialog.ask(asked, panel.serviceSelected ? qsTr("Call it again?") : qsTr("Execute it again?"))
         }
         function send() {
             if (panel.commandSelected)
@@ -751,12 +757,16 @@ ThemedPane {
         id: sendAgainDialog
         objectName: "detailsRepeatDialog"
         wordsName: "detailsRepeatWords"
-        title: panel.serviceSelected ? qsTr("Call it again?") : qsTr("Execute it again?")
-        onAccepted: sending.send()
+        of: panel.calls
+        which: panel.selection
+        now: () => panel.calls.question()
+        able: () => panel.commandSelected ? panel.calls.canExecute : panel.serviceSelected && panel.calls.canCallService
+        onRun: sending.send()
     }
-    // Another endpoint, or no device: the question is of the one before.
-    onSelectionChanged: sendAgainDialog.close()
-    onDisconnectedChanged: if (disconnected) sendAgainDialog.close()
+    // Why it was not run stands until there is something newer: another endpoint, or how one of them ended.
+    onSelectionChanged: if (selection.length > 0 && selection !== sendAgainDialog.asked) sendAgainDialog.notRun = ""
+    onCommandOutcomeTextChanged: sendAgainDialog.notRun = ""
+    onServiceOutcomeTextChanged: sendAgainDialog.notRun = ""
 
     // Ctrl+Enter: Apply a draft, Execute a Command, Call a Service.
     function primaryAction() {
@@ -2501,6 +2511,9 @@ ThemedPane {
                             required property int loadedCount
                             required property bool editable
                             readonly property var summaryParts: model.summaryParts !== undefined ? model.summaryParts : []
+                            // As many digits after the point as the device says, for the eye; "" and [] where nothing is rounded.
+                            readonly property string rounded: typeof model.rounded === "string" ? model.rounded : ""
+                            readonly property var summaryRounded: model.summaryRounded !== undefined ? model.summaryRounded : []
                             readonly property string summaryKind: typeof model.summaryKind === "string" ? model.summaryKind : ""
                             readonly property int itemCount: typeof model.itemCount === "number" ? model.itemCount : -1
                             readonly property string rowPath: typeof model.path === "string" ? model.path : ""
@@ -2555,7 +2568,7 @@ ThemedPane {
                             cellName: rootRow || (fieldRow && name.length === 0) ? panel.lastSegment(panel.selection, name)
                                 : gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             // The elements' type is said once, on the array's row.
-                            cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
+                            cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: rounded.length > 0 ? rounded : value
                             editorText: typeof model.editorText === "string" ? model.editorText : ""
                             rangeText: typeof model.rangeText === "string" ? model.rangeText : ""
                             cellPath: rowPath
@@ -2581,6 +2594,7 @@ ThemedPane {
                                 path: valueDelegate.rowPath
                                 name: valueDelegate.fieldRow ? valueDelegate.cellName : valueDelegate.name
                                 value: valueDelegate.value
+                                rounded: valueDelegate.rounded
                                 typeText: valueDelegate.typeText
                                 detail: valueDelegate.detail
                                 isAggregate: valueDelegate.isAggregate
@@ -2588,6 +2602,7 @@ ThemedPane {
                                 loadedCount: valueDelegate.loadedCount
                                 expanded: valueDelegate.expanded
                                 summaryParts: valueDelegate.summaryParts
+                                summaryRounded: valueDelegate.summaryRounded
                                 summaryKind: valueDelegate.summaryKind
                                 itemCount: valueDelegate.itemCount
                                 restRoom: valueDelegate.restRoom
@@ -2777,6 +2792,9 @@ ThemedPane {
                             required property int childCount
                             required property int loadedCount
                             readonly property var summaryParts: model.summaryParts !== undefined ? model.summaryParts : []
+                            // As many digits after the point as the device says, for the eye; "" and [] where nothing is rounded.
+                            readonly property string rounded: typeof model.rounded === "string" ? model.rounded : ""
+                            readonly property var summaryRounded: model.summaryRounded !== undefined ? model.summaryRounded : []
                             readonly property string summaryKind: typeof model.summaryKind === "string" ? model.summaryKind : ""
                             readonly property int itemCount: typeof model.itemCount === "number" ? model.itemCount : -1
                             readonly property string typeText: typeof model.typeText === "string" ? model.typeText : ""
@@ -2796,7 +2814,7 @@ ThemedPane {
                             cellsLocked: true
                             cellName: gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             cellType: gridRow ? "" : typeText; cellHint: stale && staleNote.length > 0 ? staleNote : detail
-                            cellValue: value
+                            cellValue: rounded.length > 0 ? rounded : value
                             cellPath: typeof model.path === "string" ? model.path : ""
                             pathPrefix: panel.selection + qsTr(" response: ")
                             editorText: typeof model.editorText === "string" ? model.editorText : ""
@@ -2809,6 +2827,7 @@ ThemedPane {
                                 objectName: "responseCell"
                                 name: responseDelegate.name
                                 value: responseDelegate.value
+                                rounded: responseDelegate.rounded
                                 typeText: responseDelegate.typeText
                                 detail: responseDelegate.detail
                                 isAggregate: responseDelegate.isAggregate
@@ -2816,6 +2835,7 @@ ThemedPane {
                                 loadedCount: responseDelegate.loadedCount
                                 expanded: responseDelegate.expanded
                                 summaryParts: responseDelegate.summaryParts
+                                summaryRounded: responseDelegate.summaryRounded
                                 summaryKind: responseDelegate.summaryKind
                                 itemCount: responseDelegate.itemCount
                                 restRoom: responseDelegate.restRoom

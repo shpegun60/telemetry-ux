@@ -221,6 +221,7 @@ public:
 	bool executeCommand() override { return provider_->executeCommand(); }
 	bool callService() override { return provider_->callService(); }
 	QString repeatWords() const override { return provider_->callRepeatWords(); }
+	QVariantMap question() const override { return provider_->callQuestion(); }
 };
 
 class ProviderEndpointDetails final : public ProviderDetailsFacet<EndpointDetails> {
@@ -536,6 +537,7 @@ public:
 	bool canExecuteFrom(int row) const override { return provider_->canExecuteBatchFrom(row); }
 	bool executeFrom(int row) override { return provider_->executeBatchFrom(row); }
 	QString repeatWords(int row) const override { return provider_->batchRepeatWords(row); }
+	QVariantMap question(int row) const override { return provider_->batchQuestion(row); }
 	bool remove(int row) override { return provider_->removeBatch(row); }
 	bool move(int row, int delta) override { return provider_->moveBatch(row, delta); }
 	bool moveTo(int row, int to) override { return provider_->moveBatchTo(row, to); }

@@ -288,6 +288,10 @@ void copiesHere()
 	CHECK(await([&] { return !shown.item("filesQuestionWords"); }) && bytes(files::json) == mine && shown.tabs().size() == 4 && await([&] { return shown.keysIn("fileTabs"); }));
 	shown.click("fileNoteReplace");
 	CHECK(await([&] { return shown.item("filesQuestionReplace"); }));
+	// The button that asks stands there too, at some width: the second press of a double click is no answer, here or beside it.
+	shown.press(shown.item("filesQuestionReplace"));
+	QTest::mouseClick(shown.window, Qt::LeftButton, {}, QPoint(4, shown.window->height() - 4));
+	CHECK(shown.item("filesQuestionReplace") && bytes(files::json) == mine);
 	shown.click("filesQuestionReplace");
 	CHECK(shown.idle() && await([&] { return shown.tabs().size() == 3; }) && shown.one(files::json) && bytes(files::json) == device(files::json));
 	CHECK(shown.fileShown()->localFile() == shown.copyOf(files::json) && !shown.item("fileNoteWords") && shown.tabNames().contains(QStringLiteral("settings.json")));
@@ -621,7 +625,7 @@ void downloaded()
 	CHECK(shown.text("filesQuestionPlace") == QDir::toNativeSeparators(bench) && shown.text("filesQuestionWords") == QStringLiteral("It is in this folder already. What is there would be lost."));
 	shown.click("filesQuestionReplace");
 	CHECK(await([&] { return shown.text("filesQuestionPlace") == QDir::toNativeSeparators(again); }));
-	shown.click("filesQuestionReplace");
+	shown.press(shown.item("filesQuestionReplace"));
 	CHECK(shown.idle() && shown.text("filesQuestionPlace") == QDir::toNativeSeparators(again) && files::read(again + files::notes) == "mine");
 	shown.key(Qt::Key_Escape);
 	CHECK(await([&] { return !shown.item("filesQuestionPlace"); }) && shown.files->question().isEmpty() && files::read(again + files::notes) == "mine");

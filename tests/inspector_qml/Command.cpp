@@ -206,8 +206,19 @@ int main(int argc, char** argv)
 	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
 	CHECK(window && QTest::qWaitForWindowExposed(window));
 	window->requestActivate();
+	// What the device wants a person asked about is asked about before the window sends it. Cancelled, nothing was.
+	select(QStringLiteral("Accept"));
+	click(*window, *control(*window, QStringLiteral("executeButton")));
+	auto* question = window->findChild<QObject*>(QStringLiteral("detailsRepeatDialog"));
+	CHECK(question && await([&] { return question->property("visible").toBool(); }));
+	CHECK(question->property("title") == QStringLiteral("Run control/Accept?") &&
+	      question->property("sentence") == QStringLiteral("It goes on after the answer, and nothing says when it is done."));
+	CHECK(QMetaObject::invokeMethod(question, "reject") && await([&] { return !question->property("visible").toBool(); }));
+	QTest::qWait(30);
+	CHECK(controller.demoCommandCount() == 4 && completed.count() == 4 && !controller.busy());
 	const auto previousCommand = controller.commandOutcome();
 	select(QStringLiteral("Execute"));
+	CHECK(controller.callQuestion().isEmpty());
 	type(*window, QStringLiteral("Gain"), QByteArrayLiteral("4.25"));
 	type(*window, QStringLiteral("Counter"), QByteArrayLiteral("18446744073709551616"));
 	// The refused text is in the editor alone: the request has the value from

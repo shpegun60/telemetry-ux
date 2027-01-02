@@ -5,20 +5,22 @@
  * SPDX-License-Identifier: MIT
  *
  *   TelemetryCommand { id: restart; session: dev; path: "system/Restart" }
- *   Button { text: "Restart"; enabled: restart.available && !restart.busy; onClicked: restart.execute() }
+ *   Button { text: "Restart"; enabled: restart.available && !restart.busy; onClicked: restart.press() }
  *
  *   TelemetryService { id: scale; session: dev; path: "control/Scale" }
- *   Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+ *   Button { onClicked: scale.press({ value: 2, factor: 3 }) }
  *   Label { text: scale.response?.result ?? "–" }
  *
  * The request is an object by its members' names, every one of them: what does
  * not fit the device's type is refused before anything is sent, with the reason.
- * One call at a time; nothing is ever repeated by itself. And nobody is asked: a
- * Command whose reply was lost goes to the device once more with the next
- * execute(), where the library's panels ask first. A button for one that must not
- * run twice asks itself while outcome is Unknown. What is told here is
+ * One call at a time; nothing is ever repeated by itself. What is told here is
  * told from a turn of the event loop of its own, so a handler may call again,
  * take another path, destroy this or end the session.
+ *
+ * press() is for a button: it asks as the library's panels do, with their dialog,
+ * when the device wants a person asked about this one (askText) or when it may have
+ * run already, and else sends at once. execute() and call() are for what a program
+ * sends by itself, from a timer or one after another: they ask nobody.
  *
  * Another path or another session drops a call on its way: the device may still
  * run it, but its answer belongs to nobody here, and finished() does not come.
@@ -30,7 +32,12 @@
 #include <Telemetry/UX/Status.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
+#include <QtCore/QVariantMap>
 #include <memory>
+
+QT_BEGIN_NAMESPACE
+class QQuickItem;
+QT_END_NAMESPACE
 
 namespace telemetry::ux {
 
@@ -50,6 +57,9 @@ class TelemetryCall : public SessionElement {
 	// words. Unknown is not a failure: the reply was lost, and it may have run.
 	Q_PROPERTY(telemetry::ux::states::Outcome outcome READ outcome NOTIFY outcomeChanged)
 	Q_PROPERTY(QString outcomeText READ outcomeText NOTIFY outcomeTextChanged)
+	// What the device wants a person asked before this is run, in its own words, for a question of
+	// the program's own; "" when it wants nobody asked, and with no device. May still change.
+	Q_PROPERTY(QString askText READ askText NOTIFY askTextChanged)
 public:
 	~TelemetryCall() override;
 
@@ -61,6 +71,15 @@ public:
 	bool busy() const;
 	Outcome outcome() const;
 	QString outcomeText() const;
+	QString askText() const;
+	// As a button of the library's panels: asks first where there is something to ask, in the window
+	// that has the keys, and sends at "Run". Cancelled, nothing was called and nothing is told. True
+	// when it was sent or a person is asked; false as execute() and call() have it, and when the
+	// program shows no window to ask in. What would be refused is refused without a question. After
+	// "Run" exactly what was asked about goes, or nothing: with another path or session, the device
+	// gone or changes locked the question goes, and it has ended so: Refused, with the reason in
+	// outcomeText. May still change.
+	Q_INVOKABLE bool press(const QVariant& request = {});
 
 Q_SIGNALS:
 	void pathChanged();
@@ -70,9 +89,10 @@ Q_SIGNALS:
 	void busyChanged();
 	void outcomeChanged();
 	void outcomeTextChanged();
+	void askTextChanged();
 	// Once for every call, however it ended, while the properties say how: a
 	// call made from the handler of one of them waits until this is told. Not
-	// for one dropped by another path or session.
+	// for one on its way that another path or session drops.
 	void finished();
 
 protected:
@@ -80,8 +100,8 @@ protected:
 	TelemetryCall(Kind kind, QObject* parent);
 
 	// False when nothing was sent: refused, with finished() still to come, or
-	// one is on its way already.
-	bool ask(const QVariant& request);
+	// one is on its way already. cannot: why it is refused whatever the request is.
+	bool ask(const QVariant& request, const QString& cannot = {}, bool asked = false);
 	QVariant answer() const;
 
 private:
@@ -89,7 +109,7 @@ private:
 		bool available = false, busy = false;
 		Status status = Status::Idle;
 		Outcome outcome = Outcome::None;
-		QString problem, outcomeText;
+		QString problem, outcomeText, askText;
 		QVariant response;
 	};
 	struct Answer;
@@ -105,6 +125,12 @@ private:
 	void end(Outcome outcome, const QString& text, const QVariant& response = {});
 	void tellFinished();
 	virtual void tellResponse();
+	QVariantMap question(const QVariant& request) const;
+	bool show(const QVariantMap& question, const QVariant& request);
+	void withdraw();
+	QVariantMap questionNow();
+	void answerQuestion(bool run);
+	void notRun(const QString& why);
 
 	const Kind kind_;
 	QString path_;
@@ -113,6 +139,10 @@ private:
 	std::shared_ptr<Answer> asked_;
 	// telling_: a call has ended and finished() is still to be told.
 	bool looking_ = false, telling_ = false;
+	// A person is being asked: in which window's item, what goes at "Run", and over which connection.
+	QPointer<QQuickItem> question_;
+	QVariant pressed_;
+	std::weak_ptr<integration::qt::ConnectionStorage> pressedOver_;
 };
 
 class TelemetryCommand : public TelemetryCall {

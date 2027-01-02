@@ -285,6 +285,12 @@ QString DeviceNames::problemOf(const QString& name)
 	return {};
 }
 
+QString DeviceNames::straight(const QString& text)
+{
+	auto out = text;
+	return out.removeIf(isTurning);
+}
+
 QString DeviceNames::shortId(const QString& id)
 {
 	return id.size() <= 16 ? id : id.left(10) + QChar(0x2026) + id.right(4);
@@ -348,11 +354,8 @@ QStringList DeviceNames::calledAll(const QVariantList& devices) const
 QString DeviceSaid::shown() const
 {
 	const auto given = keeps ? QString{} : DeviceNames::instance().name(id);
-	if (!given.isEmpty() || std::none_of(name.cbegin(), name.cend(), isTurning))
-		return given.isEmpty() ? name : given;
 	// Its own may have anything in it; what stands beside it reads the right way all the same.
-	auto own = name;
-	return own.removeIf(isTurning);
+	return given.isEmpty() ? DeviceNames::straight(name) : given;
 }
 
 QString DeviceSaid::told() const

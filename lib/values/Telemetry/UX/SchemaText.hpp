@@ -93,9 +93,11 @@ Value valueText(const runtime::RuntimeSchema& schema, const runtime::DynamicValu
 // plain values, its first eight, "[1, 2, …]". Empty for anything else.
 // With path (the value's own, in the one grammar), a number carries the unit
 // its device declares (VL-3 U4): "{Gain 1.5 V/V, Enabled true, …}", and an
-// array of numbers says its unit once after "]": "[1, 1.5] V/V".
+// array of numbers says its unit once after "]": "[1, 1.5] V/V". rounded: with as many
+// digits after the point as the device says, for the eye (value_limits::rounded()). units:
+// false leaves them out.
 QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view,
-                    const QString& path = {});
+                    const QString& path = {}, bool rounded = false, bool units = true);
 // What a Command or a Service was asked, or answered, as the Log writes it: a struct's members by their
 // values alone, "(2, 3)", what is folded in them as "{…}" and "[…]"; bare, a single one without the
 // brackets. "" for nothing.

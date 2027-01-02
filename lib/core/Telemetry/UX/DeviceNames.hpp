@@ -61,6 +61,8 @@ public:
 	// go into the device one day: 64 bytes, no space at its ends, nothing that is no text; and something of
 	// it has to be seen, and nothing of it may turn the text after it round, which the device does not ask.
 	static QString problemOf(const QString& name);
+	// The text without a mark that would turn what stands after it round: for words that a device says of itself.
+	static QString straight(const QString& text);
 	// An ID for the eye: its first ten signs and the last four, "1D003F0012…3333"; one of sixteen or less
 	// whole. It looks at nothing else, so that one written on a sticker stays true. It never stands for
 	// the device.

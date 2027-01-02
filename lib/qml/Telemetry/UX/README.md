@@ -28,10 +28,10 @@ and they may change without notice. Nothing was removed.
 
 - **Panels:** `Configurator`, `FieldEditor`, `CommandPanel`, `ServicePanel`, `EndpointPanel`, `EndpointTreePanel`, `WatchlistPanel`, `BatchPanel`, `TracePlot`, `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer`.
 - **The Viewer's views, each usable on its own:** `HexPane`, `TextPane`, `TablePane`, `JsonView`, `DescriptorView`, `ValuesView`, `CapabilityView`, `ModbusMapView`.
-- **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`, `CodeLine` (new, and may still change).
+- **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `QuestionDialog` (takes no press for as long as a double click takes; new, and may still change), `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`, `CodeLine` (new, and may still change).
 - **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `ChoiceField`, `FoldMemory`, `DragBadge`, `DropGhost`.
 - **Styling:** the singletons `Theme` and `Type`.
-- **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DefaultsBar`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
+- **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `CallQuestion`, `ColumnHeader`, `DecodedTreeView`, `DefaultsBar`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `SendAgainDialog`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
 
 The rule the split follows: mark internal only the implementation details of the panels; a standalone universal component that a third-party application could use stays public; remove nothing; that no consumer uses a component today is no reason to make it internal.
 
@@ -586,7 +586,8 @@ only where it is on), `checkPath(text)` and `addPaths(lines)`. `BatchList` is wh
 `BatchPanel` and `BatchAddRow` read: `items` (a model), `count`, `selection`, `pending`,
 `canExecute`, `select(row)` and `execute()` are the minimum; `item` (the selected item's
 `EndpointDetails`), `supported`, `status`, `attention`, `kinds`, `limits`, `transfers`,
-`resumeFrom`, `canAdd`, `canExecuteFrom`/`executeFrom`, `remove`, `move`, `moveTo`, `clear`,
+`resumeFrom`, `canAdd`, `canExecuteFrom`/`executeFrom`, `question` (what the panel asks before it sends, as
+`CallActions` has it; may still change), `repeatWords` (for a backend that has no more), `remove`, `move`, `moveTo`, `clear`,
 `duplicate`, `checkDuplicate`, `checkPath`, `addPaths`, `itemCount`, `removeItems`, `lines`
 and the signal `finished` answer "not offered" until a backend overrides them; the roles
 the items model must carry are in `BatchList.hpp`. `provider.plot` and `provider.batch`
@@ -727,7 +728,7 @@ nothing the contract does not say.
 | --- | --- | --- |
 | `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `rereads` (`busy` by nothing but a read under an open cell, which takes text all the same); `setScalarText(index, text)`, `takeBackText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `takeBackDefaults()`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)`, `overtaken()` (something else changes the device: a panel with an open cell answers with `stayOpen(row, text)`, and its rows stay) and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
 | `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `reading` (the Field's own read is on its way), `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
-| `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, `repeatWords()` (what the panel asks before it sends again what may have run; `""`: it sends at once), the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
+| `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, `question()` (what the panel asks before it sends: `title`, the device's own `text`, and as `reason` why it may have run already; `device`, `on` and `goes` say of which device, over which connection and what exactly, for after *Run* exactly that goes or nothing; empty: it sends at once; may still change), `repeatWords()` (the last of these alone, for a backend that has no more), the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
 
 `tree`, `modbusMap` and `declarations` are the 4a and 4b facets (the breadcrumb's reveal, the Modbus
 line, a value's Properties). `EndpointPanel { provider: device }` takes all of them from `device`; a
@@ -744,7 +745,7 @@ with no actions, and `BatchPanel` hands it as `details: item`.
 default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`, `unit`, `limitsHint`,
 `beyond`, `beyondWords`, `defaultWords`, `defaultText`, `takes`, `canonicalText`, `editorKind`,
 `editorChoices`, `editorChoicesTruncated`, `stale`, `staleNote`, `updated`, `unsent`, `unsentCount`,
-`note`, `deviceText`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
+`note`, `deviceText`, `rounded`, `summaryRounded`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
 `contentRoot()`, `sectioned()`, `shape`, `deepest`, `pathOf(index)`, `indexOfPath(path)`,
 `isGrid(index)`, `limitsRefusal(index, text)`, `limitsStepped(index, text, direction)`, `stale`,
 `staleNote` and the signal `refreshing()`; each is optional and the panel asks before it calls.
@@ -857,7 +858,7 @@ every member a facet carries are gone; the C++ methods stay, so C++ callers are 
 | --- | --- |
 | `provider.batchItems`, `batchSupported`, `batchPending` | `provider.batch.items`, `.supported`, `.pending` |
 | `provider.addBatchPaths(lines)`, `removeBatchItems(uids, words)` | `provider.batch.addPaths(lines)`, `.removeItems(uids, words)` |
-| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)`, `batchRepeatWords(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)`, `.repeatWords(row)` |
+| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)`, `batchRepeatWords(row)`, `batchQuestion(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)`, `.repeatWords(row)`, `.question(row)` |
 | `provider.watchTraces` | `provider.plot.traces` |
 | `provider.watchlist` | `provider.watch.rows` |
 | `provider.watchCount`, `watchPaths()`, `addWatchPaths(lines)` | `provider.watch.count`, `.paths()`, `.addPaths(lines)` |
@@ -1291,7 +1292,7 @@ reads is not told. A `TelemetryLog` hears both with `follow(provider)`.
 
 Both have `changes`, which may still change: what was sent, a list of `{category, path, values, lost}`, and
 `why` where an answer was lost. A `TelemetrySession` keeps account of those in its log's Problems and gives
-the provider the question to ask before the same is sent again (`setUnanswered()`).
+the provider the words for the question before the same is sent again (`setUnanswered()`).
 
 `SessionProblems` in the optional `reading` component adapts a session's
 connection failures, files-only limitation and identity problem. Applications

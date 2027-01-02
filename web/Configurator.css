@@ -258,6 +258,41 @@
     flex-wrap: wrap;
     gap: 0.2rem;
 }
+.telemetry-configurator .tux-question {
+    width: min(30rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 1rem;
+    color: var(--tux-text);
+    background: var(--tux-panel);
+    border: 1px solid var(--tux-border);
+    border-radius: 0.5rem;
+}
+/* In a low window the words are scrolled, never the buttons. */
+.telemetry-configurator .tux-question[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    overflow: hidden;
+}
+.telemetry-configurator .tux-question::backdrop {
+    background: rgb(0 0 0 / 55%);
+}
+.telemetry-configurator .tux-question h3,
+.telemetry-configurator .tux-question-text {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+.telemetry-configurator .tux-question-text {
+    overflow-y: auto;
+}
+.telemetry-configurator .tux-question .tux-actions {
+    justify-content: flex-end;
+}
+/* Where the keys are is seen after a click, too: they are on Cancel. */
+.telemetry-configurator .tux-question button:focus {
+    outline: 2px solid var(--tux-accent);
+    outline-offset: 2px;
+}
 .telemetry-configurator .tux-status {
     margin-top: 0.85rem;
 }

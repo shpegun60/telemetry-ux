@@ -494,7 +494,7 @@ ThemedPane {
     // Each form changes something (WL-9 B1); the same words are the
     // segments' accessible descriptions, so the difference is not hover-only.
     readonly property var formats: [
-        { name: "original", text: qsTr("Original"), tip: qsTr("Original: as the type means it (0.1, Idle (2), false (0))") },
+        { name: "original", text: qsTr("Original"), tip: qsTr("Original: as the type means it (0.1, Idle (2), false (0)), with as many decimals as the device says; chosen for a row alone, with all of them") },
         { name: "dec", text: qsTr("Dec"), tip: qsTr("Dec: every digit a float holds (0.1 shows as 0.100000001); integers and codes as Original") },
         { name: "hex", text: qsTr("Hex"), tip: qsTr("Hex: the bits (0x3DCCCCCD, Idle (0x02))") }
     ]
@@ -1162,6 +1162,16 @@ ThemedPane {
         // The least width of an extra column: its widest number.
         function extraLeast(name) {
             return name === "age" ? panel.ageColumn : Math.max(Math.ceil(panel.statSeen), Type.bodyPixels * 2)
+        }
+        // The same beside a value that is drawn with as many digits after the point as its device says: Min and Max as the
+        // value is, for they are readings, and Mean with one digit more. text is what stands there, whole what is left out.
+        function drawn(path, name, value) {
+            const all = panel.statText(value), none = {text: all, whole: ""}
+            const count = panel.plotTraces && typeof panel.plotTraces.drawnText === "function" && all.length > 0 ? panel.plotTraces.decimals(path) : -1
+            if (count < 0)
+                return none
+            const text = name === "mean" ? value.toFixed(count + 1).replace(/^-(0(?:\.0*)?)$/, "$1") : panel.plotTraces.drawnText(path, value)
+            return text.indexOf("e") >= 0 ? none : {text: text, whole: name === "mean" ? (Number(text) === Number(all) ? "" : all) : panel.plotTraces.wholeText(path, value)}
         }
     }
     // The type scopes give way third (the review's 14.2, after rw and
@@ -3038,6 +3048,12 @@ ThemedPane {
                 readonly property string formatName: ownFormat.length > 0 ? ownFormat : panel.format
                 readonly property string shownText: typeof model.shownText === "string" && model.shownText.length > 0
                                                     ? model.shownText : text
+                // The same as it is drawn, with as many digits after the point as the device says; the whole of it is in the
+                // tooltip, and in Copy. Whole where the user's own Limit marks it and the rounding would read as if not.
+                readonly property string roundedText: typeof model.roundedText === "string" ? model.roundedText : ""
+                readonly property bool isRounded: roundedText.length > 0
+                    && (!isValue || beyond === 0 || panel.beyondOf(limit, Number(roundedText)) === beyond)
+                readonly property string drawnText: isRounded ? roundedText : shownText
                 // A bool's or an enum's word and its code (WL-9 B2): two tones,
                 // the code never cut.
                 readonly property string valueWord: typeof model.valueWord === "string" ? model.valueWord : ""
@@ -3244,8 +3260,8 @@ ThemedPane {
                                   : watchRow.node === "array" ? qsTr("array, %L1 watched").arg(watchRow.leaves)
                                   : qsTr("struct, %L1 watched").arg(watchRow.leaves),
                                   watchRow.shownText.length > 0
-                                      ? (watchRow.unit.length > 0 ? qsTr("%1 %2").arg(watchRow.shownText).arg(watchRow.unit)
-                                                                  : watchRow.shownText)
+                                      ? (watchRow.unit.length > 0 ? qsTr("%1 %2").arg(watchRow.drawnText).arg(watchRow.unit)
+                                                                  : watchRow.drawnText)
                                       : watchRow.isValue ? "–" : "",
                                   watchRow.typeText,
                                   watchRow.accessWords]
@@ -3372,7 +3388,7 @@ ThemedPane {
                     verticalAlignment: Text.AlignVCenter
                     horizontalAlignment: Text.AlignRight
                     textFormat: Text.PlainText
-                    text: watchRow.text
+                    text: watchRow.isRounded ? watchRow.roundedText : watchRow.text
                     font.family: Type.fixedFamily
                     font.pointSize: panel.font.pointSize
                     font.italic: watchRow.stale || watchRow.problem
@@ -3381,7 +3397,7 @@ ThemedPane {
                     elide: Text.ElideRight
                     HoverHandler { id: summaryHover }
                     PlainToolTip {
-                        visible: summaryHover.hovered && (summaryText.truncated || summaryGlyph.held.length > 0)
+                        visible: summaryHover.hovered && (summaryText.truncated || watchRow.isRounded || summaryGlyph.held.length > 0)
                         text: summaryGlyph.held.length > 0 ? watchRow.text + "\n" + summaryGlyph.held : watchRow.text
                         delay: 700
                     }
@@ -3494,7 +3510,7 @@ ThemedPane {
                         width: Math.max(0, Math.min(parent.width - nameCell.leafEnd - Type.padding, room))
                         visible: watchRow.editing && watchRow.isValue && panel.polling && width > Type.bodyPixels * 3
                         textFormat: Text.PlainText
-                        text: watchRow.ok ? qsTr("Now %1").arg(watchRow.shownText) : watchRow.status
+                        text: watchRow.ok ? qsTr("Now %1").arg(watchRow.drawnText) : watchRow.status
                         font.family: Type.fixedFamily
                         font.pointSize: Type.caption
                         color: watchRow.ok ? (watchRow.active ? Theme.selectedForeground : watchRow.muted) : Theme.warning
@@ -3550,12 +3566,14 @@ ThemedPane {
                     height: Type.rowHeight
                     readonly property string plain: watchRow.missing ? "–"
                         : watchRow.unconfirmed ? watchRow.writtenText
-                        : watchRow.shownText.length > 0 ? watchRow.shownText : watchRow.waiting ? "–" : ""
+                        : watchRow.shownText.length > 0 ? watchRow.drawnText : watchRow.waiting ? "–" : ""
+                    // All of a number that is drawn with fewer digits, for the tooltip.
+                    readonly property string whole: watchRow.isRounded && plain === watchRow.drawnText ? watchRow.shownText : ""
                     TextMetrics {
                         id: valueMetrics
                         font.family: Type.fixedFamily
                         font.pointSize: panel.font.pointSize
-                        text: watchRow.shownText
+                        text: watchRow.drawnText
                         onAdvanceWidthChanged: watchRow.reportValue()
                         Component.onCompleted: watchRow.reportValue()
                     }
@@ -3656,6 +3674,7 @@ ThemedPane {
                     }
                     HoverHandler { id: valueHover }
                     PlainToolTip {
+                        objectName: "watchValueToolTip"
                         visible: valueHover.hovered && text.length > 0
                         delay: 700
                         // Its words, then the device's range on a line of its own.
@@ -3674,7 +3693,8 @@ ThemedPane {
                               ? qsTr("%1 · shown in %2").arg(watchRow.shownText).arg(panel.formatWord(watchRow.ownFormat))
                             : qsTr("%1 · shown in %2 (the Watchlist shows %3)").arg(watchRow.shownText)
                                   .arg(panel.formatWord(watchRow.ownFormat)).arg(panel.formatWord(panel.format))),
-                               watchRow.limitsHint].filter(part => part.length > 0).join("\n")
+                               valueBox.whole,
+                               watchRow.limitsHint].filter((part, at, all) => part.length > 0 && all.indexOf(part) === at).join("\n")
                     }
                 }
                 // A double-click on the value opens its editor (WL-9 C1), also
@@ -3714,6 +3734,7 @@ ThemedPane {
                         objectName: "valueCell"
                         name: watchRow.name
                         value: watchRow.shownText.length > 0 ? watchRow.shownText : "–"
+                        rounded: watchRow.isRounded ? watchRow.roundedText : ""
                         valueWord: watchRow.twoTone ? watchRow.valueWord : ""
                         valueCode: watchRow.twoTone ? watchRow.valueCode : ""
                         typeText: watchRow.typeText
@@ -3785,7 +3806,8 @@ ThemedPane {
                         id: extraCell
                         required property string modelData
                         objectName: "watchRow_" + modelData
-                        x: watchRow.valueLeft + panel.valueColumn + panel.columnGap + panel.extraOffset(modelData)
+                        // Under its title; where a deep name moved the value aside, as far aside.
+                        x: panel.xOf(modelData) + watchRow.valueLeft - panel.valueX
                         width: panel.extraWidth(modelData)
                         height: Type.rowHeight
                         verticalAlignment: Text.AlignVCenter
@@ -3812,7 +3834,22 @@ ThemedPane {
                                 return recent.lastUtcMs !== undefined ? panel.ageText(Date.now() - recent.lastUtcMs) : ""
                             if (watchRow.recentStates || !recent.count)
                                 return ""
-                            return panel.statText(recent[modelData])
+                            return stat.text
+                        }
+                        readonly property var stat: {
+                            const recent = watchRow.recent, name = modelData
+                            if (!recent || !recent.count || watchRow.recentStates || (name !== "minimum" && name !== "maximum" && name !== "mean"))
+                                return {text: "", whole: ""}
+                            // A number format that a person chose comes first, as for the value.
+                            return watchRow.ownFormat.length === 0 && panel.format === "original" ? columnRules.drawn(watchRow.name, name, recent[name])
+                                                                                                  : {text: panel.statText(recent[name]), whole: ""}
+                        }
+                        HoverHandler { id: statHover; enabled: extraCell.stat.whole.length > 0 }
+                        PlainToolTip {
+                            objectName: "watchStatToolTip"
+                            visible: statHover.hovered && text.length > 0
+                            delay: 700
+                            text: extraCell.stat.whole
                         }
                         onTextChanged: if (modelData !== "age") panel.noteStat(implicitWidth)
                         Accessible.ignored: true

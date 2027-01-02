@@ -169,7 +169,7 @@ inline constexpr auto control = telemetry::group(
     telemetry::field<&Device::read>("ReadOnly", device),
     telemetry::command<&Device::setConfig>("SetConfig", device),
     telemetry::command<&Device::accepted>("Accepted", device),
-    telemetry::command<&Device::reset>("Reset", device),
+    telemetry::command<&Device::reset>("Reset", device).ask("Config goes back to its first values."),
     telemetry::service<&Device::echo>("Echo", device),
     telemetry::service<&Device::inspect>("Inspect", device),
     telemetry::service<&Device::ping>("Ping", device),

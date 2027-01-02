@@ -202,7 +202,7 @@ void WatchlistModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()
 	if (count_ && !changing_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
 		                   {UnitRole, LimitsHintRole, RangeBeyondRole, RangeStatusRole, RangeWordsRole, RangeTextRole,
-		                    DefaultShortRole, DefaultWordsRole, DefaultTextRole});
+		                    DefaultShortRole, DefaultWordsRole, DefaultTextRole, RoundedTextRole});
 }
 
 QString WatchlistModel::limitsRefusal(int row, const QString& text) const
@@ -249,7 +249,7 @@ void WatchlistModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& 
 	if (count_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
 		                   {EditorKindRole, EditorChoicesRole, EditorChoicesTruncatedRole,
-		                    TypeTextRole, CategoricalRole, ShownTextRole, EditorTextRole, ValueWordRole, ValueCodeRole});
+		                    TypeTextRole, CategoricalRole, ShownTextRole, RoundedTextRole, EditorTextRole, ValueWordRole, ValueCodeRole});
 }
 
 void WatchlistModel::bind(const Workbench& owner) noexcept
@@ -508,7 +508,7 @@ void WatchlistModel::invalidateValues(const QSet<quint32>* only, bool failed)
 		return;
 	// Stale is no reading: nothing past the device's range either.
 	Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-	                   {StatusRole, TextRole, ShownTextRole, SampleValueRole, SampleExactRole,
+	                   {StatusRole, TextRole, ShownTextRole, RoundedTextRole, SampleValueRole, SampleExactRole,
 	                    EditorTextRole, ValueWordRole, ValueCodeRole, RangeBeyondRole,
 	                    RangeStatusRole, RangeWordsRole});
 }
@@ -546,7 +546,7 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 		r.writeOutcome = Outcome::None;
 	// A new reading can cross the device's range: the row's mark and words
 	// follow it while the row is on screen.
-	QList<int> roles{StatusRole, TextRole, ShownTextRole,
+	QList<int> roles{StatusRole, TextRole, ShownTextRole, RoundedTextRole,
 	                 SampleValueRole, SampleExactRole, EditorTextRole,
 	                 EditorKindRole, EditorChoicesRole, EditorChoicesTruncatedRole,
 	                 TypeTextRole, CategoricalRole, ValueWordRole, ValueCodeRole,
@@ -661,7 +661,7 @@ bool WatchlistModel::setWriteOutcome(int row, Outcome outcome, bool writing, con
 	} else if (!written.isEmpty()) {
 		r.writtenText = written;
 	}
-	Q_EMIT dataChanged(index(row, 0), index(row, 0), {WriteOutcomeRole, WritingRole, WrittenTextRole, WrittenAtRole});
+	Q_EMIT dataChanged(index(row, 0), index(row, 0), {WriteOutcomeRole, WritingRole, WrittenTextRole, WrittenAtRole, RoundedTextRole});
 	return true;
 }
 
@@ -706,6 +706,20 @@ watch_format::Parts WatchlistModel::partsOf(const Row& row) const
 	return watch_format::parts(row.value, row.format.value_or(format_), metadata ? &metadata->names : nullptr);
 }
 
+QString WatchlistModel::roundedOf(const Row& row) const
+{
+	// A form that a person chose comes first; and what was written and what was read back are compared whole.
+	if (!limits_ || row.format || format_ != WatchNumberFormat::Original || row.status != QStringLiteral("Ok") || row.writeOutcome == Outcome::Differs ||
+	    !row.value.size || row.value.type.enumeration)
+		return {};
+	const auto code = scalarCode(row.value.type.scalar);
+	if (!code || !value_limits::floating(*code))
+		return {};
+	const auto& facts = limits_->of(row.name);
+	const auto bits = facts.decimals < 0 ? std::nullopt : value_limits::bitsOf(canonicalText(row.value), *code);
+	return bits ? value_limits::rounded(facts, *bits, *code) : QString{};
+}
+
 void WatchlistModel::setFormat(WatchNumberFormat format)
 {
 	if (changing_ || format_ == format)
@@ -713,7 +727,7 @@ void WatchlistModel::setFormat(WatchNumberFormat format)
 	format_ = format;
 	if (count_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-		                   {ShownTextRole, EditorTextRole, EditorChoicesRole, ValueWordRole, ValueCodeRole, RangeTextRole});
+		                   {ShownTextRole, RoundedTextRole, EditorTextRole, EditorChoicesRole, ValueWordRole, ValueCodeRole, RangeTextRole});
 }
 
 bool WatchlistModel::setRowFormat(int row, std::optional<WatchNumberFormat> format)
@@ -751,7 +765,7 @@ bool WatchlistModel::setRowFormat(int row, std::optional<WatchNumberFormat> form
 		return true;
 	rows_[row].format = format;
 	Q_EMIT dataChanged(index(row, 0), index(row, 0),
-	                   {ShownTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole, RangeTextRole});
+	                   {ShownTextRole, RoundedTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole, RangeTextRole});
 	return true;
 }
 
@@ -781,7 +795,7 @@ bool WatchlistModel::setPathFormats(QHash<QString, WatchNumberFormat> formats)
 	}
 	if (count_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-		                   {ShownTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole,
+		                   {ShownTextRole, RoundedTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole,
 		                    RangeTextRole});
 	return true;
 }
@@ -825,6 +839,7 @@ quint64 WatchlistModel::unbindAll(quint64 next)
 		// The last value stays as it was shown, in the row's format. Nothing of
 		// the descriptor stays: the next device may number its types differently.
 		const auto* metadata = r.type ? metadata_->type(r.type) : metadata_->field(watch_key::field(r.key));
+		r.rounded = roundedOf(r);
 		if (r.value.size) {
 			const auto shown = watch_format::text(r.value, r.format.value_or(format_),
 			                                      metadata ? &metadata->names : nullptr);
@@ -1033,7 +1048,7 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 	                owner_->snapshotInfo().admission != admission_)))) {
 		if (role == StatusRole)
 			return QStringLiteral("Stale");
-		if (role == TextRole || role == ShownTextRole || role == ValueWordRole || role == ValueCodeRole)
+		if (role == TextRole || role == ShownTextRole || role == RoundedTextRole || role == ValueWordRole || role == ValueCodeRole)
 			return QString{};
 		if (role == SampleValueRole)
 			return QVariant();
@@ -1122,6 +1137,9 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 			                                      metadata ? &metadata->names : nullptr);
 			return shown.isEmpty() ? row.text : shown;
 		}
+		case RoundedTextRole:
+			return !unbound ? roundedOf(row)
+			       : row.status == QStringLiteral("Stale") && !row.format && format_ == WatchNumberFormat::Original ? row.rounded : QString{};
 		case FormatRole:
 			return row.format ? watch_format::name(*row.format) : QString{};
 		case ValueWordRole:
@@ -1249,7 +1267,8 @@ QHash<int, QByteArray> WatchlistModel::roleNames() const
 	        {RangeTextRole, "rangeText"},
 	        {DefaultShortRole, "defaultShort"},
 	        {DefaultWordsRole, "defaultWords"},
-	        {DefaultTextRole, "defaultText"}};
+	        {DefaultTextRole, "defaultText"},
+	        {RoundedTextRole, "roundedText"}};
 }
 
 QString WatchlistModel::formatValue(const telemetry::runtime::DynamicValueView& value)

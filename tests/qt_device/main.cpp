@@ -21,6 +21,7 @@
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QStyleHints>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
@@ -567,7 +568,7 @@ void window(const QString& path)
 		const auto changes = [&](const char* to) {
 			puts(to);
 			CHECK(files.write(file) && await([&] { return open->item("filesQuestionWrite") != nullptr; }));
-			QTest::qWait(200);
+			QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
 		};
 		{
 			QFile in(copy);

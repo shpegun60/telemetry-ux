@@ -121,6 +121,31 @@ names another one than its own (`called-otherwise`); *Put away* (`put-away`); a 
 settles nothing (`does-not-say`); a lost read is not there (`a-read`). Nothing is ever sent again by itself.
 `TELEMETRY_SHOTS=<folder>` keeps the question.
 
+What the device wants a person asked about (`telemetry_qml_asked`), over the same window: the question before a Command
+with whose it is and the device's own sentence, each time anew, *Cancel* with the keys and nothing sent without *Run*
+(`a-command`, `by-keys`); its words where the device has no sentence, where two Commands have one name, and where a
+sentence would turn the text round (`what-it-says`); one question with both reasons where it may have run already
+(`both-reasons`); by the name of now (`called-now`); it goes with what it is about (`goes-with-it`); in a low window the
+words are scrolled and the buttons stay (`low-window`). A Batch is asked about once, before it starts, with each Command
+of it that asks (`a-batch`), the first five of many and never in the middle (`many-in-a-batch`), from an item on for what
+goes then (`from-an-item`). What a program sends itself is sent (`by-itself`); its own button asks with `press()`: the
+same question in the same dialog, a request that does not fit refused with nobody asked (`own-button`), what may have run
+already (`own-lost`), and gone with its path, its device, its button and its window (`own-goes-with-it`).
+What goes after *Run* is what was asked about, or nothing, and the panel says why: a Batch that another window changes
+(`changed-meanwhile`), *Execute from* an item that is moved (`the-item-itself`), other values (`another-value`), the
+panel over another session, of two boards without an ID too (`another-provider`), the cable at another board of one kind
+or the same one with another firmware (`another-board`), changes locked (`locked-meanwhile`). The second press of a
+double click is no answer, wherever it lands, nor one that began then, nor a key (`two-presses`).
+`TELEMETRY_SHOTS=<folder>` keeps the questions.
+
+How many digits after the point are drawn (`telemetry_qml_decimals`), over the panels of a device that says so of some of its values: the one rule, value by value, as a program's own label has it (`rule`); the rows, with the
+whole number in the tooltip, in the editor and in what is copied, and whole where a limit marks it and the rounding would
+hide that (`rows`); Min, Max and Mean beside them (`beside-them`); a format that a person chose first, and a device that has gone (`chosen`); a struct and an array on one
+line, in both trees (`on-one-line`); Details, with the whole number in the editor, and what was typed as it was typed
+(`details`); a Service's request and its answer (`answers`); the Batch, in its rows and beside them (`in-the-batch`);
+the Plot's chips and *Measure*, where a difference smaller than what is drawn is there all the same (`on-the-plot`).
+`TELEMETRY_SHOTS=<folder>` keeps pictures of each.
+
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
 changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, nor is a name taken that turns the text beside it round, and why is said
 (`refused`); a file that cannot be read in that moment takes no name away, is read again by itself, and holds nobody up meanwhile (`not-now`); two programs write 1,000 names of different devices at once, one of them is ended in the middle, and none is lost, nor does a third one that reads meanwhile miss any (`two-writers`); in a session the log, the words and the sign, another program's name at

@@ -34,17 +34,19 @@ Kind kindOf(What what)
 		case What::Gone: return {QStringLiteral("gone"), 0};
 		case What::Type: return {QStringLiteral("type"), 1};
 		case What::Access: return {QStringLiteral("access"), 2};
-		case What::Unit: return {QStringLiteral("unit"), 3};
-		case What::Range: return {QStringLiteral("range"), 4};
-		case What::Default: return {QStringLiteral("default"), 5};
-		case What::Step: return {QStringLiteral("step"), 6};
-		case What::Order: return {QStringLiteral("order"), 7};
-		case What::Added: return {QStringLiteral("added"), 8};
+		case What::Ask: return {QStringLiteral("ask"), 3};
+		case What::Unit: return {QStringLiteral("unit"), 4};
+		case What::Range: return {QStringLiteral("range"), 5};
+		case What::Default: return {QStringLiteral("default"), 6};
+		case What::Step: return {QStringLiteral("step"), 7};
+		case What::Decimals: return {QStringLiteral("decimals"), 8};
+		case What::Order: return {QStringLiteral("order"), 9};
+		case What::Added: return {QStringLiteral("added"), 10};
 		case What::Other: break;
 		// Of an SDK that came after this library: it stands with its own words.
 		default: break;
 	}
-	return {QStringLiteral("other"), 9};
+	return {QStringLiteral("other"), 11};
 }
 
 // "room/Zones" of "room/Zones[].limit", the struct that a member is of, or that there are many of. Empty for what is no member.
@@ -94,6 +96,8 @@ Weight weightOf(const DescriptionChange& change, const Moves& moves)
 		case What::Access: return Breaks;
 		case What::Unit:
 		case What::Range: return Misleads;
+		// A button that runs it asks nobody, and nothing tells. One that is not asked about any more, or with other words, runs as it did.
+		case What::Ask: return change.was.isEmpty() ? Misleads : Minor;
 		// Of a struct's members: {2, 0.5F, 0} in C++ still compiles and puts its numbers into others. The device's own values, one
 		// after another, are found by their names.
 		case What::Order: return change.path.isEmpty() ? Minor : Misleads;
@@ -152,6 +156,12 @@ QString adviceOf(const DescriptionChange& change, const Moves& moves)
 		case What::Access: return said("Change your code; the build shows where");
 		case What::Unit:
 		case What::Range: return said("Check your numbers; the build shows where");
+		case What::Ask:
+			return change.was.isEmpty()  ? said("Ask the person before you call it; the build shows where")
+			       : change.is.isEmpty() ? said("A question of your own before it can go; the build shows where")
+			                             : said("Look at the question you ask before it; the build shows where");
+		// What is read, written and compared is the whole number, as before.
+		case What::Decimals: return said("Nothing to do");
 		// A member of a struct moves those after it: {1, 2, 3} in C++ still compiles.
 		case What::Added:
 			return moves.by(change)                          ? said("Where C++ writes the struct in braces, add a number for it before that of \"%1\"; the build shows where").arg(change.standsBefore)

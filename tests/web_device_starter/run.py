@@ -199,8 +199,17 @@ def main():
                     expect(view.locator('.tux-row[data-source="response"][data-path=\'["output"]\'] .tux-value')).to_have_text('2.5')
                     check(True, 'Runtime service response is rendered without generated UI')
                     select('Reset')
-                    previous = native(); action('execute').click(); idle()
-                    check(native()['commands'] == previous['commands'] + 1, 'Explicit Execute sends one Command')
+                    previous = native(); action('execute').click()
+                    question = view.locator('[data-role="question"]')
+                    def answer(button):
+                        # It takes no press before it was read.
+                        page.wait_for_timeout(550)
+                        return question.locator('[data-question="' + button + '"]')
+                    expect(question).to_contain_text('Run Reset?')
+                    expect(question).to_contain_text('Config goes back to what it is at power-up.')
+                    check(native()['commands'] == previous['commands'], 'What the device wants asked is asked before it is sent')
+                    answer('run').click(); idle()
+                    check(native()['commands'] == previous['commands'] + 1, 'Run sends one Command')
                     expect(view.locator('[data-role="outcome"][data-operation="command"]')).to_contain_text('Executed')
                     # Optional Session operations remain usable from the same
                     # shipped page after package-manager paths are removed.
@@ -239,6 +248,10 @@ def main():
                     expect(batch_rows).to_have_count(4)
                     previous = native(); exchanges = server.exchange_count
                     action('executeBatch').click()
+                    expect(question).to_contain_text('Run the Batch?')
+                    expect(question).to_contain_text('device / Reset: Config goes back to what it is at power-up.')
+                    check(server.exchange_count == exchanges, 'The Batch is asked about once, before it starts')
+                    answer('run').click()
                     expect(view.locator('[data-role="batch-status"]')).to_contain_text('Batch reply received')
                     idle(); now = native()
                     check(server.exchange_count == exchanges + 1, 'Mixed Batch uses one existing Session exchange')
@@ -258,7 +271,7 @@ def main():
                     # Actual native execution occurs, then the reference server discards
                     # its acknowledgement. The app must never replay that mutation.
                     server.drop_reply_once = True
-                    previous = native(); action('execute').click()
+                    previous = native(); action('execute').click(); answer('run').click()
                     wait_native(lambda value: value['commands'] == previous['commands'] + 1)
                     expect(page.locator('#reconnect')).to_be_enabled()
                     expect(view.locator('[data-role="outcome"][data-operation="command"]')).to_contain_text('OutcomeUnknown')

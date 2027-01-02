@@ -51,7 +51,8 @@ inline constexpr telemetry::Model model{
     telemetry::group("device",
         telemetry::field<&Device::readConfig, &Device::writeConfig>("Config", device),
         telemetry::field<&Device::serialNumber>("SerialNumber", device),
-        telemetry::command<&Device::reset>("Reset", device),
+        // The page asks a person before it runs this one, with these words.
+        telemetry::command<&Device::reset>("Reset", device).ask("Config goes back to what it is at power-up."),
         telemetry::service<&Device::scale>("Scale", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 static_assert(descriptor.valid());

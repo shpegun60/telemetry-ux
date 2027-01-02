@@ -849,11 +849,36 @@ FocusScope {
         return seconds < 60 ? qsTr("%1 s").arg(seconds.toFixed(1)) : behindText(seconds)
     }
     // "+0.12", "−3": a difference, signed.
-    function deltaText(value) {
-        if (value === undefined || value === null || isNaN(value))
-            return "–"
-        const text = valueText(Math.abs(value))
-        return (value < 0 ? "−" : "+") + text
+    function deltaText(value) { return texts.delta(value, "") }
+    // How a number of a value is drawn: with as many digits after the point as its device says, or else with six digits.
+    QtObject {
+        id: texts
+        readonly property bool told: !!plot.traces && typeof plot.traces.drawnText === "function"
+        // -1 where the device says nothing.
+        function decimals(path) {
+            plot.traces ? plot.traces.appearanceRevision : 0
+            return told && path.length > 0 ? plot.traces.decimals(path) : -1
+        }
+        function dashed(text) { return text.startsWith("-") ? "−" + text.substring(1) : text }
+        // A reading, and all of it for the tooltip: "" where that is what is drawn.
+        function reading(value, path) {
+            const drawn = decimals(path) >= 0 && value !== undefined && value !== null ? plot.traces.drawnText(path, value) : ""
+            return drawn.length > 0 ? dashed(drawn) : plot.valueText(value)
+        }
+        function whole(value, path) {
+            return decimals(path) >= 0 && value !== undefined && value !== null ? dashed(plot.traces.wholeText(path, value)) : ""
+        }
+        // What two readings are apart: to one decimal more than they have, and never nothing where it is something.
+        function apart(value, path) {
+            const count = decimals(path)
+            const text = count >= 0 && value !== undefined && value !== null && !isNaN(value) ? plot.fixedText(value, count + 1) : ""
+            return text.length > 0 && (value === 0 || Number(text.replace("−", "-")) !== 0) ? text : plot.valueText(value)
+        }
+        function delta(value, path) {
+            if (value === undefined || value === null || isNaN(value))
+                return "–"
+            return (value < 0 ? "−" : "+") + apart(Math.abs(value), path)
+        }
     }
     // The decimals a number's text shows: "4.95" 2, "−100" 0; -1 for one in
     // powers of ten ("1e-7") or none ("–").
@@ -1587,11 +1612,11 @@ FocusScope {
                         readonly property var cells: ({
                             now: states ? (current === undefined ? "–" : plot.traces.stateText(path, current)) : number(current),
                             delta: states || reference === undefined || current === undefined ? ""
-                                 : plot.deltaText(current - reference),
+                                 : texts.delta(current - reference, path),
                             min: number(stats.min),
                             max: number(stats.max),
                             mean: spread(stats.mean),
-                            pkpk: number(stats.peakToPeak),
+                            pkpk: texts.apart(stats.peakToPeak, path),
                             std: spread(stats.deviation)
                         })
                         // What a narrow table leaves out, for the row's tooltip:
@@ -1614,11 +1639,11 @@ FocusScope {
                         }
                         // Min or Max under the pointer: their tooltip, not the row's.
                         property int extremeHovers: 0
-                        function number(value) { return plot.valueText(value) }
-                        // A statistic as the row says it; the unit is said once, after the name (VL-3f).
-                        function spoken(value) {
-                            return number(value)
-                        }
+                        function number(value) { return texts.reading(value, path) }
+                        // All of the readings that are drawn with fewer digits, for the row's tooltip.
+                        readonly property string whole: [[qsTr("Now"), current], [qsTr("Min"), stats.min], [qsTr("Max"), stats.max]]
+                            .map(each => [each[0], states ? "" : texts.whole(each[1], path)])
+                            .filter(each => each[1].length > 0).map(each => each[0] + " " + each[1]).join(" · ")
                         function spread(value) {
                             const text = decimals < 0 ? number(value) : plot.fixedText(value, decimals)
                             return stats.thinned ? "≈" + text : text
@@ -1781,7 +1806,7 @@ FocusScope {
                             delay: 700
                             // What a narrow table leaves out, and where that comes from when not
                             // from every reading, then what bounds the value.
-                            text: [measureRow.hidden,
+                            text: [measureRow.whole, measureRow.hidden,
                                    measureRow.hidden.indexOf("≈") >= 0 ? qsTr("≈ comes from %1").arg(measureTable.range.heldNumbers) : "",
                                    measureRow.bounds].filter(part => part.length > 0).join("\n")
                         }
@@ -1793,10 +1818,10 @@ FocusScope {
                         Accessible.name: measureRow.states ? qsTr("%1, %2").arg(measureRow.path).arg(plot.sharesText(measureRow.stats))
                             : qsTr("%1: minimum %2, maximum %3, mean %4, peak to peak %5, standard deviation %6")
                                 .arg(measureRow.unit.length > 0 ? qsTr("%1, in %2").arg(measureRow.path).arg(measureRow.unit) : measureRow.path)
-                                .arg(measureRow.spoken(measureRow.stats.min)).arg(measureRow.spoken(measureRow.stats.max))
-                                .arg((measureRow.stats.thinned ? qsTr("about") + " " : "") + measureRow.spoken(measureRow.stats.mean))
-                                .arg(measureRow.spoken(measureRow.stats.peakToPeak))
-                                .arg((measureRow.stats.thinned ? qsTr("about") + " " : "") + measureRow.spoken(measureRow.stats.deviation))
+                                .arg(measureRow.cells.min).arg(measureRow.cells.max)
+                                .arg(measureRow.cells.mean.replace("≈", qsTr("about") + " "))
+                                .arg(measureRow.cells.pkpk)
+                                .arg(measureRow.cells.std.replace("≈", qsTr("about") + " "))
                     }
                 }
             }
@@ -1885,10 +1910,12 @@ FocusScope {
                                 return plot.traces && typeof plot.traces.unit === "function" ? plot.traces.unit(path) : ""
                             }
                             readonly property string shown: words.length > 0 ? words
-                                : unit.length > 0 && current !== undefined ? plot.valueText(current) + " " + unit
-                                : plot.valueText(current)
+                                : unit.length > 0 && current !== undefined ? texts.reading(current, path) + " " + unit
+                                : texts.reading(current, path)
                             // The number alone, beside the unit in its own ink (VL-3f).
-                            readonly property string number: words.length > 0 ? words : plot.valueText(current)
+                            readonly property string number: words.length > 0 ? words : texts.reading(current, path)
+                            // All of it where it is drawn with fewer digits, for its tooltip.
+                            readonly property string whole: words.length > 0 || goneText.length > 0 ? "" : texts.whole(current, path)
                             readonly property bool unitShown: unit.length > 0 && words.length === 0 && current !== undefined
                                                              && goneText.length === 0
                             // A reading past its device's range: the warning ink, the
@@ -1911,7 +1938,7 @@ FocusScope {
                                     return ""
                                 const reference = view.referenceValue(path)
                                 return reference === undefined || current === undefined ? "Δ –"
-                                    : "Δ " + plot.deltaText(current - reference) + (unit.length > 0 ? " " + unit : "")
+                                    : "Δ " + texts.delta(current - reference, path) + (unit.length > 0 ? " " + unit : "")
                             }
                             readonly property bool focused: view.focusedPath === path
                             implicitWidth: chipRow.implicitWidth + 2 * Type.padding
@@ -2029,9 +2056,11 @@ FocusScope {
                                     text: chip.goneText.length > 0 ? chip.goneText : chip.number
                                     HoverHandler { id: valueHover }
                                     PlainToolTip {
-                                        visible: valueHover.hovered && chip.beyond.length > 0
+                                        objectName: "plotChipValueTip"
+                                        visible: valueHover.hovered && text.length > 0
                                         delay: 500
-                                        text: chip.beyond
+                                        text: [chip.whole.length > 0 && chip.unit.length > 0 ? chip.whole + " " + chip.unit : chip.whole, chip.beyond]
+                                            .filter(part => part.length > 0).join("\n")
                                     }
                                     TextMetrics {
                                         id: valueWidth

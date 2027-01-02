@@ -26,7 +26,7 @@ TelemetryWindow {
         Label { text: voltage.available ? voltage.text + " " + voltage.unit : voltage.problem }
         Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable
                  live: false; onPressedChanged: if (!pressed && value !== gain.wanted) gain.write(value) }
-        Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.execute() }
+        Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.press() }
         TelemetryPlot { session: dev; paths: ["measure/Voltage"]; Layout.fillWidth: true; Layout.fillHeight: true }
     }
 }
@@ -187,7 +187,7 @@ refuses any other ([how, and who wants it](YourDeviceIn15Minutes.md#any-firmware
 | `types` | which description this session is held to, by its name. The program's only one need not be said. With several each session says its own, or it does not connect; `""` is none: any firmware. For the next `open()` |
 | `refused` | the last connection was to a device with another description. No value of it was read, nothing in it changed; `connected` stays false, `problem` says it in words. `reconnectInterval` does not try again. Until the next `open()` |
 | `otherDevice` | it is another product, not another firmware |
-| `changes` | what is otherwise in it, one of these for each, first what weighs most: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"unit"`, `"range"`, `"step"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `standsBefore` (of a member of a struct that is new or gone: the one after it, "hold"), `answer` (a part of what a Service answers), `text`, all of it as a line, "room/Limit is in K now, was in °C", and [`weight`, `advice`](#telemetryrefusal) |
+| `changes` | what is otherwise in it, one of these for each, first what weighs most: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"ask"`, `"unit"`, `"range"`, `"step"`, `"decimals"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `standsBefore` (of a member of a struct that is new or gone: the one after it, "hold"), `answer` (a part of what a Service answers), `text`, all of it as a line, "room/Limit is in K now, was in °C", and [`weight`, `advice`](#telemetryrefusal) |
 | `device` | who is connected, or was refused: `name`, `model`, `firmware`, `fingerprint`; of a refused one `builtFor` too, the fingerprint of the description in this program |
 | `descriptionFile` | the project's file, its whole path, in a Debug build; `""` in any other. While a device is refused, of the description it was refused for, whatever `types` says by then |
 | `savable`, `saved` | whether `saveDescription()` can put the refused device's description there; whether it is there already, and the program has to be closed and built again |
@@ -318,8 +318,8 @@ and *Save* stays in sight. New in 1.6.0, and it may still change.
 | `session` | the connection it tells of |
 
 - **The weight of a change** is in its colour and its place. First stands what breaks the code (`weight` is `"breaks"`: gone, another type, another
-  access), then what builds as before and means something else (`"misleads"`: a unit, a range, members of a struct in other places: "Ki 2nd, Kd 3rd" and "Ki 3rd, Kd 2nd", or a new one before them); both in the warning
-  colour. The rest (`"minor"`: a default, a step, the order of the device's own values, something new that moves nothing) has the ordinary one. `advice` is what to do, in words that are true of the next build; it is `""` of a kind of change that came with an SDK after this library. The order, the
+  access), then what builds as before and means something else (`"misleads"`: a unit, a range, members of a struct in other places: "Ki 2nd, Kd 3rd" and "Ki 3rd, Kd 2nd", or a new one before them; or a Command that a person is to be [asked](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Commands.md#ask-before-it-runs) about now); both in the warning
+  colour. The rest (`"minor"`: a default, a step, how many decimals are shown, the order of the device's own values, something new that moves nothing) has the ordinary one. `advice` is what to do, in words that are true of the next build; it is `""` of a kind of change that came with an SDK after this library. The order, the
   weight and the words are decided in one place, `descriptionRows()` of `<Telemetry/DescriptionRows.hpp>`, which a window of your own over two
   descriptions calls too. The table is [`TelemetryChangesTable`](#telemetrychangestable).
 - **Save is there in a Debug build**, which knows its project. A program that was given away shows what changed and says that it takes a newer version of
@@ -393,7 +393,7 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | | |
 | --- | --- |
 | `interval` | 0, the default: the session's `fieldInterval` |
-| `text` | the value in words: every digit of a number, `true`, an enum's name |
+| `text` | the value in words, for a label: a number with [as many decimals as the device says](#how-many-decimals), or with every digit where it says nothing; `true`, an enum's name |
 | `value` | as a number, a bool or an enum's code; undefined before the first reading, and for an integer past what a number holds exactly |
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
 | `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits |
@@ -412,12 +412,14 @@ while it is pulled: [`Main.qml`](../examples/qt_device/Main.qml) of the new proj
 
 ```qml
 TelemetryCommand { id: start; session: dev; path: "control/Start" }
-Button { onClicked: start.execute({ rate: 1.5, mode: "Run", times: 2 }) }
+Button { onClicked: start.press({ rate: 1.5, mode: "Run", times: 2 }) }
 
 TelemetryService { id: scale; session: dev; path: "control/Scale" }
-Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+Button { onClicked: scale.press({ value: 2, factor: 3 }) }
 Label { text: scale.response?.result ?? "–" }
 ```
+
+**`press()` is for a button, `execute()` and `call()` are for what a program sends by itself**, from a `Timer` or one after another.
 
 | | |
 | --- | --- |
@@ -427,13 +429,26 @@ Label { text: scale.response?.result ?? "–" }
 | `outcomeText` | why it was refused or is not known; empty when it was done |
 | `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
+| `press(request)` | for a button: asks first, as the library's panels do, where there is something to ask, and sends at *Run*. Below |
+| `askText` | what the device wants a person asked before this runs, in its own words; `""` when it wants nobody asked |
 
-**`execute()` and `call()` ask nobody.** Is the reply lost, `outcome` is `Telemetry.Unknown`: the device may have run it. The library's panels ask before they send the same
-once more ([a change without an answer](#a-change-without-an-answer)); a button of your own sends it. For a Command that must not run twice ask yourself:
+**`execute()` and `call()` ask nobody:** what a program sends is sent, also once more after a reply that was lost (`outcome` is `Telemetry.Unknown` then: the device may have
+run it). **`press()` asks**, with the library's own dialog, [the question of its panels](#a-question-before-a-command): when the device wants a person asked about this one, and
+when it may have run already.
 
 ```qml
-Button { text: "Dose"; onClicked: dose.outcome === Telemetry.Unknown ? sure.open() : dose.execute() }
+TelemetryCommand { id: reset; session: dev; path: "pump/Reset" }
+Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.press() }
 ```
+
+- It is asked in the window that has the keys, or else in the one that the element stands in; where the program shows none, `press()` is `false` and `outcomeText` says so.
+- It returns `true` when the call was made or a person is being asked. At *Cancel* nothing was called, and `finished()` does not come.
+- What would be refused is refused with nobody asked.
+- **After *Run* exactly that goes which was asked about, or nothing.** With another `path` or `session`, without the device, or with changes locked, the question goes at once: `outcome` is `Telemetry.Refused`, `outcomeText` says
+  why, "Not run: the connection was lost while it was asked about.", and `finished()` comes.
+- With a dialog of your own: `onClicked: reset.askText ? sure.open() : reset.execute()`, and `reset.askText` is its text. It is yours then to close it when `available` goes, for another device may be there by the time it is answered.
+
+`press()` and `askText` are new after 1.17.0 and may still change.
 
 ## The log, and what is wrong now
 
@@ -462,7 +477,7 @@ goes there from the whole window while there is one log in it. The panel fits fr
 **Lines of your own**, in QML, in a script beside it, and in C++ from any thread:
 
 ```qml
-Button { text: "Start"; onClicked: { pump.execute(); dev.log.add("Started by hand") } }
+Button { text: "Note"; onClicked: dev.log.add("The pump was refilled by hand") }
 ```
 
 ```cpp
@@ -549,6 +564,49 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 | `opensList` | of the button: `false` where the program has a panel for it, with `onClicked: pages.currentIndex = 1` |
 | `quiet` | of the button: both counts always and no fill, for a status bar |
 
+#### How many decimals
+
+New after 1.17.0, and it may still change.
+
+A firmware may say how many digits after the point are enough for a person, `.decimals(1)`
+([how](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/ValueLimits.md#how-many-decimals-to-show)). The rows of the Watchlist and of the Device tree, Details, the
+Batch, the chips of the Plot, its *Measure* and `TelemetryField.text` then show 230.1 where 230.1234 stood, and 12.0 for 12.
+
+- **It is for the eye alone.** The whole number stands in the tooltip. An editor opens with it, *Copy* copies it, and what is sent, compared with a limit, recorded or exported is whole.
+  `TelemetryField.value` is whole too: a program that takes its number out of `text` takes it from `value` now.
+- **A value is shown whole where it would read on the other side of a limit:** 250.04 V of at most 250 is marked, and would read 250.0; 249.97 of at most 249.98 is not, and would read 250.0 too. So is one that the device
+  read back otherwise than it was written.
+- **What a person puts together is shown as it was typed:** the arguments of a Command, the request of a Service, a write in the Batch, and a value in Details until it is applied.
+- A number format that a person chose, *Dec* or *Hex*, comes first. *Original* chosen for one row shows all of its digits.
+- **A difference in the Plot has one digit more,** and a mean too, so two readings that look the same are still seen to be 0.04 apart. Its axis keeps steps of its own.
+- *Min* and *Max* beside a value are shown as the value is, and *Mean* with one digit more; the tooltip has the rest. A recording does not know the decimals: History shows whole numbers.
+
+#### A question before a Command
+
+New after 1.17.0, and it may still change.
+
+A firmware may say of a Command or a Service that a person is to be asked first, `.ask("All settings go back to the factory's.")`
+([how](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Commands.md#ask-before-it-runs)). *Details* then asks before it sends it, by the button and by
+Ctrl+Enter alike:
+
+> **Run Reset on Pump 3?**
+> All settings go back to the factory's.
+
+The Batch asks once, before it starts and never in the middle, about each Command in it that asks, the first five of many by name; *Execute from* asks about those from that item on:
+
+> **Run the Batch on Pump 3?**
+> The device wants these confirmed first:
+> pump/Reset: All settings go back to the factory's.
+> pump/Trip
+
+- **It is no lock.** It guards against a slip of the hand in a window. The device carries out what comes, and what a program sends itself, `reset.execute()`, is sent: it is the
+  program's to ask, and [`reset.press()`](#telemetrycommand-and-telemetryservice) asks for it.
+- The device is called as it is now, and where its name does not tell which of two boards it is, its sign stands beside it. Of two Commands with one name the whole path is there.
+- *Cancel* has the keys, and Esc is *Cancel*. For as long as a double click takes, the question takes no press and no key: it opens under the pointer, and nobody has read it yet.
+- **What goes out after *Run* is exactly what was asked about, on the device that was named, or nothing.** Where something else would go by then, the question goes and the panel's line says why: "Not run: the Batch changed while it
+  was asked about." So it is when the connection is lost, when changes are locked, when another Command is picked or other values are set, and when the panel shows another device of your program's: two boards without an ID are two, though
+  their names are one. *Execute from* begins with the item that was pressed, wherever it stands by then.
+
 #### A change without an answer
 
 New in 1.12.0, and it may still change.
@@ -562,10 +620,11 @@ A cable is pulled while a write is on its way. Whether the device has it, nobody
   may be another, and there the line stands until a person puts it away, or sends the same again from a panel and it is answered. So it is where the connection was gone before the
   device had said its ID: the line has the address and says so, and an address is no device.
 - **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
-  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" For a Batch the question names every
+  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already." It is the same question as [the one before a
+  Command](#a-question-before-a-command), with both reasons where there are two. For a Batch the question names every
   one in it, the first five of many. On another device they do not ask; on one without an ID they do, once. They ask as well after an answer that leaves it open, an internal error;
   that is not in Problems, for the device did answer.
-- **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
+- **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask, or `restart.press()` does. `restart.outcome` is `Telemetry.Unknown` until the next call.
 - A read that was lost is not there, and neither is a call that was given up because its element went, or one that the device did answer, with an internal error: its line in the Log has that.
 
 They are in memory, as the log is, and end with the program.

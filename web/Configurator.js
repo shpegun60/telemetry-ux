@@ -10,6 +10,56 @@ const categoryNames = {
 	2 : 'Commands',
 	3 : 'Services'
 };
+// So many of a Batch are named one by one in its question, as in the Qt panels.
+const named = 5;
+// Without the marks that would turn the words around it.
+const straight = text => text.replace(/[\u202a-\u202e\u2066-\u2069]/gu, '');
+const pathOf = row => row.catalog + ' / ' + row.name;
+
+/** What is asked before this goes, { title, text }, or nothing: whatever the device wants a person asked about in it. */
+function questionOf(action, state)
+{
+	if (action === 'execute' || action === 'call') {
+		const row = state.selected;
+		if (!row?.ask)
+			return undefined;
+		// As the view calls it: its name alone, unless another Command or Service is called so too. The wrong one of two is the slip.
+		const twins = state.endpoints.filter(each => each.category !== 1 && each.name === row.name);
+		return {
+			title : 'Run ' + (row.presentation?.label || (twins.length > 1 ? pathOf(row) : row.name)) + '?',
+			text : straight(row.ask.text) || 'The device wants this confirmed first.'
+		};
+	}
+	if (action !== 'executeBatch')
+		return undefined;
+	// Each once, however often it is in the Batch.
+	const asking = new Map();
+	for (const row of state.batch?.items ?? [])
+		if (row.ask)
+			asking.set(pathOf(row), straight(row.ask.text));
+	if (!asking.size)
+		return undefined;
+	const lines = Array.from(asking, ([ path, text ]) => text ? path + ': ' + text : path);
+	let text = lines[0];
+	if (lines.length > 1)
+		text = [ 'The device wants these confirmed first:', ...lines.slice(0, named),
+			...(lines.length > named ? [ 'and ' + (lines.length - named) + ' more' ] : []) ].join('\n');
+	else if (!asking.values().next().value)
+		text += ': the device wants this confirmed first.';
+	return {title : 'Run the Batch?', text};
+}
+
+/** What would go, exactly, in one text that is another one for anything else: each request in its order, with its values. */
+function goesOf(action, state)
+{
+	// Of a provider that does not count them, all that changes is taken for a change of it.
+	const values = row => row.requestRevision ?? 'all ' + state.revision;
+	return JSON.stringify(action !== 'executeBatch' ? [ action, state.selected?.key, values(state) ]
+	                                                : (state.batch?.items ?? []).map(item => [ item.key, item.endpointKey, item.operation, values(item) ]));
+}
+// A question takes no press for so many milliseconds: nobody has read it, and it may be the second one of a double click.
+const unread = 500;
+
 const valueLabels = {
 	Ok : 'Value available',
 	NoValue : 'No response value',
@@ -292,9 +342,12 @@ function mountPresentation(element, provider, categoryFilter, now)
 		button.dataset.action = action;
 		button.disabled = true;
 		button.addEventListener('click', () => {
-			if (!batch.hidden && !button.disabled)
-				invoke(() => action === 'addBatch' ? provider.addBatch(batchOperation.value)
-				                                   : provider[action]());
+			if (batch.hidden || button.disabled)
+				return;
+			if (action === 'addBatch')
+				invoke(() => provider.addBatch(batchOperation.value));
+			else
+				send(action);
 		});
 		batchButtons.set(action, button);
 		batchActions.append(button);
@@ -353,7 +406,7 @@ function mountPresentation(element, provider, categoryFilter, now)
 		button.dataset.action = action;
 		button.addEventListener('click', () => {
 			if (matchesSelection() && state.actions[action])
-				invoke(() => provider[action]());
+				send(action);
 		});
 		actions.append(button);
 		buttons.set(action, button);
@@ -410,7 +463,133 @@ function mountPresentation(element, provider, categoryFilter, now)
 		root.append(header, permission, layout, status);
 	else
 		root.append(header, permission, watch, noWatch, batch, noBatch, layout, status);
+	// The one question before a Command, a Service or a Batch is sent. Cancel has the keys; nothing goes without Run.
+	const question = node('dialog', 'tux-question');
+	question.setAttribute('part', 'question');
+	question.dataset.role = 'question';
+	const questionTitle = node('h3');
+	questionTitle.id = viewId + '-question';
+	question.setAttribute('aria-labelledby', questionTitle.id);
+	const questionText = node('p', 'tux-question-text');
+	questionText.id = viewId + '-question-text';
+	question.setAttribute('aria-describedby', questionText.id);
+	const questionActions = node('div', 'tux-actions');
+	const questionRun = node('button', '', 'Run');
+	questionRun.dataset.question = 'run';
+	const questionCancel = node('button', '', 'Cancel');
+	questionCancel.dataset.question = 'cancel';
+	questionCancel.autofocus = true;
+	questionRun.type = questionCancel.type = 'button';
+	questionActions.append(questionRun, questionCancel);
+	question.append(questionTitle, questionText, questionActions);
+	root.append(question);
+	let asked, opened = 0, began;
+	// When the press that makes a click began. A key that is held was pressed before the question was there.
+	question.addEventListener('pointerdown', event => {
+		began = event.timeStamp;
+	}, true);
+	// Nor does that second press take the keys from Cancel.
+	question.addEventListener('mousedown', event => {
+		if (event.timeStamp - opened < unread)
+			event.preventDefault();
+	}, true);
+	question.addEventListener('keydown', event => {
+		if (event.key !== 'Enter' && event.key !== ' ')
+			return;
+		began = event.repeat ? opened : event.timeStamp;
+		if (event.repeat)
+			event.preventDefault();
+	}, true);
+	const answer = then => event => {
+		const at = began ?? event.timeStamp;
+		began = undefined;
+		if (at - opened >= unread)
+			then();
+	};
+	// After Run exactly what was asked about goes, or nothing.
+	questionRun.addEventListener('click', answer(() => {
+		if (!asked || !alive)
+			return;
+		const {action} = asked;
+		update(provider.snapshot());
+		if (!asked)
+			return;
+		closeQuestion();
+		invoke(() => provider[action]());
+	}));
+	questionCancel.addEventListener('click', answer(closeQuestion));
+	// It is told later, and another one may be there by then.
+	question.addEventListener('close', () => {
+		if (!question.open)
+			asked = undefined;
+	});
 	element.append(root);
+
+	function closeQuestion()
+	{
+		asked = undefined;
+		if (question.open)
+			question.close();
+	}
+
+	function sendable(action)
+	{
+		return action === 'executeBatch' ? !batch.hidden && !batchButtons.get(action).disabled
+		                                 : matchesSelection() && state.actions[action];
+	}
+
+	// A button of this view: what the device wants a person asked about is asked first.
+	function send(action)
+	{
+		if (!alive)
+			return;
+		localError = '';
+		update(provider.snapshot());
+		const words = questionOf(action, state);
+		if (!words) {
+			invoke(() => provider[action]());
+			return;
+		}
+		questionTitle.textContent = words.title;
+		questionText.textContent = words.text;
+		asked = {action, session : state.session, key : state.selected?.key, writes : state.writesEnabled, goes : goesOf(action, state), ...words};
+		question.showModal();
+		opened = performance.now();
+		began = undefined;
+		questionText.scrollTop = 0;
+	}
+
+	// Why what was asked about is not what would go now; '' while it is.
+	function whyNot()
+	{
+		const {action} = asked, whole = action === 'executeBatch';
+		if (!state.current || state.session !== asked.session)
+			return 'the connection was lost while it was asked about.';
+		if (asked.writes && !state.writesEnabled)
+			return 'changes were turned off while it was asked about.';
+		if (!whole && state.selected?.key !== asked.key)
+			return 'another one was picked while it was asked about.';
+		if (goesOf(action, state) !== asked.goes)
+			return (whole ? 'the Batch' : 'its values') + ' changed while it was asked about.';
+		const words = questionOf(action, state);
+		if (words?.title !== asked.title || words.text !== asked.text)
+			return 'the question is another one now.';
+		return sendable(action) ? '' : 'something else is on its way to the device.';
+	}
+
+	// The question goes with what it is about, and the view says why.
+	function checkQuestion()
+	{
+		const why = asked ? whyNot() : '';
+		if (!why)
+			return;
+		closeQuestion();
+		localError = 'Not run: ' + why;
+		for (const line of [ error, batchError ]) {
+			line.textContent = localError;
+			line.hidden = false;
+		}
+	}
 
 	function matchesSelection()
 	{
@@ -1007,6 +1186,7 @@ function mountPresentation(element, provider, categoryFilter, now)
 					section.panel.hidden = true;
 		renderOutcomes();
 		renderBatch();
+		checkQuestion();
 		status.dataset.session = String(state.session);
 		const connectionLabels = {
 			connecting : 'Connecting',
