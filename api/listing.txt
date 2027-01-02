@@ -842,6 +842,7 @@ member Telemetry.Recording telemetry::ux::RecordedTraces method viewMoved()
 member Telemetry.Recording telemetry::ux::RecordedTraces property allRuns: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property allRunsEntry: QVariantMap readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property beside: QVariantList readonly
+member Telemetry.Recording telemetry::ux::RecordedTraces property besideNote: QString readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property busy: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property catalogLimited: bool readonly
 member Telemetry.Recording telemetry::ux::RecordedTraces property databasePath: QString readonly

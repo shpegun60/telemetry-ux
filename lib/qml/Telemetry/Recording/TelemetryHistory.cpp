@@ -345,8 +345,12 @@ void TelemetryHistoryTraces::later()
 	    [this] {
 		    queued_ = false;
 		    // The file has only the ID of a run's device; the one that is there says its name too.
-		    if (const auto* recorder = history_ ? history_->recorder() : nullptr; recorder && recorder->session())
-			    meet(deviceHere(*recorder->session()->connection()));
+		    auto* recorder = history_ ? history_->recorder() : nullptr;
+		    if (auto* session = recorder ? recorder->session() : nullptr) {
+			    meet(deviceHere(*session->connection()));
+			    // And another one from the moment on in which it has that.
+			    connect(session, &TelemetrySession::deviceChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
+		    }
 		    look();
 	    },
 	    Qt::QueuedConnection);

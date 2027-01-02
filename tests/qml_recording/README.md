@@ -122,7 +122,8 @@ where that gives somebody room. In a window of Qt's own styles, *Basic* and *Fus
 In the panel's lists the row one stands on stays while a run comes above it, and Enter takes that run; a list scrolled with the
 wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked. Where the runs are of
 more than one device (`panel-devices`) each has its name over its runs, as it is called at that moment, with what lies beside the
-file; the mark stays on its run when a name comes over it, and of one device nothing is said.
+file; the mark stays on its run when a name comes over it, and of one device nothing is said. What lies beside the file says that it is
+being written, here or by another program, or was cut short; and two devices that are called the same are two.
 
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up
