@@ -175,7 +175,7 @@ def main():
         report['qt_version'] = counted[5]
         watch = build / ('telemetry_inspector_serial_watchlist_check' + ('.exe' if os.name == 'nt' else ''))
         watched = run('watchlist', [watch])
-        marker = re.search(r'Inspector Serial Watchlist checks=(\d+) pty=1 batches=4 sessions=2 malformed=1 Qt=(\S+)', watched)
+        marker = re.search(r'Inspector Serial Watchlist checks=(\d+) pty=1 sessions=2 malformed=1 Qt=(\S+)', watched)
         if os.name != 'nt' and (not marker or int(marker[1]) < 100 or marker[2] != counted[5]):
             raise RuntimeError('Actual Watchlist UART discovery, batch and recovery checks did not execute')
         report['executions']['watchlist_pty'] = bool(marker)

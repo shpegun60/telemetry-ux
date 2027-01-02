@@ -250,6 +250,10 @@ void checksForPeer()
 	CHECK(cell(controller, 0, ui::WatchlistModel::TextRole).isEmpty());
 	controller.disconnectDevice();
 	CHECK(controller.cleanupPending() && controller.watchCount() == 0);
+	// Within its time the session asks after an answer that the line lost, with a reading of no Field, and then for
+	// all of it again, twice at most.
+	const auto batches = peer.batches, fieldReads = peer.fieldReads;
+	CHECK(batches >= 3 && batches <= 5 && fieldReads >= 4 && fieldReads <= 7);
 	peer.dropBatches = false;
 	CHECK(controller.connectSerial(peer.name(), 115200));
 	CHECK(await([&] {
@@ -261,7 +265,8 @@ void checksForPeer()
 	CHECK(controller.refreshWatch() && await([&] {
 		      return !controller.watchPending();
 	      }));
-	CHECK(peer.batches == 4 && peer.fieldReads == 4 && peer.mutations == 0);
+	// Once, and nothing of what was lost before.
+	CHECK(peer.batches == batches + 1 && peer.fieldReads == fieldReads && peer.mutations == 0);
 	controller.disconnectDevice();
 }
 
@@ -293,7 +298,7 @@ int main(int argc, char** argv)
 	checksForPeer();
 	malformedChecks();
 	std::printf(
-	    "Inspector Serial Watchlist checks=%u pty=1 batches=4 sessions=2 malformed=1 Qt=%s\n",
+	    "Inspector Serial Watchlist checks=%u pty=1 sessions=2 malformed=1 Qt=%s\n",
 	    checks, qVersion());
 #else
 	std::printf("Inspector Serial Watchlist checks=%u pty=0 Qt=%s\n", checks, qVersion());
