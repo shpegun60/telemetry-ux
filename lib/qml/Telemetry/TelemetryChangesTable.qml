@@ -173,7 +173,7 @@ Rectangle {
             implicitHeight: Math.max(Type.rowHeight, cells.implicitHeight + 2 * Type.tight)
             color: index % 2 ? Theme.surfaceAlternate : "transparent"
             Accessible.role: Accessible.ListItem
-            Accessible.name: table.advising ? qsTr("%1. %2.").arg(change.text).arg(change.advice) : change.text
+            Accessible.name: table.advising && change.advice.length > 0 ? qsTr("%1. %2.").arg(change.text).arg(change.advice) : change.text
             Accessible.description: change.was.length > 0 && change.is.length > 0 ? qsTr("was %1, is %2 now").arg(change.was).arg(change.is) : ""
 
             Rectangle {

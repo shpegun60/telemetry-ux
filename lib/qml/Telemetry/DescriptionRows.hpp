@@ -29,7 +29,7 @@ namespace telemetry::ux {
 //            misleads (unit, range, the order of a struct's members, a new member that moves those after it): it builds as
 //            before, and its numbers mean something else;
 //            minor: the rest, the order of the device's own values too
-//   advice   what to do about it, in words, true of what the next build prints
+//   advice   what to do about it, in words, true of what the next build prints; "" for a kind of change that came with an SDK after this library
 // First what breaks, then what misleads, then the rest; by path in each. May still change.
 [[nodiscard]] QVariantList descriptionRows(const integration::qt::DescriptionChanges& changes);
 
