@@ -30,13 +30,32 @@ TelemetryWindow {
             Layout.preferredWidth: 420
             Layout.fillHeight: true
         }
-        WatchlistPanel {
-            objectName: "watchlist"
-            provider: dev.provider
-            collapsible: false
-            reducedMotion: true
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        ColumnLayout {
+            spacing: 0
+            WatchlistPanel {
+                objectName: "watchlist"
+                provider: dev.provider
+                collapsible: false
+                reducedMotion: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+            EndpointPanel {
+                objectName: "details"
+                provider: dev.provider
+                reducedMotion: true
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                Layout.preferredHeight: 330
+            }
+            BatchPanel {
+                objectName: "batch"
+                provider: dev.provider
+                reducedMotion: true
+                Layout.fillWidth: true
+                Layout.fillHeight: false
+                Layout.preferredHeight: 260
+            }
         }
     }
 }

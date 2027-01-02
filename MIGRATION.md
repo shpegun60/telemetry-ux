@@ -17,10 +17,11 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A Command that asks now, and decimals, in the table of a refused firmware:** "system/Restart asks before it runs now", in the warning
   colour, for a button of your program runs it with nobody asked until you change it; the build shows where. Of decimals there is nothing to
   do. In `changes` and in C++ `descriptionRows()` `what` is `"ask"` and `"decimals"`.
-- **Numbers are shown with as many decimals as the firmware says** ([how](doc/QmlElements.md#how-many-decimals)): in the rows of the Watchlist and of the Device tree, with the whole number in
-  the tooltip. **`TelemetryField.text` is rounded so, too; `value` is whole.** A program that takes a number out of `text` takes it from `value`. Of a device that says nothing of
+- **Numbers are shown with as many decimals as the firmware says** ([how](doc/QmlElements.md#how-many-decimals)): in the rows of the Watchlist and of the Device tree, in Details and in the Batch, with the
+  whole number in the tooltip and in the editor. **`TelemetryField.text` is rounded so, too; `value` is whole.** A program that takes a number out of `text` takes it from `value`. Of a device that says nothing of
   decimals nothing changes. In C++ the roles that have been there stay whole, and each has one beside it, empty where nothing is rounded: `WatchlistModel::RoundedTextRole` (`roundedText`) and
-  `EndpointModel::PreviewRoundedRole` (`previewRounded`). A Watchlist of your own may have `roundedText`.
+  `EndpointModel::PreviewRoundedRole` (`previewRounded`), `ValueModel::RoundedRole` and `SummaryRoundedRole` (`rounded`, `summaryRounded`), `BatchListModel::RoundedRole` (`rounded`). A
+  Watchlist of your own may have `roundedText`, and a backend for Details or the Batch `rounded`.
 - **Details asks before a Command or a Service that the firmware wants a person asked about** ([how](doc/QmlElements.md#a-question-before-a-command)): "Run Reset on Pump 3?",
   with the device's own sentence. Where the same may have run already it is one question with both reasons. *Cancel* has the keys; its button is called *Run* now, and was *Send
   again*. `executeCommand()` and `callService()` ask nobody, as ever.

@@ -65,6 +65,11 @@ Item {
         : { family: Type.fixedFamily, pointSize: numberFont.pointSize, italic: true })
     FontMetrics { id: numbers; font: grid.numberFont }
 
+    // An element as it is drawn: with as many digits after the point as the device says.
+    function drawn(element) {
+        return typeof element.rounded === "string" && element.rounded.length > 0 ? element.rounded
+             : String(element.value === undefined ? "" : element.value)
+    }
     readonly property int count: offsets ? offsetCount : (cells ? cells.length : 0)
     // The gutter of a table's columns: two long numbers never read as one.
     readonly property real gap: Type.columnGap
@@ -78,7 +83,7 @@ Item {
         if (!offsets)
             for (let i = 0; i < count; ++i)
                 most = Math.max(most, numbers.advanceWidth(cells[i].value === "–"
-                    ? "0".repeat(roomChars(cells[i])) : String(cells[i].value)))
+                    ? "0".repeat(roomChars(cells[i])) : drawn(cells[i])))
         return Math.ceil(most) + 2 * Type.tight
     }
     property real sharedWidest: 0
@@ -200,7 +205,7 @@ Item {
             visible: grid.editing !== index || !grid.editorOpen
             Accessible.role: Accessible.Cell
             Accessible.name: {
-                const shown = !noValue ? String(element.value || "")
+                const shown = !noValue ? grid.drawn(element)
                     : grid.unit.length > 0 ? qsTr("not read, unit %1").arg(grid.unit) : qsTr("not read")
                 const spoken = grid.unit.length > 0 && shown.length > 0 && !noValue
                     ? qsTr("%1 %2").arg(shown).arg(grid.unit) : shown
@@ -225,7 +230,7 @@ Item {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 font: cell.stale && !cell.noValue ? grid.staleFont : grid.numberFont
-                text: String(cell.element.value === undefined ? "" : cell.element.value)
+                text: grid.drawn(cell.element)
                 // A reading past the device's range in the warning colour,
                 // with its corner mark and its words in the tooltip (VL-3).
                 color: cell.beyond ? Theme.warning

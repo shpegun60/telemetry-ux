@@ -416,7 +416,13 @@ public:
 		// What the device holds of a Field's value, as it was read last and as an
 		// editor takes it, under a draft too; empty for any other value. May still
 		// change.
-		DeviceTextRole
+		DeviceTextRole,
+		// A value of the device as it is drawn, with as many digits after the point
+		// as it says, and a folded branch's parts so; empty where those are value
+		// and summaryParts: they are whole, for the tooltip. What a person typed is
+		// drawn as it was typed. May still change.
+		RoundedRole,
+		SummaryRoundedRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with
@@ -465,6 +471,10 @@ public:
 	// request shown from a snapshot is a section's. Kept until changed;
 	// nullopt follows the source (a request editor's rows are a section's).
 	void setSection(std::optional<Section> section);
+	// The next rows are what a person puts together, a write or a request: each is
+	// drawn whole, as it was typed. A request editor's are that by themselves. Kept
+	// until changed.
+	void setTyped(bool typed) noexcept;
 	// The values as they show now, by path (PathRole): what resetShape()
 	// takes to keep a table as it was. Scalars only; "–" is left out. The
 	// first level under the root is loaded first: a table shows it at once.

@@ -133,11 +133,12 @@ same question in the same dialog, a request that does not fit refused with nobod
 already (`own-lost`), and gone with its path, its device, its button and its window (`own-goes-with-it`).
 `TELEMETRY_SHOTS=<folder>` keeps the questions.
 
-How many digits after the point are drawn (`telemetry_qml_decimals`), over the Watchlist and the Device tree of a device that
-says so of some of its values: the one rule, value by value, as a program's own label has it (`rule`); the rows, with the
+How many digits after the point are drawn (`telemetry_qml_decimals`), over the panels of a device that says so of some of its values: the one rule, value by value, as a program's own label has it (`rule`); the rows, with the
 whole number in the tooltip, in the editor and in what is copied, and whole where a limit marks it and the rounding would
 hide that (`rows`); a format that a person chose first, and a device that has gone (`chosen`); a struct and an array on one
-line, in both trees (`on-one-line`). `TELEMETRY_SHOTS=<folder>` keeps the rows and the trees.
+line, in both trees (`on-one-line`); Details, with the whole number in the editor, and what was typed as it was typed
+(`details`); a Service's request and its answer (`answers`); the Batch, in its rows and beside them (`in-the-batch`).
+`TELEMETRY_SHOTS=<folder>` keeps pictures of each.
 
 What a device is called (`telemetry_device_names`): the list of names is this run's own and never that of whoever runs it (`not-mine`); the sign of an ID, and the whole of it where two would look alike (`sign`); one ID is
 changed in what the file has by then, and what a newer version has put there stands (`one-list`); nothing is written over a file that is broken, newer or read-only, nor while another program has its turn, nor is a name taken that turns the text beside it round, and why is said

@@ -2500,6 +2500,9 @@ ThemedPane {
                             required property int loadedCount
                             required property bool editable
                             readonly property var summaryParts: model.summaryParts !== undefined ? model.summaryParts : []
+                            // As many digits after the point as the device says, for the eye; "" and [] where nothing is rounded.
+                            readonly property string rounded: typeof model.rounded === "string" ? model.rounded : ""
+                            readonly property var summaryRounded: model.summaryRounded !== undefined ? model.summaryRounded : []
                             readonly property string summaryKind: typeof model.summaryKind === "string" ? model.summaryKind : ""
                             readonly property int itemCount: typeof model.itemCount === "number" ? model.itemCount : -1
                             readonly property string rowPath: typeof model.path === "string" ? model.path : ""
@@ -2554,7 +2557,7 @@ ThemedPane {
                             cellName: rootRow || (fieldRow && name.length === 0) ? panel.lastSegment(panel.selection, name)
                                 : gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             // The elements' type is said once, on the array's row.
-                            cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
+                            cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: rounded.length > 0 ? rounded : value
                             editorText: typeof model.editorText === "string" ? model.editorText : ""
                             rangeText: typeof model.rangeText === "string" ? model.rangeText : ""
                             cellPath: rowPath
@@ -2580,6 +2583,7 @@ ThemedPane {
                                 path: valueDelegate.rowPath
                                 name: valueDelegate.fieldRow ? valueDelegate.cellName : valueDelegate.name
                                 value: valueDelegate.value
+                                rounded: valueDelegate.rounded
                                 typeText: valueDelegate.typeText
                                 detail: valueDelegate.detail
                                 isAggregate: valueDelegate.isAggregate
@@ -2587,6 +2591,7 @@ ThemedPane {
                                 loadedCount: valueDelegate.loadedCount
                                 expanded: valueDelegate.expanded
                                 summaryParts: valueDelegate.summaryParts
+                                summaryRounded: valueDelegate.summaryRounded
                                 summaryKind: valueDelegate.summaryKind
                                 itemCount: valueDelegate.itemCount
                                 restRoom: valueDelegate.restRoom
@@ -2776,6 +2781,9 @@ ThemedPane {
                             required property int childCount
                             required property int loadedCount
                             readonly property var summaryParts: model.summaryParts !== undefined ? model.summaryParts : []
+                            // As many digits after the point as the device says, for the eye; "" and [] where nothing is rounded.
+                            readonly property string rounded: typeof model.rounded === "string" ? model.rounded : ""
+                            readonly property var summaryRounded: model.summaryRounded !== undefined ? model.summaryRounded : []
                             readonly property string summaryKind: typeof model.summaryKind === "string" ? model.summaryKind : ""
                             readonly property int itemCount: typeof model.itemCount === "number" ? model.itemCount : -1
                             readonly property string typeText: typeof model.typeText === "string" ? model.typeText : ""
@@ -2795,7 +2803,7 @@ ThemedPane {
                             cellsLocked: true
                             cellName: gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             cellType: gridRow ? "" : typeText; cellHint: stale && staleNote.length > 0 ? staleNote : detail
-                            cellValue: value
+                            cellValue: rounded.length > 0 ? rounded : value
                             cellPath: typeof model.path === "string" ? model.path : ""
                             pathPrefix: panel.selection + qsTr(" response: ")
                             editorText: typeof model.editorText === "string" ? model.editorText : ""
@@ -2808,6 +2816,7 @@ ThemedPane {
                                 objectName: "responseCell"
                                 name: responseDelegate.name
                                 value: responseDelegate.value
+                                rounded: responseDelegate.rounded
                                 typeText: responseDelegate.typeText
                                 detail: responseDelegate.detail
                                 isAggregate: responseDelegate.isAggregate
@@ -2815,6 +2824,7 @@ ThemedPane {
                                 loadedCount: responseDelegate.loadedCount
                                 expanded: responseDelegate.expanded
                                 summaryParts: responseDelegate.summaryParts
+                                summaryRounded: responseDelegate.summaryRounded
                                 summaryKind: responseDelegate.summaryKind
                                 itemCount: responseDelegate.itemCount
                                 restRoom: responseDelegate.restRoom

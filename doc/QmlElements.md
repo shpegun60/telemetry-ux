@@ -563,13 +563,14 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 New after 1.17.0, and it may still change.
 
 A firmware may say how many digits after the point are enough for a person, `.decimals(1)`
-([how](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/ValueLimits.md#how-many-decimals-to-show)). The rows of the Watchlist and of the Device tree, and
-`TelemetryField.text`, then show 230.1 where 230.1234 stood, and 12.0 for 12.
+([how](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/ValueLimits.md#how-many-decimals-to-show)). The rows of the Watchlist and of the Device tree, Details, the
+Batch and `TelemetryField.text` then show 230.1 where 230.1234 stood, and 12.0 for 12.
 
 - **It is for the eye alone.** The whole number stands in the tooltip. An editor opens with it, *Copy* copies it, and what is sent, compared with a limit, recorded or exported is whole.
   `TelemetryField.value` is whole too: a program that takes its number out of `text` takes it from `value` now.
 - **A value is shown whole where the rounding would hide its mark:** 250.04 V of at most 250 is marked, and would read 250.0. So is one that the device read back otherwise than it was
   written.
+- **What a person puts together is shown as it was typed:** the arguments of a Command, the request of a Service, a write in the Batch, and a value in Details until it is applied.
 - A number format that a person chose, *Dec* or *Hex*, comes first. *Original* chosen for one row shows all of its digits.
 - *Min*, *Max* and *Mean* have six digits, as ever, and a recording does not know the decimals: History shows whole numbers.
 

@@ -1765,6 +1765,8 @@ struct ValueModel::Impl {
 	ValueModel::Section shapeSection = ValueModel::Section::Value;
 	// The table the rows are shown in when their source does not say (setSection).
 	std::optional<ValueModel::Section> sectionOverride;
+	// They are what a person puts together (setTyped).
+	bool typed = false;
 	// The values shown before the action that just finished (noteUpdate),
 	// by path, for UpdatedRole; empty when the rows compare nothing.
 	QHash<QString, QString> previous;
@@ -1884,6 +1886,26 @@ struct ValueModel::Impl {
 		                                                        : limitsEndpoint + QLatin1Char('.') + key;
 		const auto utf8 = path.toUtf8();
 		return *limitsCache.insert(key, value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+	}
+
+	// What a person puts together, a request or a write, is drawn as it was typed.
+	bool typedHere() const
+	{
+		return typed || inspector.draft || inspector.requestEditor() || sectionOverride == ValueModel::Section::Request ||
+		       (shape && shapeSection == ValueModel::Section::Request);
+	}
+
+	// A number as it is drawn where the device says how many digits after the point are enough; "" where it is drawn whole.
+	QString rounded(const QString& value, ScalarCode code, const value_limits::Facts& facts) const
+	{
+		if (facts.decimals < 0 || !value_limits::floating(code) || typedHere())
+			return {};
+		const auto bits = value_limits::bitsOf(value, code);
+		return bits ? value_limits::rounded(facts, *bits, code) : QString{};
+	}
+	QString rounded(const Row& row) const
+	{
+		return !row.scalar || row.enumeration || unsent(row) || notes.contains(pathKey(row.valuePath)) ? QString{} : rounded(row.value, row.code, limitsOf(row));
 	}
 
 	// Where a scalar row's value falls against its range.
@@ -2278,7 +2300,8 @@ struct ValueModel::Impl {
 		           ? QStringLiteral("arrayOfAggregates") : QStringLiteral("array");
 	}
 
-	QStringList summaryParts(const Row& row) const
+	// asDrawn: with as many digits after the point as the device says.
+	QStringList summaryParts(const Row& row, bool asDrawn = false) const
 	{
 		QStringList parts;
 		const auto kind = summaryKind(row);
@@ -2296,6 +2319,9 @@ struct ValueModel::Impl {
 				auto shown = child->aggregate ? (child->type == QStringLiteral("struct") ? QStringLiteral("{…}")
 				                                                                          : QStringLiteral("[…]"))
 				                              : child->value;
+				if (asDrawn)
+					if (const auto drawn = rounded(*child); !drawn.isEmpty())
+						shown = drawn;
 				// A member's number with the unit its device declares (VL-3 U4).
 				if (kind == QStringLiteral("struct") && !child->aggregate && shown != dash())
 					if (const auto& unit = limitsOf(*child).unit; !unit.isEmpty())
@@ -2316,6 +2342,14 @@ struct ValueModel::Impl {
 			auto shown = info.value.kind == Kind::Struct ? QStringLiteral("{…}")
 			             : info.value.kind == Kind::Array ? QStringLiteral("[…]")
 			                                              : leafSummary(child.value, info.value);
+			if (asDrawn && info.value.kind == Kind::Scalar) {
+				const auto base = pathKey(row.valuePath);
+				const auto key = kind == QStringLiteral("struct") ? (base.isEmpty() ? text(info.value.name) : base + QLatin1Char('.') + text(info.value.name))
+				                                                  : base + QStringLiteral("[%1]").arg((row.valueRange ? row.rangeFirst : 0) + at);
+				if (const auto scalar = inspector.scalar(child.value))
+					if (const auto drawn = rounded(shown, scalar.value.code, limitsOfKey(key)); !drawn.isEmpty())
+						shown = drawn;
+			}
 			// A member's number with the unit its device declares (VL-3 U4).
 			if (kind == QStringLiteral("struct") && info.value.kind == Kind::Scalar && shown != QStringLiteral("?")) {
 				const auto base = row.valueRange ? QString{} : pathKey(row.valuePath);
@@ -2404,7 +2438,7 @@ void ValueModel::setPresentation(const PresentationOverlay& overlay, const QStri
 		indices.append(createIndex(row->row, 0, row->token));
 	const QPointer<ValueModel> alive(this);
 	for (const auto& index : indices) {
-		Q_EMIT dataChanged(index, index, {Qt::DisplayRole, NameRole, DetailRole, ValueRole});
+		Q_EMIT dataChanged(index, index, {Qt::DisplayRole, NameRole, DetailRole, ValueRole, RoundedRole, SummaryRoundedRole});
 		if (!alive)
 			return;
 	}
@@ -2443,7 +2477,7 @@ void ValueModel::takeLimits(std::function<telemetry::runtime::RuntimeSchema()> s
 			return;
 		if (impl_->tree.at(this, index))
 			Q_EMIT dataChanged(index, index,
-			                   {ValueRole, UnitRole, LimitsHintRole, DefaultWordsRole, BeyondRole,
+			                   {ValueRole, RoundedRole, SummaryRoundedRole, UnitRole, LimitsHintRole, DefaultWordsRole, BeyondRole,
 			                    BeyondWordsRole, RangeTextRole});
 	}
 	if (alive)
@@ -2846,6 +2880,17 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 			return impl_->summaryKind(*row);
 		case SummaryPartsRole:
 			return impl_->summaryParts(*row);
+		case RoundedRole: {
+			const auto drawn = row->aggregate ? QString{} : impl_->rounded(*row);
+			return drawn.isEmpty() || !impl_->limitsOf(*row).unit.isEmpty() ? drawn : hints.displayValue(drawn);
+		}
+		case SummaryRoundedRole: {
+			// Of a branch with something typed in it the whole is shown.
+			if (!row->aggregate || impl_->typedHere() || impl_->unsent(*row))
+				return QStringList{};
+			const auto drawn = impl_->summaryParts(*row, true);
+			return drawn == impl_->summaryParts(*row) ? QStringList{} : drawn;
+		}
 		case StaleRole:
 			return impl_->staleRow(*row);
 		case StaleNoteRole:
@@ -2863,6 +2908,7 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 				const auto at = createIndex(child->row, 0, child->token);
 				cells.append(QVariantMap{{QStringLiteral("name"), child->name},
 				                         {QStringLiteral("value"), data(at, ValueRole)},
+				                         {QStringLiteral("rounded"), data(at, RoundedRole)},
 				                         {QStringLiteral("editorText"), data(at, EditorTextRole)},
 				                         {QStringLiteral("canonicalText"), data(at, CanonicalTextRole)},
 				                         {QStringLiteral("editable"), data(at, EditableRole)},
@@ -2953,6 +2999,8 @@ QHash<int, QByteArray> ValueModel::roleNames() const
 	        {PathRole, "path"},
 	        {SummaryPartsRole, "summaryParts"},
 	        {SummaryKindRole, "summaryKind"},
+	        {RoundedRole, "rounded"},
+	        {SummaryRoundedRole, "summaryRounded"},
 	        {UpdatedRole, "updated"},
 	        {KindRole, "kind"},
 	        {NoteRole, "note"},
@@ -3247,6 +3295,11 @@ void ValueModel::setSection(std::optional<Section> section)
 	impl_->sectionOverride = section;
 }
 
+void ValueModel::setTyped(bool typed) noexcept
+{
+	impl_->typed = typed;
+}
+
 int ValueModel::deepest() const noexcept
 {
 	return impl_->deepestDepth;
@@ -3385,7 +3438,7 @@ void ValueModel::tellText(const QModelIndex& index)
 	const auto* row = impl_->tree.at(this, index);
 	// The range is the new value's too: "Below the device's range" is not said
 	// under a value that no longer is.
-	Q_EMIT dataChanged(index, index, {ValueRole, EditorTextRole, CanonicalTextRole, UnsentRole, BeyondRole, BeyondWordsRole});
+	Q_EMIT dataChanged(index, index, {ValueRole, RoundedRole, EditorTextRole, CanonicalTextRole, UnsentRole, BeyondRole, BeyondWordsRole});
 	// A folded branch shows what is under it: its summary and its mark.
 	const QPointer<ValueModel> alive(this);
 	for (const auto* up = row->parent; up && alive; up = up->parent) {

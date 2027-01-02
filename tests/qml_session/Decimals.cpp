@@ -28,7 +28,21 @@ struct Gains {
 	float gain = 1.23456F, offset = 0.98765F;
 	std::uint8_t taps = 3;
 };
+struct Ask {
+	float factor = 0;
+};
+struct Answer {
+	float rms = 0, raw = 0;
+};
 } // namespace
+template<>
+struct telemetry::reflection::TypeReflection<Ask> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::decimals("factor", 1));
+};
+template<>
+struct telemetry::reflection::TypeReflection<Answer> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::decimals("rms", 1), telemetry::unit("rms", "V"));
+};
 template<>
 struct telemetry::reflection::TypeReflection<Gains> {
 	static constexpr auto limits = telemetry::memberLimits(telemetry::decimals("gain", 2), telemetry::unit("gain", "V/V"));
@@ -45,11 +59,18 @@ telemetry::WriteResult setCurrent(const float& value) noexcept
 	return telemetry::WriteResult::Applied;
 }
 float getCurrent() noexcept { return current; }
+Gains getGains() noexcept { return gains; }
+telemetry::WriteResult setGains(const Gains& value) noexcept
+{
+	gains = value;
+	return telemetry::WriteResult::Applied;
+}
+Answer measure(const Ask& request) noexcept { return {230.1234F * request.factor, 230.1234F}; }
 
 constexpr telemetry::Model model{telemetry::group(
     "grid", telemetry::field("Voltage", std::cref(voltage)).unit("V").range(0, 250).decimals(1), telemetry::field<&getCurrent, &setCurrent>("Current").unit("A").decimals(1),
     telemetry::field("Energy", std::cref(energy)).unit("kWh").decimals(0), telemetry::field("Phases", std::cref(phases)).unit("V").decimals(2), telemetry::field("Plain", std::cref(plain)),
-    telemetry::field("Gains", std::cref(gains)))};
+    telemetry::field<&getGains, &setGains>("Gains"), telemetry::service<&measure>("Measure"))};
 
 struct Device {
 	resource::telemetry::v3::IdentityFile identity;
@@ -64,13 +85,14 @@ struct Bench {
 	QQuickWindow* window = nullptr;
 	ux::TelemetrySession* session = nullptr;
 	ux::DynamicConfiguratorProvider* provider = nullptr;
-	QQuickItem *watchlist = nullptr, *tree = nullptr;
+	QQuickItem *watchlist = nullptr, *tree = nullptr, *details = nullptr, *batch = nullptr;
 
 	Bench()
 	{
 		voltage = 230.1234F;
 		current = 12.34567F;
 		energy = 1234.5;
+		gains = {};
 		engine.loadFromModule("Decimals", "Decimals");
 		CHECK(!engine.rootObjects().isEmpty());
 		window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
@@ -80,7 +102,11 @@ struct Bench {
 		provider = session->provider();
 		watchlist = window->findChild<QQuickItem*>(QStringLiteral("watchlist"));
 		tree = window->findChild<QQuickItem*>(QStringLiteral("tree"));
-		CHECK(watchlist && tree);
+		details = window->findChild<QQuickItem*>(QStringLiteral("details"));
+		batch = window->findChild<QQuickItem*>(QStringLiteral("batch"));
+		CHECK(watchlist && tree && details && batch);
+		if (auto* folded = visual(batch, "batchToggle"))
+			folded->setProperty("checked", true);
 		open();
 	}
 	void open()
@@ -137,6 +163,45 @@ struct Bench {
 		calm(window);
 	}
 };
+// Picked as a click in the Device tree picks it, and read.
+void pick(Bench& bench, const char* path)
+{
+	CHECK(bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), QLatin1String(path))));
+	CHECK(await([&] { return !bench.provider->busy(); }));
+	calm(bench.window);
+	CHECK(await([&] { return !bench.provider->busy(); }));
+}
+// A row of Details, or of an answer, by its path: what the model says, and the cell that is drawn.
+QModelIndex valueAt(QAbstractItemModel* values, const char* path)
+{
+	QModelIndex index;
+	QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, index), Q_ARG(QString, QLatin1String(path)));
+	return index;
+}
+QQuickItem* cellOf(QQuickItem* panel, const char* kind, const char* name)
+{
+	QQuickItem* found = nullptr;
+	const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+		if (!item->isVisible())
+			return;
+		if (item->objectName() == QLatin1String(kind) && item->property("name").toString() == QLatin1String(name))
+			found = item;
+		for (auto* child : item->childItems())
+			look(child);
+	};
+	look(panel);
+	return found;
+}
+QString textIn(QQuickItem* item, const char* name)
+{
+	auto* text = visual(item, name);
+	return text ? text->property("text").toString() : QStringLiteral("(none)");
+}
+QString tipIn(QQuickItem* item, const char* name)
+{
+	auto* tip = item ? item->findChild<QObject*>(QLatin1String(name)) : nullptr;
+	return tip ? (tip->property("words").isValid() ? tip->property("words") : tip->property("text")).toString() : QStringLiteral("(none)");
+}
 void shot(Bench& bench, const char* name)
 {
 	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
@@ -259,6 +324,116 @@ void chosen()
 	CHECK(bench.drawn("grid/Current") == QStringLiteral("12.2501") && bench.tip("grid/Current").contains(QStringLiteral("You wrote 12.25; the device reads back 12.2501.")));
 }
 
+// Details: a value, a struct's members, an array's cells and what is folded; the editor opens with the whole number, and
+// what somebody typed stands as it was typed.
+void details()
+{
+	Bench bench;
+	pick(bench, "grid/Voltage");
+	auto* cell = cellOf(bench.details, "valueCell", "Voltage");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("230.1") && tipIn(cell, "valueToolTip").split(QLatin1Char('\n')).first() == QStringLiteral("230.1234 V"));
+	// Outside of its range the whole is there where the rounding would hide it.
+	voltage = 250.04F;
+	pick(bench, "grid/Plain");
+	pick(bench, "grid/Voltage");
+	cell = cellOf(bench.details, "valueCell", "Voltage");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("250.04") && cell->property("outOfRange").toBool());
+
+	pick(bench, "grid/Gains");
+	auto* values = bench.provider->values();
+	CHECK(valueAt(values, "gain").data(ux::ValueModel::RoundedRole) == QStringLiteral("1.23") && valueAt(values, "gain").data(ux::ValueModel::ValueRole) == QStringLiteral("1.23456") &&
+	      valueAt(values, "offset").data(ux::ValueModel::RoundedRole).toString().isEmpty());
+	CHECK(valueAt(values, "").data(ux::ValueModel::SummaryRoundedRole).toStringList() == QStringList({QStringLiteral("gain 1.23 V/V"), QStringLiteral("offset 0.98765"), QStringLiteral("taps 3")}) &&
+	      valueAt(values, "").data(ux::ValueModel::SummaryPartsRole).toStringList().first() == QStringLiteral("gain 1.23456 V/V"));
+	cell = cellOf(bench.details, "valueCell", "gain");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("1.23"));
+	shot(bench, "decimals-details");
+	// The editor has all of it: Enter without a change is no change.
+	CHECK(QMetaObject::invokeMethod(cell, "begin"));
+	calm(bench.window);
+	CHECK(cell->property("open").toBool());
+	auto* input = visual(cell, "scalarEditor");
+	CHECK(input && input->property("text") == QStringLiteral("1.23456"));
+	QTest::keyClick(bench.window, Qt::Key_Return);
+	calm(bench.window);
+	CHECK(!cell->property("open").toBool() && valueAt(values, "gain").data(ux::ValueModel::EditorTextRole) == QStringLiteral("1.23456") && !valueAt(values, "gain").data(ux::ValueModel::UnsentRole).toBool());
+	// Typed and not sent: as it was typed, and its struct on one line with it.
+	CHECK(bench.provider->setScalarText(valueAt(values, "gain"), QStringLiteral("2.56789")));
+	calm(bench.window);
+	cell = cellOf(bench.details, "valueCell", "gain");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("2.56789") && valueAt(values, "").data(ux::ValueModel::SummaryRoundedRole).toStringList().isEmpty());
+	CHECK(bench.provider->apply());
+	CHECK(await([&] { return !bench.provider->busy() && gains.gain == 2.56789F; }));
+	calm(bench.window);
+	cell = cellOf(bench.details, "valueCell", "gain");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("2.57"));
+
+	// An array, its elements side by side.
+	pick(bench, "grid/Phases");
+	QStringList drawn, tips;
+	const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+		if (item->isVisible() && item->objectName() == QStringLiteral("gridCellValue"))
+			drawn << item->property("text").toString();
+		for (auto* child : item->childItems())
+			look(child);
+	};
+	look(bench.details);
+	CHECK(drawn == QStringList({QStringLiteral("229.99"), QStringLiteral("230.12"), QStringLiteral("231.00")}));
+	CHECK(valueAt(bench.provider->values(), "").data(ux::ValueModel::SummaryRoundedRole).toStringList() == drawn);
+	shot(bench, "decimals-array");
+}
+
+// A Service: its request as it was typed, its answer rounded.
+void answers()
+{
+	Bench bench;
+	pick(bench, "grid/Measure");
+	auto* request = bench.provider->values();
+	CHECK(bench.provider->setScalarText(valueAt(request, "factor"), QStringLiteral("0.9876")));
+	calm(bench.window);
+	auto* cell = cellOf(bench.details, "valueCell", "factor");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("0.9876"));
+	CHECK(bench.provider->callService() && await([&] { return !bench.provider->busy(); }));
+	calm(bench.window);
+	cell = cellOf(bench.details, "valueCell", "factor");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("0.9876"));
+	cell = cellOf(bench.details, "responseCell", "rms");
+	std::printf("  %s, %s\n", qPrintable(textIn(cell, "valueText")), qPrintable(tipIn(cell, "valueToolTip")));
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("227.3") && tipIn(cell, "valueToolTip").startsWith(QStringLiteral("227.2")) && tipIn(cell, "valueToolTip").endsWith(QStringLiteral(" V")));
+	cell = cellOf(bench.details, "responseCell", "raw");
+	CHECK(cell && textIn(cell, "valueText") == QStringLiteral("230.1234"));
+}
+
+// The Batch: what its reads brought, in the rows and beside them; what it writes as it was typed.
+void inTheBatch()
+{
+	Bench bench;
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	CHECK(bench.provider->addBatchPaths({QStringLiteral("grid/Voltage"), QStringLiteral("grid/Gains"), QStringLiteral("grid/Current = 2.56789")}).value(QStringLiteral("refused")).toList().isEmpty());
+	CHECK(bench.provider->batchCount() == 3);
+	CHECK(bench.provider->selectBatch(2));
+	calm(bench.window);
+	const auto item = [&] { return bench.provider->batchItem()->property("values").value<QAbstractItemModel*>(); };
+	CHECK(valueAt(item(), "").data(ux::ValueModel::ValueRole) == QStringLiteral("2.56789") && valueAt(item(), "").data(ux::ValueModel::RoundedRole).toString().isEmpty());
+	CHECK(bench.provider->executeBatch() && await([&] { return !bench.provider->batchPending(); }));
+	calm(bench.window);
+	CHECK(valueAt(item(), "").data(ux::ValueModel::RoundedRole).toString().isEmpty());
+	QStringList drawn;
+	const std::function<void(QQuickItem*)> look = [&](QQuickItem* each) {
+		if (each->isVisible() && each->objectName() == QStringLiteral("batchRowOutcome"))
+			drawn << each->property("text").toString();
+		for (auto* child : each->childItems())
+			look(child);
+	};
+	look(bench.batch);
+	std::printf("  %s\n", qPrintable(drawn.join(QStringLiteral(" | "))));
+	CHECK(drawn.value(0) == QStringLiteral("230.1") && drawn.value(1) == QStringLiteral("{gain 1.23, offset 0.98765, taps 3}"));
+	CHECK(bench.provider->selectBatch(0));
+	calm(bench.window);
+	CHECK(valueAt(item(), "").data(ux::ValueModel::RoundedRole) == QStringLiteral("230.1") && valueAt(item(), "").data(ux::ValueModel::ValueRole) == QStringLiteral("230.1234"));
+	shot(bench, "decimals-batch");
+}
+
 // A struct on one line: in the Watchlist's tree and in the Device tree, whose rows are so too.
 void onOneLine()
 {
@@ -304,5 +479,6 @@ int main(int argc, char** argv)
 	QGuiApplication application(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
-	return run("Decimals", application.arguments().value(1), {{"rule", rule}, {"rows", rows}, {"chosen", chosen}, {"on-one-line", onOneLine}});
+	return run("Decimals", application.arguments().value(1), {{"rule", rule}, {"rows", rows}, {"chosen", chosen}, {"on-one-line", onOneLine},
+	                                                                         {"details", details}, {"answers", answers}, {"in-the-batch", inTheBatch}});
 }

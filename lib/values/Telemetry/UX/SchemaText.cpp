@@ -400,7 +400,7 @@ value_limits::Facts factsAt(const runtime::RuntimeSchema& schema, const QString&
 }
 } // namespace
 
-QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, const QString& path, bool rounded)
+QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, const QString& path, bool rounded, bool units)
 {
 	const auto* type = schema.type(view.typeId());
 	if (!type)
@@ -425,7 +425,7 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 			             : memberType && memberType->kind == TypeKind::Array ? QStringLiteral("[…]")
 			                                                                  : QStringLiteral("{…}");
 			if (numberType(schema, members[i].typeId))
-				if (const auto unit = unitAt(schema, path.isEmpty() ? QString{} : path + QLatin1Char('.') + name);
+				if (const auto unit = unitAt(schema, path.isEmpty() || !units ? QString{} : path + QLatin1Char('.') + name);
 				    !unit.isEmpty())
 					value += QLatin1Char(' ') + unit;
 			shown << name + QLatin1Char(' ') + value;
@@ -442,7 +442,7 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 			const auto element = view.index(i);
 			shown << (element ? drawn(schema, element.value, facts) : QStringLiteral("?"));
 		}
-		const auto unit = numberType(schema, type->relatedTypeId) ? unitAt(schema, path) : QString{};
+		const auto unit = numberType(schema, type->relatedTypeId) && units ? unitAt(schema, path) : QString{};
 		return QLatin1Char('[') + shown.join(QStringLiteral(", ")) + QLatin1Char(']') +
 		       (unit.isEmpty() ? QString{} : QLatin1Char(' ') + unit);
 	}

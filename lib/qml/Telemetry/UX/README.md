@@ -745,7 +745,7 @@ with no actions, and `BatchPanel` hands it as `details: item`.
 default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`, `unit`, `limitsHint`,
 `beyond`, `beyondWords`, `defaultWords`, `defaultText`, `takes`, `canonicalText`, `editorKind`,
 `editorChoices`, `editorChoicesTruncated`, `stale`, `staleNote`, `updated`, `unsent`, `unsentCount`,
-`note`, `deviceText`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
+`note`, `deviceText`, `rounded`, `summaryRounded`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
 `contentRoot()`, `sectioned()`, `shape`, `deepest`, `pathOf(index)`, `indexOfPath(path)`,
 `isGrid(index)`, `limitsRefusal(index, text)`, `limitsStepped(index, text, direction)`, `stale`,
 `staleNote` and the signal `refreshing()`; each is optional and the panel asks before it calls.

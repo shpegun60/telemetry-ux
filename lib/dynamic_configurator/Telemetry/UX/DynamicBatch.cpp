@@ -96,6 +96,7 @@ void describeValue(const runtime::RuntimeSchema& schema, BatchRow& row)
 {
 	row.shown.clear();
 	row.unit.clear();
+	row.rounded.clear();
 	if (!schema.valid() || row.response.isEmpty())
 		return;
 	const auto view = schema.view(row.responseType,
@@ -106,11 +107,17 @@ void describeValue(const runtime::RuntimeSchema& schema, BatchRow& row)
 	const auto* type = schema.type(row.responseType);
 	if (!type || (type->kind != TypeKind::Scalar && type->kind != TypeKind::Enum)) {
 		row.shown = schema_text::summaryText(schema, view.value);
+		if (const auto drawn = schema_text::summaryText(schema, view.value, row.name, true, false); drawn != row.shown)
+			row.rounded = drawn;
 		return;
 	}
 	row.shown = schema_text::valueText(schema, view.value).text;
 	const auto path = row.name.toUtf8();
-	row.unit = value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size()))).unit;
+	const auto facts = value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size())));
+	row.unit = facts.unit;
+	if (type->kind == TypeKind::Scalar)
+		if (const auto bits = value_limits::bitsOf(row.shown, type->scalarCode))
+			row.rounded = value_limits::rounded(facts, *bits, type->scalarCode);
 }
 QString batchSaid(const char* text)
 {
@@ -422,10 +429,11 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 			return batchSaid("%1 at %2: %3.").arg(why.outcome, row.at, why.words);
 		}
 		case ValueRole:
+		case RoundedRole:
 		case ValueUnitRole:
 			if (row.operation != client::Operation::FieldRead || !row.hasValue || row.historical)
 				return QString{};
-			return role == ValueRole ? row.shown : row.unit;
+			return role == ValueRole ? row.shown : role == RoundedRole ? row.rounded : row.unit;
 		case UnknownRole:
 			return unknown(row);
 		case OldRole:
@@ -449,7 +457,7 @@ QHash<int, QByteArray> BatchListModel::roleNames() const
 	        {AtRole, "at"},            {UidRole, "uid"},             {FailedRole, "failed"},
 	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"},
 	        {UnknownRole, "unknown"},   {OldRole, "old"},
-	        {ValueRole, "value"},      {ValueUnitRole, "valueUnit"},
+	        {ValueRole, "value"},      {ValueUnitRole, "valueUnit"}, {RoundedRole, "rounded"},
 	        {OutcomeTipRole, "outcomeTip"}};
 }
 
@@ -1261,6 +1269,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			values.setSchemaMetadata(schema);
 			values.setLimits(kept, row.name, false);
 			values.setSection(section);
+			values.setTyped(!read);
 			values.resetShape(schema, type, section, texts(schema, row, type, read ? row.answer : row.request, true));
 			if (read && !from.isEmpty())
 				values.setStale(true, from);
@@ -1301,6 +1310,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		const bool field = row.operation == client::Operation::FieldRead ||
 		                   row.operation == client::Operation::FieldWrite;
 		values.setSection(field ? ValueModel::Section::Value : ValueModel::Section::Request);
+		values.setTyped(row.operation != client::Operation::FieldRead);
 		if (row.operation == client::Operation::FieldRead) {
 			// The value read is the item's values; it has no response. Without
 			// one, the structure it will have, "\u2013" in every value.
@@ -2086,6 +2096,7 @@ bool DynamicBatch::execute(int from)
 		const bool field = row.operation == client::Operation::FieldRead ||
 		                   row.operation == client::Operation::FieldWrite;
 		const auto type = row.operation == client::Operation::FieldRead ? row.responseType : row.requestType;
+		p->values.setTyped(row.operation != client::Operation::FieldRead);
 		if (valuesHeld && schema.type(type))
 			p->values.resetShape(schema, type, field ? ValueModel::Section::Value : ValueModel::Section::Request,
 			                     valuesShown);

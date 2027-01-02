@@ -808,6 +808,8 @@ ThemedPane {
                             // A read's row shows the value it brought, where the
                             // list tells it.
                             readonly property string shown: typeof model.value === "string" ? model.value : ""
+                            // As it is drawn, with as many digits after the point as the device says; the whole of it is in the tooltip.
+                            readonly property string drawn: typeof model.rounded === "string" && model.rounded.length > 0 ? model.rounded : shown
                             readonly property string unit: shown.length > 0 && typeof model.valueUnit === "string"
                                 ? model.valueUnit : ""
                             readonly property bool old: model.old === true
@@ -837,7 +839,7 @@ ThemedPane {
                                               item.transfer ? qsTr("transfer %L1 of %L2").arg(item.transfer.index).arg(panel.transferCount) : "",
                                               qsTr("%1 %2 %3").arg(panel.kindWord(item.operation)).arg(panel.kindNoun(item.operation)).arg(item.name),
                                               item.line, item.notRun ? qsTr("not run yet")
-                                                 : item.shown.length > 0 ? item.shownWords : item.outcome]
+                                                 : item.shown.length > 0 ? (item.unit.length > 0 ? item.drawn + " " + item.unit : item.drawn) : item.outcome]
                                              .filter(part => part.length > 0).join(", ")
                             // Added by the last drop or "+": the rows settle in as one
                             // block (DD-1), the slot back to "+"; nothing moves with
@@ -1071,7 +1073,7 @@ ThemedPane {
                                             anchors.verticalCenter: parent.verticalCenter
                                             textFormat: Text.PlainText
                                             readonly property bool valued: item.shown.length > 0
-                                            text: valued ? item.shown : item.outcome
+                                            text: valued ? item.drawn : item.outcome
                                             font.pointSize: Type.caption
                                             font.family: valued ? Type.fixedFamily : panel.font.family
                                             font.italic: (item.changed && !item.notRun) || item.notSent || (valued && item.old)

@@ -2781,6 +2781,7 @@ qml Telemetry.UX ValueCell.qml property string noteDetail
 qml Telemetry.UX ValueCell.qml property string pendingText
 qml Telemetry.UX ValueCell.qml property string rangeRefusal
 qml Telemetry.UX ValueCell.qml property string refusal
+qml Telemetry.UX ValueCell.qml property string rounded
 qml Telemetry.UX ValueCell.qml property string staleNote
 qml Telemetry.UX ValueCell.qml property string standingNote
 qml Telemetry.UX ValueCell.qml property string startText
@@ -2801,6 +2802,7 @@ qml Telemetry.UX ValueCell.qml property var loadMore
 qml Telemetry.UX ValueCell.qml property var setText
 qml Telemetry.UX ValueCell.qml property var stepText
 qml Telemetry.UX ValueCell.qml property var summaryParts
+qml Telemetry.UX ValueCell.qml property var summaryRounded
 qml Telemetry.UX ValueCell.qml readonly property bool canOpen
 qml Telemetry.UX ValueCell.qml readonly property bool choices
 qml Telemetry.UX ValueCell.qml readonly property bool draftMode

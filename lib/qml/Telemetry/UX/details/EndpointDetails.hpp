@@ -43,6 +43,9 @@
 //                             "". `kind` (QString: "value", "struct", "array",
 //                             "command", "service") is the glyph; default:
 //                             worked out from isAggregate and the summary.
+//   rounded          QString  value as it is drawn, with as many digits after the point as the
+//                             device says; "" where that is value, which the tooltip has.
+//                             summaryRounded (list): summaryParts so. Both may still change.
 //   summaryKind      QString  "struct" or "array" for an aggregate; summaryParts
 //                             (list) the words of a collapsed row; itemCount
 //                             (int, -1 unknown) its elements.

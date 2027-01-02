@@ -3723,7 +3723,8 @@ ThemedPane {
                     sourceComponent: ValueCell {
                         objectName: "valueCell"
                         name: watchRow.name
-                        value: watchRow.shownText.length > 0 ? watchRow.drawnText : "–"
+                        value: watchRow.shownText.length > 0 ? watchRow.shownText : "–"
+                        rounded: watchRow.isRounded ? watchRow.roundedText : ""
                         valueWord: watchRow.twoTone ? watchRow.valueWord : ""
                         valueCode: watchRow.twoTone ? watchRow.valueCode : ""
                         typeText: watchRow.typeText

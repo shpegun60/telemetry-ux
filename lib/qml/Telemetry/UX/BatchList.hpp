@@ -31,7 +31,9 @@ class BatchList : public PanelFacet {
 	// words after a run; made from the status when missing), notSent (bool),
 	// uid (a string that names the item for as long as it lives, to keep what
 	// is open in it) and transfer (its transfer's number, where the Batch has
-	// several).
+	// several). value, valueUnit and rounded: what a read brought, its unit, and
+	// the value as it is drawn, with as many digits after the point as the device
+	// says ("" where that is value; may still change).
 	Q_PROPERTY(QAbstractItemModel* items READ items NOTIFY changed)
 	Q_PROPERTY(int count READ count NOTIFY changed)
 	// The current item's row, -1 for none.
