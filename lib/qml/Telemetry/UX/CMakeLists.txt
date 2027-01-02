@@ -27,7 +27,7 @@ set(_qml
     device_tree/KindsMenuItem.qml controls/TypeLabel.qml device_tree/DragBadge.qml
     device_tree/DropGhost.qml LogLine.qml trees/TreeGuides.qml trees/TreeBranch.js trees/TreeKeys.js
     controls/RowMenu.qml controls/RowMenuItem.qml controls/RowMenuSeparator.qml
-    trees/BranchGuide.qml trees/TreeRowFill.qml controls/ChoiceField.qml controls/SendAgainDialog.qml
+    trees/BranchGuide.qml trees/TreeRowFill.qml controls/ChoiceField.qml controls/QuestionDialog.qml controls/SendAgainDialog.qml
     controls/CallQuestion.qml)
 # The installed headers, flat: Telemetry/UX/<name>.
 set(_headers

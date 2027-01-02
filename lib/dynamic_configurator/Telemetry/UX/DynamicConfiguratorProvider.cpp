@@ -97,6 +97,8 @@ public:
 	std::function<void()> closing;
 	std::uint32_t endpointId = 0, submittedSession = 0;
 	std::uint64_t sequence = 0;
+	// Another one for each view, and each is of one connection: on the one thread that makes them.
+	const std::uint64_t serial = [] { static std::uint64_t last = 0; return ++last; }();
 
 	DynamicViewState(Workbench& owner, std::shared_ptr<void> token)
 	    : storage(std::move(token)), view(owner, response)
@@ -2370,6 +2372,8 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		return binding && binding->current() && state && !state->retired && state->view.isCurrent();
 	}
+	// Over which connection a request would go now, for a question to be held to.
+	QString connectionText() const { return current() ? QString::number(state->serial) : QString{}; }
 
 	// The device polling was started on.
 	DeviceSaid pollDevice;
@@ -5078,7 +5082,12 @@ QVariantMap DynamicConfiguratorProvider::batchQuestion(int row) const
 			calls << path;
 	const auto own = d->batch.repeatWords(row, false);
 	const auto lost = d->unanswered ? d->unanswered(d->batch.changesFrom(row, !own.isEmpty())) : QString{};
-	return telemetry::ux::batchQuestion(d->schema(), calls, row < 0 ? 0 : row + 1, d->who, own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost);
+	QList<Going> goes;
+	const auto& rows = d->batch.model()->rows();
+	for (auto at = std::size_t(std::max(row, 0)); at < rows.size(); ++at)
+		goes << Going{int(rows[at].operation), rows[at].name, rows[at].request};
+	return heldTo(telemetry::ux::batchQuestion(d->schema(), calls, row < 0 ? 0 : row + 1, d->who, own.isEmpty() || lost.isEmpty() ? own + lost : own + QLatin1Char('\n') + lost),
+	              d->connectionText(), goes);
 }
 
 QString DynamicConfiguratorProvider::callRepeatWords() const
@@ -5090,7 +5099,14 @@ QVariantMap DynamicConfiguratorProvider::callQuestion() const
 {
 	if ((d->category != 2 && d->category != 3) || d->selection.isEmpty())
 		return {};
-	return runQuestion(d->schema(), d->selection, d->who, d->callRepeated());
+	// The values that go with it, each whole as its cell takes it.
+	const auto texts = d->values.texts();
+	auto paths = texts.keys();
+	paths.sort();
+	QByteArray request;
+	for (const auto& path : std::as_const(paths))
+		request += path.toUtf8() + '\0' + texts.value(path).toUtf8() + '\0';
+	return heldTo(runQuestion(d->schema(), d->selection, d->who, d->callRepeated()), d->connectionText(), {{d->category, d->selection, request}});
 }
 
 void DynamicConfiguratorProvider::setUnanswered(std::function<QString(const QList<std::pair<int, QString>>& changes)> words)

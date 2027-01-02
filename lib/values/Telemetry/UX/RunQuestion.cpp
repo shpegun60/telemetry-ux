@@ -8,6 +8,7 @@
 #include "SchemaText.hpp"
 #include <Telemetry/UX/DeviceNames.hpp>
 #include <QtCore/QCoreApplication>
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QLocale>
 #include <algorithm>
 
@@ -62,7 +63,8 @@ QVariantMap runQuestion(const runtime::RuntimeSchema& schema, const QString& pat
 	const auto* endpoint = at(schema, path);
 	const auto name = endpoint ? calledIn(schema, *endpoint, path) : path;
 	const auto device = who.told();
-	return {{QStringLiteral("title"), device.isEmpty() ? said("Run %1?").arg(name) : said("Run %1 on %2?").arg(name, device)},
+	return {{QStringLiteral("device"), device},
+	        {QStringLiteral("title"), device.isEmpty() ? said("Run %1?").arg(name) : said("Run %1 on %2?").arg(name, device)},
 	        {QStringLiteral("text"), text},
 	        {QStringLiteral("reason"), reason}};
 }
@@ -93,9 +95,30 @@ QVariantMap batchQuestion(const runtime::RuntimeSchema& schema, const QStringLis
 	if (several)
 		lines.prepend(said("The device wants these confirmed first:"));
 	const auto device = who.told();
-	return {{QStringLiteral("title"), from > 0 ? (device.isEmpty() ? said("Run the Batch from item %L1?").arg(from) : said("Run the Batch from item %1 on %2?").arg(QLocale().toString(from), device))
+	return {{QStringLiteral("device"), device},
+	        {QStringLiteral("title"), from > 0 ? (device.isEmpty() ? said("Run the Batch from item %L1?").arg(from) : said("Run the Batch from item %1 on %2?").arg(QLocale().toString(from), device))
 	                                           : (device.isEmpty() ? said("Run the Batch?") : said("Run the Batch on %1?").arg(device))},
 	        {QStringLiteral("text"), several ? lines.join(QLatin1Char('\n')) : only},
 	        {QStringLiteral("reason"), reason}};
+}
+
+QVariantMap heldTo(QVariantMap question, const QString& on, const QList<Going>& goes)
+{
+	if (question.isEmpty())
+		return question;
+	QCryptographicHash all(QCryptographicHash::Sha256);
+	// Each with its length before it, so that no two lists of them read alike.
+	const auto take = [&all](const QByteArray& bytes) {
+		all.addData(QByteArray::number(bytes.size()) + ':');
+		all.addData(bytes);
+	};
+	for (const auto& each : goes) {
+		take(QByteArray::number(each.operation));
+		take(each.path.toUtf8());
+		take(each.request);
+	}
+	question.insert(QStringLiteral("on"), on);
+	question.insert(QStringLiteral("goes"), QString::fromLatin1(all.result().toHex()));
+	return question;
 }
 } // namespace telemetry::ux

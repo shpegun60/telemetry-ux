@@ -253,10 +253,6 @@ ThemedPane {
         // one that was sent. 0 with none.
         readonly property int stoppedAt: panel.resumeFrom > 0 && (firstUnsent === 0 || panel.resumeFrom < firstUnsent)
                                          ? panel.resumeFrom : 0
-        // What is asked about can go still: with the device gone, or the Batch on its way, the question goes too.
-        readonly property bool mayGo: repeatDialog.row >= 0 ? panel.canExecuteFrom(repeatDialog.row, panel.providerRevision)
-                                                            : !!panel.batch && panel.batch.canExecute && !panel.pending
-        onMayGoChanged: if (!mayGo) repeatDialog.close()
         // What is asked before the Batch goes from row on, or all of it with -1; null when nothing.
         function question(row) {
             const asked = !panel.batch ? null : typeof panel.batch.question === "function" ? panel.batch.question(row)
@@ -270,7 +266,12 @@ ThemedPane {
             if (asked)
                 repeatDialog.askFrom(-1, asked)
             else
-                panel.batch.execute()
+                send(-1)
+        }
+        // From row on, or all of it with -1, with nobody asked.
+        function send(row) {
+            repeatDialog.notRun = ""
+            return row >= 0 ? panel.batch.executeFrom(row) : panel.batch.execute()
         }
     }
 
@@ -315,8 +316,11 @@ ThemedPane {
     // The status line, never empty: the provider's words, or what to do.
     readonly property string statusText: {
         void providerRevision
+        const notRun = repeatDialog.notRun
         if (batch && batch.status.length > 0)
-            return batch.status
+            return notRun.length > 0 ? notRun + " " + batch.status : batch.status
+        if (notRun.length > 0)
+            return notRun
         return batchCount > 0 ? qsTr("Not executed yet")
             : qsTr("Add Fields, Commands and Services; Execute Batch sends them in one request, in order.")
     }
@@ -412,7 +416,8 @@ ThemedPane {
             spacing: Type.spacing
             ErrorGlyph {
                 objectName: "batchStatusGlyph"
-                visible: !!panel.batch && panel.batch.attention
+                visible: repeatDialog.notRun.length > 0 || (!!panel.batch && panel.batch.attention)
+                color: repeatDialog.notRun.length > 0 ? Theme.warning : Theme.error
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: Math.max(0, (batchStatusMetrics.height - height) / 2)
             }
@@ -421,7 +426,7 @@ ThemedPane {
                 objectName: "batchOutcomeLabel"
                 textFormat: Text.PlainText
                 text: panel.statusText
-                color: panel.batch && panel.batch.attention ? Theme.textPrimary : Theme.textSecondary
+                color: repeatDialog.notRun.length > 0 || (panel.batch && panel.batch.attention) ? Theme.textPrimary : Theme.textSecondary
                 font.pointSize: Type.caption
                 wrapMode: Text.Wrap
                 // Narrow, the words of a stop take five.
@@ -1565,7 +1570,7 @@ ThemedPane {
         if (!canExecuteFrom(row, providerRevision))
             return false
         tell("", 0, false)
-        return batch.executeFrom(row)
+        return wayOn.send(row)
     }
     // The resume link and the row menu's "Execute from here": when the range holds items that may have run (a reply
     // lost) or that the device checked done, or a Command that the device wants a person asked about, it asks first, naming them.
@@ -1801,6 +1806,14 @@ ThemedPane {
             onTriggered: if (panel.batch) panel.batch.remove(rowMenu.row)
         }
     }
+    // Opened on an item, which stands elsewhere by now or nowhere.
+    Connections {
+        target: rowMenu.visible && panel.batch ? panel.batch.items : null
+        function onRowsMoved() { rowMenu.close() }
+        function onRowsInserted() { rowMenu.close() }
+        function onRowsRemoved() { rowMenu.close() }
+        function onModelReset() { rowMenu.close() }
+    }
     Connections {
         target: panel.batch
         function onChanged() {
@@ -1827,16 +1840,20 @@ ThemedPane {
         id: repeatDialog
         objectName: "batchRepeatDialog"
         wordsName: "batchRepeatWords"
-        property int row: -1
+        // The item that it begins with, and where that stands by now: -1 for all of the Batch, -2 when it has gone.
+        property bool whole: true
+        readonly property ItemSelectionModel first: ItemSelectionModel { model: panel.batch ? panel.batch.items : null }
+        function row() { return whole ? -1 : first.selectedIndexes.length > 0 ? first.selectedIndexes[0].row : -2 }
         function askFrom(at, asked) {
-            row = at
+            whole = at < 0
+            if (!whole)
+                first.select(panel.batch.items.index(at, 0), ItemSelectionModel.ClearAndSelect)
             ask(asked, qsTr("Send items again?"))
         }
-        onAccepted: {
-            if (repeatDialog.row >= 0)
-                panel.executeFrom(repeatDialog.row)
-            else if (panel.batch)
-                panel.batch.execute()
-        }
+        of: panel.batch
+        now: () => row() === -2 ? null : wayOn.question(row())
+        able: () => row() === -1 ? panel.batch.canExecute && !panel.pending : panel.canExecuteFrom(row(), panel.providerRevision)
+        changed: qsTr("Not run: the Batch changed while it was asked about.")
+        onRun: if (whole) wayOn.send(-1); else panel.executeFrom(row())
     }
 }

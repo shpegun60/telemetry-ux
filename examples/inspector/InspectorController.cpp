@@ -1318,8 +1318,16 @@ QVariantMap InspectorController::callQuestion() const
 	if (!found || !found.value)
 		return {};
 	const auto sentence = QString::fromUtf8(found.value.text.data(), qsizetype(found.value.text.size()));
+	// What goes with it, and over which connection: the panel sends it after Run only when both are the same still.
+	QStringList values;
+	const auto texts = values_.texts();
+	for (auto at = texts.begin(); at != texts.end(); ++at)
+		values << at.key() + QLatin1Char('=') + at.value();
+	values.sort();
 	return {{QStringLiteral("title"), tr("Run %1?").arg(selection_)},
-	        {QStringLiteral("text"), sentence.isEmpty() ? tr("The device wants this confirmed first.") : telemetry::ux::DeviceNames::straight(sentence)}};
+	        {QStringLiteral("text"), sentence.isEmpty() ? tr("The device wants this confirmed first.") : telemetry::ux::DeviceNames::straight(sentence)},
+	        {QStringLiteral("on"), QString::number(state_->inspector.session())},
+	        {QStringLiteral("goes"), selection_ + QLatin1Char('\n') + values.join(QLatin1Char('\n'))}};
 }
 
 bool InspectorController::executeCommand()

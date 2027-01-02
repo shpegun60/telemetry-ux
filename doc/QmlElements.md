@@ -443,7 +443,9 @@ Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: rese
 
 - It is asked in the window that has the keys, or else in the one that the element stands in; where the program shows none, `press()` is `false` and `outcomeText` says so.
 - It returns `true` when the call was made or a person is being asked. At *Cancel* nothing was called, and `finished()` does not come.
-- What would be refused is refused with nobody asked. The question goes when the device does, and with another `path` or `session`.
+- What would be refused is refused with nobody asked.
+- **After *Run* exactly that goes which was asked about, or nothing.** With another `path` or `session`, without the device, or with changes locked, the question goes at once: `outcome` is `Telemetry.Refused`, `outcomeText` says
+  why, "Not run: the connection was lost while it was asked about.", and `finished()` comes.
 - With a dialog of your own: `onClicked: reset.askText ? sure.open() : reset.execute()`, and `reset.askText` is its text.
 
 `press()` and `askText` are new after 1.17.0 and may still change.
@@ -572,8 +574,8 @@ Batch, the chips of the Plot, its *Measure* and `TelemetryField.text` then show 
 
 - **It is for the eye alone.** The whole number stands in the tooltip. An editor opens with it, *Copy* copies it, and what is sent, compared with a limit, recorded or exported is whole.
   `TelemetryField.value` is whole too: a program that takes its number out of `text` takes it from `value` now.
-- **A value is shown whole where the rounding would hide its mark:** 250.04 V of at most 250 is marked, and would read 250.0. So is one that the device read back otherwise than it was
-  written.
+- **A value is shown whole where it would read on the other side of a limit:** 250.04 V of at most 250 is marked, and would read 250.0; 249.97 of at most 249.98 is not, and would read 250.0 too. So is one that the device
+  read back otherwise than it was written.
 - **What a person puts together is shown as it was typed:** the arguments of a Command, the request of a Service, a write in the Batch, and a value in Details until it is applied.
 - A number format that a person chose, *Dec* or *Hex*, comes first. *Original* chosen for one row shows all of its digits.
 - **A difference in the Plot has one digit more,** and a mean too, so two readings that look the same are still seen to be 0.04 apart. Its axis keeps steps of its own.
@@ -600,7 +602,10 @@ The Batch asks once, before it starts and never in the middle, about each Comman
 - **It is no lock.** It guards against a slip of the hand in a window. The device carries out what comes, and what a program sends itself, `reset.execute()`, is sent: it is the
   program's to ask, and [`reset.press()`](#telemetrycommand-and-telemetryservice) asks for it.
 - The device is called as it is now, and where its name does not tell which of two boards it is, its sign stands beside it. Of two Commands with one name the whole path is there.
-- *Cancel* has the keys, Esc is *Cancel*, and the question goes when something else is picked or the device is gone.
+- *Cancel* has the keys, and Esc is *Cancel*. For as long as a double click takes, the question takes no press and no key: it opens under the pointer, and nobody has read it yet.
+- **What goes out after *Run* is exactly what was asked about, on the device that was named, or nothing.** Where something else would go by then, the question goes and the panel's line says why: "Not run: the Batch changed while it
+  was asked about." So it is when the connection is lost, when changes are locked, when another Command is picked or other values are set, and when the panel shows another device of your program's: two boards without an ID are two, though
+  their names are one. *Execute from* begins with the item that was pressed, wherever it stands by then.
 
 #### A change without an answer
 

@@ -415,8 +415,13 @@ ThemedPane {
     readonly property var statusInfo: {
         void valueModelRevision
         void valueRowsRevision
-        if (details && details.status && typeof details.status.text === "string")
-            return details.status
+        const said = details && details.status && typeof details.status.text === "string" ? details.status : null
+        // What stands there to be answered is not put aside.
+        if (sendAgainDialog.notRun.length > 0 && hasSelection)
+            return said && (said.typedBefore || said.typedWaits) ? Object.assign({}, said, { text: sendAgainDialog.notRun + " " + said.text, warning: true })
+                                                                 : ({ text: sendAgainDialog.notRun, failed: false, warning: true, tip: "" })
+        if (said)
+            return said
         if (!hasSelection)
             return ({ text: "", failed: false, tip: "" })
         if (providerBusy)
@@ -735,6 +740,7 @@ ThemedPane {
         id: sending
         function press() {
             const asked = panel.calls.question()
+            sendAgainDialog.notRun = ""
             if (!asked || (!asked.title && !asked.text && !asked.reason))
                 send()
             else
@@ -751,11 +757,16 @@ ThemedPane {
         id: sendAgainDialog
         objectName: "detailsRepeatDialog"
         wordsName: "detailsRepeatWords"
-        onAccepted: sending.send()
+        of: panel.calls
+        which: panel.selection
+        now: () => panel.calls.question()
+        able: () => panel.commandSelected ? panel.calls.canExecute : panel.serviceSelected && panel.calls.canCallService
+        onRun: sending.send()
     }
-    // Another endpoint, or no device: the question is of the one before.
-    onSelectionChanged: sendAgainDialog.close()
-    onDisconnectedChanged: if (disconnected) sendAgainDialog.close()
+    // Why it was not run stands until there is something newer: another endpoint, or how one of them ended.
+    onSelectionChanged: if (selection.length > 0 && selection !== sendAgainDialog.asked) sendAgainDialog.notRun = ""
+    onCommandOutcomeTextChanged: sendAgainDialog.notRun = ""
+    onServiceOutcomeTextChanged: sendAgainDialog.notRun = ""
 
     // Ctrl+Enter: Apply a draft, Execute a Command, Call a Service.
     function primaryAction() {

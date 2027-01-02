@@ -75,9 +75,10 @@ public:
 	// As a button of the library's panels: asks first where there is something to ask, in the window
 	// that has the keys, and sends at "Run". Cancelled, nothing was called and nothing is told. True
 	// when it was sent or a person is asked; false as execute() and call() have it, and when the
-	// program shows no window to ask in. What would be refused is refused without a question. The
-	// question goes with what it is about: another path, another session, or the device gone.
-	// May still change.
+	// program shows no window to ask in. What would be refused is refused without a question. After
+	// "Run" exactly what was asked about goes, or nothing: with another path or session, the device
+	// gone or changes locked the question goes, and it has ended so: Refused, with the reason in
+	// outcomeText. May still change.
 	Q_INVOKABLE bool press(const QVariant& request = {});
 
 Q_SIGNALS:
@@ -91,7 +92,7 @@ Q_SIGNALS:
 	void askTextChanged();
 	// Once for every call, however it ended, while the properties say how: a
 	// call made from the handler of one of them waits until this is told. Not
-	// for one dropped by another path or session.
+	// for one on its way that another path or session drops.
 	void finished();
 
 protected:
@@ -127,7 +128,9 @@ private:
 	QVariantMap question(const QVariant& request) const;
 	bool show(const QVariantMap& question, const QVariant& request);
 	void withdraw();
+	QVariantMap questionNow();
 	void answerQuestion(bool run);
+	void notRun(const QString& why);
 
 	const Kind kind_;
 	QString path_;
@@ -136,10 +139,10 @@ private:
 	std::shared_ptr<Answer> asked_;
 	// telling_: a call has ended and finished() is still to be told.
 	bool looking_ = false, telling_ = false;
-	// A person is being asked: in which window's item, what was shown, and what goes at "Run".
+	// A person is being asked: in which window's item, what goes at "Run", and over which connection.
 	QPointer<QQuickItem> question_;
-	QVariantMap shown_;
 	QVariant pressed_;
+	std::weak_ptr<integration::qt::ConnectionStorage> pressedOver_;
 };
 
 class TelemetryCommand : public TelemetryCall {

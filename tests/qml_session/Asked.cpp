@@ -37,12 +37,14 @@ void aCommand()
 		// The easy key is no.
 		CHECK(asked.keys() == QStringLiteral("Cancel") && bench.window->activeFocusItem()->property("visualFocus").toBool() && resets == 0);
 		shot(bench, "asked-command");
+		read();
 		press(bench, Qt::Key_Space);
 		CHECK(!asked.open());
 	}
 	for (const auto key : {Qt::Key_Escape, Qt::Key_Return}) {
 		Question asked{bench, bench.details, "executeButton", detailsAsks};
 		CHECK(asked.open());
+		read();
 		press(bench, key);
 		CHECK(await([&] { return !asked.open(); }));
 	}
@@ -72,21 +74,37 @@ void byKeys()
 	button->forceActiveFocus(Qt::TabFocusReason);
 	press(bench, Qt::Key_Return, Qt::ControlModifier);
 	CHECK(dialog->property("visible").toBool() && resets == 0);
+	read();
 	// To Run with the keys alone.
 	press(bench, Qt::Key_Backtab, Qt::ShiftModifier);
 	CHECK(bench.window->activeFocusItem() && bench.window->activeFocusItem()->property("text") == QStringLiteral("Run"));
 	press(bench, Qt::Key_Return);
 	CHECK(await([&] { return resets == 1; }));
 	bench.settle();
-	// Held down, the keys that asked are no answer.
+	// Held down, the keys that asked are no answer, however long; nor does letting go of them answer. So for Run, where a
+	// person went to it meanwhile.
+	for (const auto& [key, with, text] : {std::tuple{Qt::Key_Return, Qt::KeyboardModifiers(Qt::ControlModifier), "\r"}, std::tuple{Qt::Key_Space, Qt::KeyboardModifiers(), " "}}) {
+		button->forceActiveFocus(Qt::TabFocusReason);
+		press(bench, key, with);
+		read();
+		for (int again = 0; again < 6; ++again) {
+			if (again == 3)
+				press(bench, Qt::Key_Backtab, Qt::ShiftModifier);
+			for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+				QKeyEvent held(type, key, with, QString::fromLatin1(text), true);
+				QCoreApplication::sendEvent(bench.window, &held);
+			}
+		}
+		QKeyEvent let(QEvent::KeyRelease, key, with, QString::fromLatin1(text));
+		QCoreApplication::sendEvent(bench.window, &let);
+		calm(bench.window);
+		CHECK(dialog->property("visible").toBool() && resets == 1);
+		press(bench, Qt::Key_Escape);
+		CHECK(await([&] { return !dialog->property("visible").toBool(); }) && resets == 1);
+	}
 	button->forceActiveFocus(Qt::TabFocusReason);
 	press(bench, Qt::Key_Return, Qt::ControlModifier);
-	for (int again = 0; again < 3; ++again) {
-		QKeyEvent held(QEvent::KeyPress, Qt::Key_Return, Qt::ControlModifier, QStringLiteral("\r"), true);
-		QCoreApplication::sendEvent(bench.window, &held);
-	}
-	calm(bench.window);
-	CHECK(dialog->property("visible").toBool() && resets == 1);
+	read();
 	press(bench, Qt::Key_Return);
 	CHECK(await([&] { return !dialog->property("visible").toBool(); }) && resets == 1);
 }
@@ -187,7 +205,20 @@ void calledNow()
 	CHECK(resets == 0);
 }
 
-// The question is of what was picked and of the device that was there: it goes with either.
+QString line(Bench& bench, QQuickItem* panel)
+{
+	return panel == bench.batch ? visual(bench.batch, "batchOutcomeLabel")->property("text").toString() : bench.status();
+}
+// It has gone by itself, nothing was sent, and the panel says why.
+bool notRun(const Question& asked, QQuickItem* panel, const char* why)
+{
+	// The Batch says what it is after that.
+	const auto all = panel == asked.bench.batch ? QByteArray(why) + " *" : QByteArray(why);
+	return await([&] { return !asked.open(); }) && (calm(asked.bench.window), says(line(asked.bench, panel), all.constData())) && resets == 0 && trips == 0;
+}
+
+// The question is of what was picked and of the device that was there: it goes with either, and the line says why until
+// there is something newer to say.
 void goesWithIt()
 {
 	Bench bench;
@@ -196,16 +227,17 @@ void goesWithIt()
 		Question asked{bench, bench.details, "executeButton", detailsAsks};
 		CHECK(asked.open());
 		bench.pick("pump/Trip");
-		CHECK(await([&] { return !asked.open(); }));
+		CHECK(notRun(asked, bench.details, "Not run: another one was picked while it was asked about."));
 	}
+	bench.pick("fan/Trip");
+	CHECK(bench.status() == QStringLiteral("Not executed yet"));
 	bench.pick("pump/Reset");
 	{
 		Question asked{bench, bench.details, "executeButton", detailsAsks};
 		CHECK(asked.open());
 		bench.cut();
-		CHECK(await([&] { return !asked.open(); }));
+		CHECK(notRun(asked, bench.details, "Not run: the connection was lost while it was asked about."));
 	}
-	CHECK(resets == 0 && trips == 0);
 }
 
 // In the smallest window the words are scrolled and both buttons are there.
@@ -464,7 +496,7 @@ void ownLost()
 }
 
 // The question goes with what it is about, and nothing is sent: another path, the device gone, changes forbidden, the
-// button gone. Nobody is asked in a window that nobody sees. Called otherwise meanwhile, it is asked anew.
+// button gone, the device called otherwise. Nobody is asked in a window that nobody sees.
 void ownGoesWithIt()
 {
 	QTemporaryDir folder;
@@ -479,25 +511,43 @@ void ownGoesWithIt()
 		calm(bench.window);
 		return reset.asked();
 	};
+	// It ended so, and says why.
+	const auto refused = [&](const char* why) {
+		return reset.gone() && await([&] { return reset.call->outcome() == ux::Outcome::Refused; }) && says(reset.call->outcomeText(), why) && resets == 0;
+	};
 	ask();
 	reset.call->setPath(QStringLiteral("fan/Trip"));
-	CHECK(reset.gone());
+	CHECK(refused("Not run: another one was picked while it was asked about."));
 	CHECK(await([&] { return reset.call->askText() == QStringLiteral("The fan stops."); }));
 	reset.call->setPath(QStringLiteral("pump/Reset"));
+	CHECK(reset.call->outcome() == ux::Outcome::None && reset.call->outcomeText().isEmpty());
 	ask();
 	bench.session->setAllowChanges(false);
-	CHECK(reset.gone());
+	CHECK(refused("Not run: changes were turned off while it was asked about."));
 	bench.session->setAllowChanges(true);
 	ask();
 	bench.cut();
-	CHECK(reset.gone() && reset.call->askText().isEmpty() && !reset.call->press() && !reset.dialog());
+	CHECK(refused("Not run: the connection was lost while it was asked about."));
+	CHECK(reset.call->askText().isEmpty() && !reset.call->press() && !reset.dialog());
 	bench.open(bench.address);
+	{
+		// Another session, and it is another device's.
+		Device<model> beside("KEPT-0002");
+		ux::TelemetrySession other;
+		other.setPort(int(beside.listener.port()));
+		other.setAllowChanges(true);
+		CHECK(other.open() && await([&] { return other.connected(); }));
+		ask();
+		reset.call->setSession(&other);
+		CHECK(refused("Not run: this is another device now."));
+		reset.call->setSession(bench.session);
+	}
 	{
 		auto first = ask();
 		CHECK(names.setName(QStringLiteral("KEPT-0001"), QStringLiteral("Pump 3")).isEmpty());
 		first.answer("Run");
-		CHECK(resets == 0);
-		auto second = reset.asked();
+		CHECK(refused("Not run: the question is another one now."));
+		auto second = ask();
 		CHECK(second.title() == QStringLiteral("Run Reset on Pump 3?"));
 		second.answer("Run");
 		CHECK(await([&] { return resets == 1 && !reset.call->busy(); }));
@@ -513,6 +563,262 @@ void ownGoesWithIt()
 	bench.window->hide();
 	CHECK(last.gone() && !last.call->press() && !last.dialog());
 	CHECK(await([&] { return last.call->outcome() == ux::Outcome::Refused; }) && last.call->outcomeText().contains(QStringLiteral("no window")) && resets == 1);
+}
+
+// ---- What is asked about is what goes, on the device that was named, or nothing ----
+
+// Another window, or the program, changes the Batch meanwhile: it does not go by the answer to the old one. Nor in the
+// very moment of the answer.
+void changedMeanwhile()
+{
+	const auto why = "Not run: the Batch changed while it was asked about.";
+	Bench bench;
+	for (const bool atOnce : {false, true}) {
+		fill(bench, {path("pump/Trip")});
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		CHECK(asked.sentence().startsWith(QStringLiteral("pump/Trip")));
+		CHECK(bench.provider->addBatchPaths({path("pump/Reset")}).value(QStringLiteral("refused")).toList().isEmpty());
+		if (atOnce)
+			CHECK(QMetaObject::invokeMethod(asked.dialog, "accept"));
+		CHECK(notRun(asked, bench.batch, why));
+	}
+	// A value of it, which the words do not have.
+	fill(bench, {path("pump/Trip"), path("control/Start rate=5 times=1")});
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		CHECK(bench.provider->selectBatch(1));
+		auto* values = bench.provider->batchItem()->property("values").value<QAbstractItemModel*>();
+		QModelIndex rate;
+		CHECK(QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, rate), Q_ARG(QString, path("rate"))));
+		CHECK(qobject_cast<ux::EndpointDetails*>(bench.provider->batchItem())->setScalarText(rate, path("7")));
+		CHECK(notRun(asked, bench.batch, why) && starts == 0);
+	}
+	// It says so until the next time.
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", batchAsks};
+		CHECK(asked.open() && !line(bench, bench.batch).startsWith(QStringLiteral("Not run")));
+		asked.answer("Run");
+		CHECK(trips == 1 && startedAt == 7 && !line(bench, bench.batch).startsWith(QStringLiteral("Not run")));
+	}
+}
+
+// From an item on it is that item, wherever it stands by now, and all that came after it; or nothing.
+void theItemItself()
+{
+	Bench bench;
+	const auto from = [&](int row) {
+		CHECK(QMetaObject::invokeMethod(bench.batch, "executeFromAfterAsking", Q_ARG(QVariant, row)));
+		calm(bench.window);
+		Question asked{bench, bench.batch->findChild<QObject*>(QLatin1String(batchAsks))};
+		CHECK(asked.open());
+		return asked;
+	};
+	const auto why = "Not run: the Batch changed while it was asked about.";
+	const QStringList lines{path("pump/Trip"), path("control/Setpoint"), path("pump/Reset")};
+	fill(bench, lines);
+	{
+		auto asked = from(2);
+		CHECK(asked.sentence().startsWith(QStringLiteral("pump/Reset")) && bench.provider->moveBatchTo(0, 2));
+		CHECK(notRun(asked, bench.batch, why));
+	}
+	fill(bench, lines);
+	{
+		auto asked = from(2);
+		CHECK(bench.provider->removeBatch(2));
+		CHECK(notRun(asked, bench.batch, why));
+	}
+	// What stands before it is nothing to it.
+	fill(bench, lines);
+	{
+		auto asked = from(2);
+		CHECK(bench.provider->moveBatchTo(0, 1) && bench.provider->removeBatch(0));
+		calm(bench.window);
+		CHECK(asked.open());
+		asked.answer("Run");
+		CHECK(resets == 1 && trips == 0);
+	}
+	// Nor is a menu left open over a row that is another item's by now.
+	CHECK(QMetaObject::invokeMethod(bench.batch, "openRowMenu", Q_ARG(QVariant, 1), Q_ARG(QVariant, QVariant{}), Q_ARG(QVariant, 20), Q_ARG(QVariant, 20)));
+	auto* menu = bench.batch->findChild<QObject*>(QStringLiteral("batchRowMenu"));
+	CHECK(menu && await([&] { return menu->property("visible").toBool(); }) && bench.provider->moveBatchTo(0, 1));
+	CHECK(await([&] { return !menu->property("visible").toBool(); }));
+}
+
+// The values of a Command change under the question, which says nothing of them.
+void anotherValue()
+{
+	Bench bench;
+	bench.pick("control/Start");
+	bench.type("rate", "2.5");
+	onCall = bench.cutter();
+	CHECK(bench.provider->executeCommand());
+	bench.gone();
+	onCall = {};
+	bench.open(bench.address);
+	bench.provider->setAllowMutations(true);
+	bench.pick("control/Start");
+	CHECK(starts == 1);
+	Question asked{bench, bench.details, "executeButton", detailsAsks};
+	CHECK(asked.open() && !asked.words().isEmpty());
+	bench.type("rate", "50");
+	CHECK(QMetaObject::invokeMethod(asked.dialog, "accept"));
+	CHECK(notRun(asked, bench.details, "Not run: its values changed while it was asked about.") && starts == 1);
+	Question again{bench, bench.details, "executeButton", detailsAsks};
+	again.answer("Run");
+	CHECK(starts == 2 && startedAt == 50);
+}
+
+// The panels show another device of the program's by now, with the same Command picked and the same Batch. Of two
+// boards without an ID the words are the same.
+void anotherProvider()
+{
+	for (const bool nameless : {false, true}) {
+		Bench bench(nameless ? nullptr : "KEPT-0001");
+		Device<model> second(nameless ? nullptr : "KEPT-0002");
+		ux::TelemetrySession other;
+		other.setPort(int(second.listener.port()));
+		other.setAllowChanges(true);
+		auto* provider = other.provider();
+		const auto there = [&] { return endpoint(provider->endpoints(), path("pump/Reset")); };
+		CHECK(other.open() && await([&] { return provider->connected() && there().isValid(); }) && provider->selectEndpoint(there()));
+		provider->setAllowMutations(true);
+		CHECK(await([&] { return provider->batchSupported(); }) && provider->addBatchPaths({path("pump/Reset")}).value(QStringLiteral("refused")).toList().isEmpty());
+		bench.pick("pump/Reset");
+		fill(bench, {path("pump/Reset")});
+		for (auto* panel : {bench.details, bench.batch}) {
+			const bool batch = panel == bench.batch;
+			Question asked{bench, panel, batch ? "executeBatchButton" : "executeButton", batch ? batchAsks : detailsAsks};
+			CHECK(nameless ? asked.title() == (batch ? QStringLiteral("Run the Batch?") : QStringLiteral("Run Reset?")) : asked.title().endsWith(QStringLiteral("KEPT-0001?")));
+			panel->setProperty("provider", QVariant::fromValue(provider));
+			CHECK(notRun(asked, panel, "Not run: this is another device now."));
+		}
+		// A program's own button, whose session is another one by now.
+		Own own(bench, "TelemetryCommand", "pump/Reset");
+		CHECK(own.call->press());
+		calm(bench.window);
+		own.asked();
+		own.call->setSession(&other);
+		CHECK(own.gone() && await([&] { return own.call->outcome() == ux::Outcome::Refused; }) && says(own.call->outcomeText(), "Not run: this is another device now.") && resets == 0);
+	}
+}
+
+// The cable goes to another board of one kind while it is asked, or the same one comes back with another firmware.
+void anotherBoard()
+{
+	const auto why = "Not run: the connection was lost while it was asked about.";
+	const auto swap = [&](Bench& bench, quint16 port) {
+		bench.pick("pump/Reset");
+		fill(bench, {path("pump/Reset")});
+		bench.session->setReconnectInterval(20);
+		for (auto* panel : {bench.details, bench.batch}) {
+			bench.go(bench.address);
+			bench.provider->setAllowMutations(true);
+			bench.pick("pump/Reset");
+			fill(bench, {path("pump/Reset")});
+			const bool batch = panel == bench.batch;
+			Question asked{bench, panel, batch ? "executeBatchButton" : "executeButton", batch ? batchAsks : detailsAsks};
+			CHECK(asked.open());
+			// As fast as it goes, with no time for the panels to see the break.
+			bench.session->close();
+			bench.session->setPort(int(port));
+			CHECK(bench.session->open());
+			bench.connected();
+			bench.provider->setAllowMutations(true);
+			CHECK(!asked.open() && resets == 0 && says(asked.dialog->property("notRun").toString(), why));
+		}
+	};
+	{
+		Bench bench;
+		Device<model> second("KEPT-0002");
+		swap(bench, second.listener.port());
+	}
+	{
+		Bench bench(nullptr);
+		Device<model> second(nullptr);
+		swap(bench, second.listener.port());
+	}
+	{
+		Bench bench;
+		Device<reflashed> same("KEPT-0001");
+		swap(bench, same.listener.port());
+	}
+}
+
+// Changes are locked while it is asked: it goes, and says so, as what may be changed again is another question.
+void lockedMeanwhile()
+{
+	Bench bench;
+	bench.pick("pump/Reset");
+	fill(bench, {path("pump/Reset")});
+	for (auto* panel : {bench.details, bench.batch}) {
+		const bool batch = panel == bench.batch;
+		bench.provider->setAllowMutations(true);
+		calm(bench.window);
+		Question asked{bench, panel, batch ? "executeBatchButton" : "executeButton", batch ? batchAsks : detailsAsks};
+		CHECK(asked.open());
+		bench.provider->setAllowMutations(false);
+		CHECK(notRun(asked, panel, "Not run: changes were turned off while it was asked about."));
+		shot(bench, batch ? "asked-locked-batch" : "asked-locked");
+	}
+}
+
+// The second press of a double click is no answer, wherever it lands: it opens under the pointer, and nobody has read a
+// word. Nor one that began then and is let go later, nor a key.
+void twoPresses()
+{
+	QGuiApplication::styleHints()->setMouseDoubleClickInterval(400);
+	const auto back = qScopeGuard([] { QGuiApplication::styleHints()->setMouseDoubleClickInterval(120); });
+	Bench bench;
+	fill(bench, {path("pump/Reset")});
+	bench.window->resize(420, 420);
+	calm(bench.window);
+	auto* button = visual(bench.batch, "executeBatchButton");
+	auto* dialog = bench.batch->findChild<QObject*>(QLatin1String(batchAsks));
+	// On its left part Run comes to stand, on its right one Cancel.
+	for (const auto x : {12., button->width() - 12}) {
+		const auto at = button->mapToScene(QPointF(x, button->height() / 2)).toPoint();
+		QTest::mouseClick(bench.window, Qt::LeftButton, {}, at);
+		QTest::qWait(90);
+		QTest::mouseClick(bench.window, Qt::LeftButton, {}, at);
+		QTest::qWait(200);
+		CHECK(resets == 0 && dialog->property("visible").toBool());
+		// And a third, which is let go when it may be answered.
+		const Question asked{bench, dialog};
+		const auto run = asked.button("Run")->mapToScene(QPointF(8, 8)).toPoint();
+		QTest::mousePress(bench.window, Qt::LeftButton, {}, run);
+		read();
+		QTest::mouseRelease(bench.window, Qt::LeftButton, {}, run);
+		calm(bench.window);
+		CHECK(resets == 0 && asked.open());
+		Question(bench, dialog).answer("Cancel");
+	}
+	// Beside the dialog.
+	bench.window->resize(900, 900);
+	bench.pick("pump/Reset");
+	calm(bench.window);
+	auto* execute = visual(bench.details, "executeButton");
+	dialog = bench.details->findChild<QObject*>(QLatin1String(detailsAsks));
+	const auto at = execute->mapToScene(QPointF(execute->width() / 2, execute->height() / 2)).toPoint();
+	QTest::mouseClick(bench.window, Qt::LeftButton, {}, at);
+	QTest::qWait(90);
+	QTest::mouseClick(bench.window, Qt::LeftButton, {}, at);
+	QTest::qWait(100);
+	CHECK(dialog->property("visible").toBool());
+	// The keys: each of them was for the button that asked.
+	for (const auto key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter})
+		QTest::keyClick(bench.window, key);
+	QTest::qWait(30);
+	CHECK(dialog->property("visible").toBool() && resets == 0);
+	Question(bench, dialog).answer("Cancel");
+	// A button of the program's own that stands where Run comes to stand.
+	Own own(bench, "TelemetryCommand", "pump/Reset");
+	CHECK(own.call->press());
+	calm(bench.window);
+	auto asked = own.asked();
+	click(bench, asked.button("Run"));
+	CHECK(asked.open() && resets == 0);
+	asked.answer("Run");
+	CHECK(await([&] { return resets == 1; }));
 }
 
 // What a program sends itself is sent: it is the program's to ask.
@@ -539,11 +845,15 @@ int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
 	QGuiApplication application(argc, argv);
+	QGuiApplication::styleHints()->setMouseDoubleClickInterval(120); // each question waits for that long
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	return run("Asked", application.arguments().value(1), {
 	    {"a-command", aCommand}, {"by-keys", byKeys}, {"what-it-says", whatItSays}, {"both-reasons", bothReasons},
 	    {"called-now", calledNow}, {"goes-with-it", goesWithIt}, {"low-window", lowWindow}, {"a-batch", aBatch},
 	    {"many-in-a-batch", manyInABatch}, {"from-an-item", fromAnItem}, {"by-itself", byItself},
-	    {"own-button", ownButton}, {"own-lost", ownLost}, {"own-goes-with-it", ownGoesWithIt}});
+	    {"own-button", ownButton}, {"own-lost", ownLost}, {"own-goes-with-it", ownGoesWithIt},
+	    {"changed-meanwhile", changedMeanwhile}, {"the-item-itself", theItemItself}, {"another-value", anotherValue},
+	    {"another-provider", anotherProvider}, {"another-board", anotherBoard}, {"locked-meanwhile", lockedMeanwhile},
+	    {"two-presses", twoPresses}});
 }

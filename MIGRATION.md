@@ -21,19 +21,23 @@ Compatible: an application changes nothing. All that is new *may still change*.
   the Plot and its *Measure*, with the whole number in the tooltip and in the editor. **`TelemetryField.text` is rounded so, too; `value` is whole.** A program that takes a number out of `text` takes it from `value`. Of a device that says nothing of
   decimals nothing changes. In C++ the roles that have been there stay whole, and each has one beside it, empty where nothing is rounded: `WatchlistModel::RoundedTextRole` (`roundedText`) and
   `EndpointModel::PreviewRoundedRole` (`previewRounded`), `ValueModel::RoundedRole` and `SummaryRoundedRole` (`rounded`, `summaryRounded`), `BatchListModel::RoundedRole` (`rounded`). A
-  Watchlist of your own may have `roundedText`, and a backend for Details or the Batch `rounded`. The Plot's readings are told with `WatchTraces::setDecimals()`.
+  Watchlist of your own may have `roundedText`, and a backend for Details or the Batch `rounded`. The Plot's readings are told with `WatchTraces::setDecimals()`, and `ShownValue` has `rounded` at its end.
+- **Min, Max and Mean of the Watchlist stand under their titles.** They stood aside of them by the width of *Value*. Min and Max have the decimals of the value, Mean one more.
 - **Details asks before a Command or a Service that the firmware wants a person asked about** ([how](doc/QmlElements.md#a-question-before-a-command)): "Run Reset on Pump 3?",
   with the device's own sentence. Where the same may have run already it is one question with both reasons. *Cancel* has the keys; its button is called *Run* now, and was *Send
   again*. `executeCommand()` and `callService()` ask nobody, as ever.
+- **After *Run* exactly that goes which was asked about, on the device that was named, or nothing.** So it is for the question that was there before, too, about what may have run already. Where the Batch, the values, what is picked, the connection or the
+  panel's `provider` is another one by then, or changes are locked, the question goes and the panel says why: "Not run: the Batch changed while it was asked about." The question, and the one before a file is replaced or written, takes no press for as long as a double click takes: a check of your own that
+  presses *Run* at once waits `mouseDoubleClickInterval` first.
 - **The Batch asks once before it starts**, about every Command and Service in it that asks, by *Execute Batch* and by *Execute from* alike; `executeBatch()` and
   `executeBatchFrom()` ask nobody.
 - **A button of your own asks with `press()`**: `onClicked: reset.press()` of a `TelemetryCommand` or a `TelemetryService` asks with the same dialog, also when the last one may
   have run already, and then sends ([how](doc/QmlElements.md#telemetrycommand-and-telemetryservice)). `askText` is the device's sentence, for a dialog of your own. `execute()` and `call()`
   ask nobody, as ever.
-- **The browser's Configurator asks, too**, before *Execute*, *Call* and *Execute Batch*. A provider of your own says what with `ask: { text }` in its endpoints and its Batch's
-  items; without it nobody is asked. The calls of a provider ask nobody.
+- **The browser's Configurator asks, too**, before *Execute*, *Call* and *Execute Batch*, and holds to the same: what was asked about, or nothing, and no press in the first half second. A provider of your own says what with `ask: { text }` in its endpoints and its Batch's
+  items; without it nobody is asked. `requestRevision` in its state and in those items is another number each time the values that go are set. The calls of a provider ask nobody.
 - A backend of your own for Details or for the Batch may have `question()` in its `CallActions` and its `BatchList`; one that has `repeatWords()` alone is asked with those, as
-  before. In C++ they are `callQuestion()` and `batchQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
+  before. Its `on` and `goes` say over which connection and what exactly would go, for the panel to hold to; without them it goes by the words and by the object that it asked. In C++ they are `callQuestion()` and `batchQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
 
 ## Not released yet, with SDK 1.7.0
 

@@ -34,15 +34,17 @@ qml Telemetry.UX ValueCell.qml function typedText()
 qml Telemetry.UX ValueCell.qml property string deviceText
 
 # The question before a Command that the device wants a person asked about: until a firmware that is used has one. Without a line
-# of their own: DynamicConfiguratorProvider::callQuestion() and batchQuestion(), and DeviceNames::straight().
+# of their own: DynamicConfiguratorProvider::callQuestion() and batchQuestion(), with all that they answer, and DeviceNames::straight().
 member Telemetry.UX Telemetry.UX/CallActions 1.0 method question() -> QVariantMap
 member Telemetry.UX Telemetry.UX/BatchList 1.0 method question(row: int) -> QVariantMap
+qml* Telemetry.UX QuestionDialog*
 member Telemetry Telemetry/TelemetryCall 1.0 method press() -> bool
 member Telemetry Telemetry/TelemetryCall 1.0 method press(request: QVariant) -> bool
 member Telemetry Telemetry/TelemetryCall 1.0 property askText: QString readonly
 member Telemetry Telemetry/TelemetryCall 1.0 signal askTextChanged()
 # How many decimals the device wants shown. Without a line of their own: RoundedTextRole of WatchlistModel, PreviewRoundedRole of
-# EndpointModel, RoundedRole and SummaryRoundedRole and setTyped() of ValueModel, RoundedRole of BatchListModel, "roundedText" of WatchRows.
+# EndpointModel, RoundedRole and SummaryRoundedRole and setTyped() of ValueModel, RoundedRole of BatchListModel, "roundedText" of WatchRows,
+# ShownValue::rounded of PathValue.hpp, and setDecimals() of WatchTraces.
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method decimals(path: QString) -> int
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method drawnText(path: QString, value: QVariant) -> QString
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method wholeText(path: QString, value: QVariant) -> QString
@@ -51,6 +53,8 @@ qml Telemetry.UX ValueCell.qml property var summaryRounded
 dts web/Provider.d.ts export interface PresentationAsk*
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly ask?: PresentationAsk;
 dts web/Provider.d.ts export interface PresentationEndpoint { > readonly ask?: PresentationAsk;
+dts web/Provider.d.ts export interface PresentationBatchItem { > readonly requestRevision?: number;
+dts web/Provider.d.ts export interface PresentationState { > readonly requestRevision?: number;
 
 # What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
 # pulled a cable with them. Without a line of their own: `changes` and `why` in

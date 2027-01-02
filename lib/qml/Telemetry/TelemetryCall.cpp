@@ -112,16 +112,23 @@ struct TelemetryCall::Answer {
 	QString said;
 };
 
-// Hears what a person answers: a slot of the element's own would stand among what QML may call.
+// Between the element and its question: slots of the element's own would stand among what QML may call.
 class CallAnswer final : public QObject {
 	Q_OBJECT
 public:
-	CallAnswer(QObject* question, std::function<void(bool)> then) : QObject(question), then_(std::move(then)) {}
+	CallAnswer(QObject* question, std::function<QVariantMap()> now, std::function<void(bool)> then, std::function<void(QString)> refused)
+	    : QObject(question), now_(std::move(now)), then_(std::move(then)), refused_(std::move(refused))
+	{}
+	// What would be asked now.
+	Q_INVOKABLE QVariantMap now() const { return now_(); }
 public Q_SLOTS:
 	void take(bool run) { then_(run); }
+	void refuse(const QString& why) { refused_(why); }
 
 private:
+	const std::function<QVariantMap()> now_;
 	const std::function<void(bool)> then_;
+	const std::function<void(QString)> refused_;
 };
 
 TelemetryCall::TelemetryCall(Kind kind, QObject* parent) : SessionElement(parent), kind_(kind)
@@ -158,7 +165,6 @@ void TelemetryCall::lost()
 // What was asked of another path or session: its answer is not this one's.
 void TelemetryCall::drop()
 {
-	withdraw();
 	giveUp();
 	asked_.reset();
 	telling_ = false;
@@ -220,8 +226,6 @@ void TelemetryCall::look()
 	}();
 	state.available = state.status == Status::Ok;
 	state.askText = state.available || state.status == Status::NotAllowed ? telemetry::ux::askText(session()->connection()->storage()->schema, path_) : QString{};
-	if (!state.available)
-		withdraw();
 	const Telling tell(*this);
 	take(state);
 	if (tell && asked_ && !session())
@@ -253,7 +257,8 @@ QVariantMap TelemetryCall::question(const QVariant& request) const
 	QByteArray bytes;
 	if (!endpoint || !integration::qt::encodeValue(device->schema, endpoint->typeId, request, bytes))
 		return {};
-	return runQuestion(device->schema, path_, deviceHere(*session()->connection()), session()->sessionLog_->mayHaveRun(kind_ == Kind::Command, path_));
+	return heldTo(runQuestion(device->schema, path_, deviceHere(*session()->connection()), session()->sessionLog_->mayHaveRun(kind_ == Kind::Command, path_)),
+	              question_ && pressedOver_.lock() != device ? QStringLiteral("another") : QString{}, {{int(kind_), path_, bytes}});
 }
 
 bool TelemetryCall::press(const QVariant& request)
@@ -293,10 +298,12 @@ bool TelemetryCall::show(const QVariantMap& question, const QVariant& request)
 	}
 	item->setParent(window->contentItem());
 	item->setParentItem(window->contentItem());
-	connect(item, SIGNAL(answered(bool)), new CallAnswer(item, [self = QPointer(this), item](bool run) {
-		if (self && self->question_ == item)
-			self->answerQuestion(run);
-	}), SLOT(take(bool)));
+	const auto asks = [self = QPointer(this), item] { return self && self->question_ == item; };
+	auto* answer = new CallAnswer(item, [this, asks] { return asks() ? questionNow() : QVariantMap{}; },
+	                              [this, asks](bool run) { if (asks()) answerQuestion(run); },
+	                              [this, asks](const QString& why) { if (asks()) notRun(why); });
+	connect(item, SIGNAL(answered(bool)), answer, SLOT(take(bool)));
+	connect(item, SIGNAL(refused(QString)), answer, SLOT(refuse(QString)));
 	connect(item, SIGNAL(closed()), item, SLOT(deleteLater()));
 	connect(window, &QWindow::visibleChanged, item, [self = QPointer(this), item](bool visible) {
 		if (visible)
@@ -306,8 +313,10 @@ bool TelemetryCall::show(const QVariantMap& question, const QVariant& request)
 		item->deleteLater();
 	});
 	question_ = item;
-	shown_ = question;
 	pressed_ = request;
+	pressedOver_ = session()->connection()->storage();
+	item->setProperty("call", QVariant::fromValue<QObject*>(this));
+	item->setProperty("asker", QVariant::fromValue<QObject*>(answer));
 	QMetaObject::invokeMethod(item, "ask", Q_ARG(QVariant, QVariant(question)));
 	return true;
 }
@@ -316,28 +325,36 @@ bool TelemetryCall::show(const QVariantMap& question, const QVariant& request)
 void TelemetryCall::withdraw()
 {
 	pressed_.clear();
-	shown_.clear();
 	if (auto* item = std::exchange(question_, nullptr).data())
 		QMetaObject::invokeMethod(item, "close", Qt::QueuedConnection);
 }
 
+// As the session is at this moment, not as it was when last looked at.
+QVariantMap TelemetryCall::questionNow()
+{
+	const Telling tell(*this);
+	look();
+	return tell && question_ ? question(pressed_) : QVariantMap{};
+}
+
+// "Run" comes only while that is what would be asked now (SendAgainDialog.qml).
 void TelemetryCall::answerQuestion(bool run)
 {
 	const auto value = std::exchange(pressed_, {});
-	const auto shown = std::exchange(shown_, {});
 	question_ = nullptr;
-	if (!run)
-		return;
-	// Asked about one device or for one reason and sent for another is not asked: then once more.
-	const Telling tell(*this);
-	look();
-	if (!tell || question_)
-		return;
-	if (const auto now = question(value); !now.isEmpty() && now != shown) {
-		show(now, value);
-		return;
-	}
-	ask(value, {}, true);
+	if (run)
+		ask(value, {}, true);
+}
+
+// Something has changed under the question, and is being told: this is told after it.
+void TelemetryCall::notRun(const QString& why)
+{
+	pressed_.clear();
+	question_ = nullptr;
+	QTimer::singleShot(0, this, [this, why] {
+		if (!asked_)
+			end(Outcome::Refused, why);
+	});
 }
 
 bool TelemetryCall::ask(const QVariant& request, const QString& cannot, bool asked)

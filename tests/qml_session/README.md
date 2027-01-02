@@ -131,6 +131,11 @@ of it that asks (`a-batch`), the first five of many and never in the middle (`ma
 goes then (`from-an-item`). What a program sends itself is sent (`by-itself`); its own button asks with `press()`: the
 same question in the same dialog, a request that does not fit refused with nobody asked (`own-button`), what may have run
 already (`own-lost`), and gone with its path, its device, its button and its window (`own-goes-with-it`).
+What goes after *Run* is what was asked about, or nothing, and the panel says why: a Batch that another window changes
+(`changed-meanwhile`), *Execute from* an item that is moved (`the-item-itself`), other values (`another-value`), the
+panel over another session, of two boards without an ID too (`another-provider`), the cable at another board of one kind
+or the same one with another firmware (`another-board`), changes locked (`locked-meanwhile`). The second press of a
+double click is no answer, wherever it lands, nor one that began then, nor a key (`two-presses`).
 `TELEMETRY_SHOTS=<folder>` keeps the questions.
 
 How many digits after the point are drawn (`telemetry_qml_decimals`), over the panels of a device that says so of some of its values: the one rule, value by value, as a program's own label has it (`rule`); the rows, with the

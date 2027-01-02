@@ -107,8 +107,9 @@ public:
 	}
 	// The one question before the Batch is sent from row on, or whole with -1, for whatever there is to ask: a Command or
 	// a Service in it that the device wants a person asked about, or one that may have run already. Asked before it
-	// starts and never in the middle of it. As CallActions::question(): { title, text, reason }, empty when the panel
-	// sends at once. execute() and executeFrom() ask nobody. A backend that has repeatWords() alone is asked with
+	// starts and never in the middle of it. As CallActions::question(): { title, text, reason, device, on, goes }, where goes
+	// is every item that would be sent, in its order and with its values, and not the number that it stands at; empty when
+	// the panel sends at once. execute() and executeFrom() ask nobody. A backend that has repeatWords() alone is asked with
 	// those. May still change.
 	Q_INVOKABLE virtual QVariantMap question(int row) const
 	{

@@ -99,6 +99,7 @@ dts web/Provider.d.ts export interface PresentationBatchItem { > readonly key: s
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly name: string;
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly operation: BatchOperation;
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly outcome?: PresentationOutcome;
+dts web/Provider.d.ts export interface PresentationBatchItem { > readonly requestRevision?: number;
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly status: string;
 dts web/Provider.d.ts export interface PresentationBatchOutcome {
 dts web/Provider.d.ts export interface PresentationBatchOutcome { > readonly display: string;
@@ -187,6 +188,7 @@ dts web/Provider.d.ts export interface PresentationState { > readonly hasRespons
 dts web/Provider.d.ts export interface PresentationState { > readonly hasValue: boolean;
 dts web/Provider.d.ts export interface PresentationState { > readonly mode: 'dynamic';
 dts web/Provider.d.ts export interface PresentationState { > readonly outcomes: Readonly<Partial<Record<OutcomeKind, PresentationOutcome>>>;
+dts web/Provider.d.ts export interface PresentationState { > readonly requestRevision?: number;
 dts web/Provider.d.ts export interface PresentationState { > readonly revision: number;
 dts web/Provider.d.ts export interface PresentationState { > readonly selected: PresentationEndpoint|null;
 dts web/Provider.d.ts export interface PresentationState { > readonly session: number;
@@ -2460,6 +2462,8 @@ qml Telemetry.UX ProgressLine.qml property int thickness
 qml Telemetry.UX ProgressLine.qml property real progress
 qml Telemetry.UX ProgressLine.qml property string description
 qml Telemetry.UX ProgressLine.qml property string valueText
+qml Telemetry.UX QuestionDialog.qml function byKeys(button)
+qml Telemetry.UX QuestionDialog.qml property Item cancelButton
 qml Telemetry.UX TablePane.qml function applyArranged()
 qml Telemetry.UX TablePane.qml function applyOrder()
 qml Telemetry.UX TablePane.qml function clearFilter()
@@ -3242,6 +3246,7 @@ qmldir Telemetry.UX ModbusExportDialog 1.0 ModbusExportDialog.qml
 qmldir Telemetry.UX ModbusMapView 1.0 ModbusMapView.qml
 qmldir Telemetry.UX PathLabel 1.0 PathLabel.qml
 qmldir Telemetry.UX ProgressLine 1.0 ProgressLine.qml
+qmldir Telemetry.UX QuestionDialog 1.0 QuestionDialog.qml
 qmldir Telemetry.UX ServicePanel 1.0 ServicePanel.qml
 qmldir Telemetry.UX SimilarHeading 1.0 SimilarHeading.qml
 qmldir Telemetry.UX TablePane 1.0 TablePane.qml

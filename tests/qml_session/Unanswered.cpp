@@ -638,6 +638,7 @@ int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
 	QGuiApplication application(argc, argv);
+	QGuiApplication::styleHints()->setMouseDoubleClickInterval(120);
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	return run("Unanswered", application.arguments().value(1), {

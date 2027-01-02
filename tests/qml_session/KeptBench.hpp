@@ -14,6 +14,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QStyleHints>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
@@ -168,8 +169,13 @@ constexpr telemetry::Model model{
     telemetry::group("valve", telemetry::command<&trip<3>>("North").ask("It closes."), telemetry::command<&trip<4>>("East").ask(), telemetry::command<&trip<5>>("South").ask("It closes."),
                      telemetry::command<&trip<6>>("West").ask(), telemetry::command<&trip<7>>("Main").ask("The water is off."))};
 // Another device with a Field of the same path and place.
-constexpr telemetry::Model strange{
+[[maybe_unused]] constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
+
+// The same device with another firmware: what was harmless at that path is not any more.
+[[maybe_unused]] constexpr telemetry::Model reflashed{
+    telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 50000)),
+    telemetry::group("pump", telemetry::command<&reset>("Reset").ask("It empties the tank."))};
 
 template<const auto& of>
 struct Device {
@@ -379,6 +385,11 @@ struct Bench {
 	QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
 	calm(bench.window);
 }
+// A question takes no press for as long as a double click takes: a person has read it by then.
+[[maybe_unused]] void read()
+{
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+}
 // Execute, Call or Execute Batch is pressed, and what is asked then; "" for nothing.
 struct Question {
 	Bench& bench;
@@ -406,7 +417,8 @@ struct Question {
 		auto* item = bench.window->activeFocusItem();
 		return item && item->inherits("QQuickButton") ? item->property("text").toString() : QString{};
 	}
-	void answer(const char* text)
+	// Run or Cancel, the button.
+	QQuickItem* button(const char* text) const
 	{
 		QQuickItem* pressed = nullptr;
 		auto* box = dialog->property("footer").value<QQuickItem*>();
@@ -418,7 +430,13 @@ struct Question {
 		};
 		CHECK(box);
 		look(box);
-		click(bench, pressed);
+		CHECK(pressed);
+		return pressed;
+	}
+	void answer(const char* text)
+	{
+		read();
+		click(bench, button(text));
 		CHECK(await([&] { return !open(); }));
 		bench.settle();
 	}

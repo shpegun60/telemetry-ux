@@ -52,6 +52,12 @@ public:
 	//   title   "Run Reset on Pump 3?"
 	//   text    the device's own sentence; "" where only the reason asks
 	//   reason  why it may have run already; "" for none
+	// and what it is held to, for after Run exactly what was asked about goes, or nothing: the panel asks once more then and
+	// sends only when all of it is the same still.
+	//   device  the device that title names
+	//   on      over which connection, in any text that is another one for each
+	//   goes    what would go, with its values, in any text that is another one for anything else
+	// Where these are not said the panel goes by the words, and by what the facet says of itself.
 	// executeCommand() and callService() ask nobody. A backend that has repeatWords() alone is asked with those.
 	// May still change.
 	Q_INVOKABLE virtual QVariantMap question() const

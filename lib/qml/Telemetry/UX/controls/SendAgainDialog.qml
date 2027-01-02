@@ -2,31 +2,114 @@
 // or the same was sent before and may have run already, or both. The words come from the backend (CallActions and
 // BatchList: question()). It guards against a slip of the hand: nothing on the device waits for it. MIT.
 //
-//   SendAgainDialog { id: question; onAccepted: calls.executeCommand() }
+// What goes out after Run is exactly what was asked about, on the device that was named, or nothing: run() comes only
+// while that is so. Where it is not, the question goes, at once or at Run, and notRun says why in a sentence.
+//
+//   SendAgainDialog { id: question; of: calls; which: details.selection; now: () => calls.question(); onRun: calls.executeCommand() }
 //   question.ask(calls.question())
 import QtQuick
 import QtQuick.Controls
 
-Dialog {
+QuestionDialog {
     id: dialog
     // The device's own sentence, and why it may have run already.
     property string sentence: ""
     property string reason: ""
     // A name for the checks, as the dialog's own: this for the reason, and with "Sentence" after it for the sentence.
     property string wordsName: ""
-    // asked: { title, text, reason }; a title of its own where there is none.
+
+    // Whose it is: a CallActions, a BatchList or a TelemetrySession. Another one, or its device gone, or its changes
+    // turned off, and the question goes.
+    property QtObject of: null
+    // Which Command or Service of it; "" for a Batch.
+    property string which: ""
+    // What would be asked now, and whether it could be sent now.
+    property var now: () => null
+    property var able: () => true
+    // What is said where something else would go by now.
+    property string changed: qsTr("Not run: its values changed while it was asked about.")
+    // Why it was not run, until the next question; "" for nothing.
+    property string notRun: ""
+    signal run()
+
+    // asked: { title, text, reason, device, on, goes }; a title of its own where there is none.
     function ask(asked, otherwise) {
+        notRun = ""
         title = asked.title || otherwise || ""
         sentence = asked.text || ""
         reason = asked.reason || ""
+        held.asked = asked
+        held.of = of
+        held.which = which
+        held.locked = locked
+        held.stands = true
         open()
     }
-    parent: Overlay.overlay
-    anchors.centerIn: parent
+    // Which was asked about, the last time.
+    readonly property string asked: held.which
+    readonly property bool gone: !of || of.connected === false
+    readonly property bool locked: !!of && (of.allowMutations === false || of.allowChanges === false)
+    QtObject {
+        id: held
+        property var asked: ({})
+        property QtObject of: null
+        property string which: ""
+        property bool locked: false
+        property bool stands: false
+        // Why what was asked about is not what would go now; "" while it is.
+        function whyNot() {
+            if (dialog.of && dialog.of !== of)
+                return qsTr("Not run: this is another device now.")
+            if (dialog.gone)
+                return qsTr("Not run: the connection was lost while it was asked about.")
+            if (dialog.locked && !locked)
+                return qsTr("Not run: changes were turned off while it was asked about.")
+            if (dialog.which !== which)
+                return qsTr("Not run: another one was picked while it was asked about.")
+            const it = dialog.now() || ({})
+            if (it.on !== undefined && it.on !== asked.on)
+                return qsTr("Not run: the device was connected anew while it was asked about.")
+            // A Batch that asks nothing any more has other items.
+            if (it.goes !== asked.goes && (it.goes !== undefined || which.length === 0))
+                return dialog.changed
+            // The device is called otherwise, or there is another reason to ask. An item's number in the title may be another.
+            const words = each => [each.device ?? each.title, each.text, each.reason].map(one => one || "").join("\n")
+            if (words(it) !== words(asked))
+                return qsTr("Not run: the question is another one now.")
+            return ""
+        }
+        function look() {
+            const why = stands ? whyNot() : ""
+            if (why.length === 0)
+                return
+            stands = false
+            dialog.notRun = why
+            dialog.close()
+        }
+        // After all that changes with it: a device that has gone takes what was picked along.
+        function lookLater() { Qt.callLater(held.look) }
+    }
+    onOfChanged: held.lookLater()
+    onGoneChanged: held.lookLater()
+    onLockedChanged: held.lookLater()
+    onWhichChanged: held.lookLater()
+    Connections {
+        target: held.stands ? dialog.of : null
+        ignoreUnknownSignals: true
+        function onChanged() { held.lookLater() }
+    }
+    onAboutToHide: held.stands = false
+    onAccepted: {
+        const why = held.whyNot() || (able() ? "" : qsTr("Not run: something else is on its way to the device."))
+        if (why.length > 0)
+            notRun = why
+        else
+            run()
+    }
+
     width: Math.max(280, Math.min(480, (parent ? parent.width : 480) - 32))
     // In a low window the words give way and are scrolled, never the buttons.
     height: Math.min(implicitHeight, (parent ? parent.height : implicitHeight) - 16)
-    modal: true
     standardButtons: Dialog.Ok | Dialog.Cancel
     // Whole, however long the path and the device's name are: cut at its end it would not say which device.
     header: Label {
@@ -73,24 +156,12 @@ Dialog {
             }
         }
     }
-    // Enter presses the button that has the keys, as Space does: Cancel, until a person goes to Run. Not while it is held
-    // from before, for Ctrl+Enter may have asked.
-    function pressedBy(button, event) {
-        event.accepted = true
-        if (!event.isAutoRepeat && !(event.modifiers & ~Qt.KeypadModifier))
-            button.click()
-    }
     Component.onCompleted: {
+        // To run it is never the easy press; and the ring shows where the keys are, for the accent is on the other.
+        cancelButton = standardButton(Dialog.Cancel)
         standardButton(Dialog.Ok).text = qsTr("Run")
-        for (const which of [Dialog.Ok, Dialog.Cancel]) {
-            const button = standardButton(which)
-            button.Keys.returnPressed.connect(event => pressedBy(button, event))
-            button.Keys.enterPressed.connect(event => pressedBy(button, event))
-        }
+        byKeys(standardButton(Dialog.Ok))
+        byKeys(cancelButton)
     }
-    // To run it is never the easy press; and the ring shows where the keys are, for the accent is on the other.
-    onOpened: {
-        words.contentY = 0
-        standardButton(Dialog.Cancel).forceActiveFocus(Qt.TabFocusReason)
-    }
+    onOpened: words.contentY = 0
 }
