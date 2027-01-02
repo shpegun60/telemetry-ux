@@ -38,7 +38,7 @@ TelemetryWindow {
             }
             Label { text: (slider.held ?? limit.text) + " " + limit.unit }
             Button { text: "Warmer"; enabled: limit.writable; onClicked: { last = heating; heating.warmer() } }
-            Button { text: "Restart"; enabled: restart.available; onClicked: { last = restart; restart.execute() } }
+            Button { text: "Restart"; enabled: restart.available; onClicked: { last = restart; restart.press() } }
         }
         RowLayout {
             Label {

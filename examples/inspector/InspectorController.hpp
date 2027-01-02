@@ -245,6 +245,8 @@ public:
 	Q_INVOKABLE void cancelEdit();
 	Q_INVOKABLE bool setScalarText(const QModelIndex& index, const QString& text);
 	Q_INVOKABLE bool apply();
+	// What Details asks before it sends the one that is picked, as CallActions::question() has it.
+	QVariantMap callQuestion() const;
 	Q_INVOKABLE bool executeCommand();
 	Q_INVOKABLE bool callService();
 	void setWritesEnabled(bool enabled);

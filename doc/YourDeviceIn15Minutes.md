@@ -161,6 +161,9 @@ An element names what it is about, a widget uses the element:
 **The slider writes when you let it go, not on the way there:** pull it too far by mistake and back, and the device hears only of the place
 where you stopped. A key writes each step. The number beside it goes along meanwhile.
 
+**A button runs a Command with `restart.press()`:** where the device wants a person asked first, or where the last one may have run already, it asks, and else it sends at once. What
+your program sends by itself, from a `Timer` or one after another, is `restart.execute()`, which asks nobody.
+
 The device says the range and the unit; the values are read by themselves, twice a second. `last` is a property of the window: the
 line under the buttons says what became of the thing used last. Show the unit beside the number: see
 [any firmware, or only one](#any-firmware-or-only-one). Everything an element has is in
@@ -367,7 +370,7 @@ Each goes into `Main.qml` with a line.
 | where the device is, and a button | `TelemetryConnectionBar { session: Device }` |
 | what changed in a firmware the program refuses; the bar has it inside | `TelemetryRefusal { session: Device }` |
 | a value, a slider | `TelemetryField { session: Device; path: "room/Limit" }` |
-| a button that calls the device | `TelemetryCommand`, `TelemetryService { session: Device; path: "system/Restart" }` |
+| a button that calls the device | `TelemetryCommand`, `TelemetryService { session: Device; path: "system/Restart" }`, and `press()` in its `onClicked` |
 | what happened, with the reasons | `TelemetryLogPanel { log: Device.log }` |
 | what is wrong now, with a count | `TelemetryProblemsButton { log: Device.log }`, or the list: `TelemetryProblemsPanel { log: Device.log }` |
 | a plot of the last ten minutes | `TelemetryPlot { session: Device; paths: ["room/Temperature"] }` |

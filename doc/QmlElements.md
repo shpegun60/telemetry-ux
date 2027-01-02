@@ -26,7 +26,7 @@ TelemetryWindow {
         Label { text: voltage.available ? voltage.text + " " + voltage.unit : voltage.problem }
         Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable
                  live: false; onPressedChanged: if (!pressed && value !== gain.wanted) gain.write(value) }
-        Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.execute() }
+        Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.press() }
         TelemetryPlot { session: dev; paths: ["measure/Voltage"]; Layout.fillWidth: true; Layout.fillHeight: true }
     }
 }
@@ -412,12 +412,14 @@ while it is pulled: [`Main.qml`](../examples/qt_device/Main.qml) of the new proj
 
 ```qml
 TelemetryCommand { id: start; session: dev; path: "control/Start" }
-Button { onClicked: start.execute({ rate: 1.5, mode: "Run", times: 2 }) }
+Button { onClicked: start.press({ rate: 1.5, mode: "Run", times: 2 }) }
 
 TelemetryService { id: scale; session: dev; path: "control/Scale" }
-Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+Button { onClicked: scale.press({ value: 2, factor: 3 }) }
 Label { text: scale.response?.result ?? "–" }
 ```
+
+**`press()` is for a button, `execute()` and `call()` are for what a program sends by itself**, from a `Timer` or one after another.
 
 | | |
 | --- | --- |
@@ -473,7 +475,7 @@ goes there from the whole window while there is one log in it. The panel fits fr
 **Lines of your own**, in QML, in a script beside it, and in C++ from any thread:
 
 ```qml
-Button { text: "Start"; onClicked: { pump.execute(); dev.log.add("Started by hand") } }
+Button { text: "Note"; onClicked: dev.log.add("The pump was refilled by hand") }
 ```
 
 ```cpp

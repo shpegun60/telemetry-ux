@@ -5,10 +5,10 @@
  * SPDX-License-Identifier: MIT
  *
  *   TelemetryCommand { id: restart; session: dev; path: "system/Restart" }
- *   Button { text: "Restart"; enabled: restart.available && !restart.busy; onClicked: restart.execute() }
+ *   Button { text: "Restart"; enabled: restart.available && !restart.busy; onClicked: restart.press() }
  *
  *   TelemetryService { id: scale; session: dev; path: "control/Scale" }
- *   Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+ *   Button { onClicked: scale.press({ value: 2, factor: 3 }) }
  *   Label { text: scale.response?.result ?? "–" }
  *
  * The request is an object by its members' names, every one of them: what does
@@ -17,11 +17,10 @@
  * told from a turn of the event loop of its own, so a handler may call again,
  * take another path, destroy this or end the session.
  *
- * execute() and call() ask nobody: what a program calls is sent. press() is for a
- * button, and asks as the library's panels do, with their dialog, when the device
- * wants a person asked about this one (askText) or when it may have run already:
- *
- *   Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.press() }
+ * press() is for a button: it asks as the library's panels do, with their dialog,
+ * when the device wants a person asked about this one (askText) or when it may have
+ * run already, and else sends at once. execute() and call() are for what a program
+ * sends by itself, from a timer or one after another: they ask nobody.
  *
  * Another path or another session drops a call on its way: the device may still
  * run it, but its answer belongs to nobody here, and finished() does not come.

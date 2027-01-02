@@ -491,7 +491,7 @@ constexpr auto writableControl(demo::WritableDevice& owner) noexcept
 {
 	return telemetry::group(
 	    "control", telemetry::command<&demo::WritableDevice::execute>("Execute", owner),
-	    telemetry::command<&demo::WritableDevice::accept>("Accept", owner),
+	    telemetry::command<&demo::WritableDevice::accept>("Accept", owner).ask("It goes on after the answer, and nothing says when it is done."),
 	    telemetry::command<&demo::WritableDevice::ping>("Ping", owner),
 	    telemetry::command<&demo::WritableDevice::emptyCommand>("Empty", owner));
 }
