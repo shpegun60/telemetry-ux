@@ -1459,7 +1459,8 @@ void shared()
 void widths()
 {
 	Device device("Thermostat"), nameless("");
-	auto pump = std::make_unique<Device>("Pump 3");
+	// A board whose name is its firmware's: with its sign the words are as long as they get as a rule.
+	auto pump = std::make_unique<Device>("NUCLEO-H7S3L8", 0, "1D003F001251333239353333");
 	Uart::there = {QStringLiteral("COM16")};
 	Uart::said = {QStringLiteral("STMicroelectronics STLink Virtual COM Port")};
 	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
@@ -1553,7 +1554,7 @@ void widths()
 		shown.click("connectionButton");
 		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }));
 		pump.reset();
-		CHECK(await([&] { return shown.text("connectionState").startsWith(QStringLiteral("Looking for Pump 3 P-0001 on 127.0.0.1:")); }) && shown.text("connectionButton") == QStringLiteral("Stop looking"));
+		CHECK(await([&] { return shown.text("connectionState").startsWith(QStringLiteral("Looking for NUCLEO-H7S3L8 1D003F0012\u20263333 on 127.0.0.1:")); }) && shown.text("connectionButton") == QStringLiteral("Stop looking"));
 		look(shown, "went");
 		shown.click("connectionButton");
 	}

@@ -134,13 +134,17 @@ ThemedPane {
         readonly property real fields: wayWidth + least + beside
         readonly property real tail: button.width + gap + stateLeast + extra
         readonly property real needed: fields + gap + tail
-        readonly property bool oneLine: needed <= room
+        // Which one is looked for, and where, is said whole: what such words take more has a line of its own sooner. The bar
+        // itself does not ask for more room for that, or a window would grow as a device goes.
+        readonly property real more: !!bar.session && bar.session.lookingFor.length > 0
+            ? Math.max(0, Math.ceil(metrics.advanceWidth(standing.words)) + 2 - stateLeast) : 0
+        readonly property bool oneLine: needed + more <= room
         readonly property bool wayAlone: wayBox.visible && fields > room
         readonly property bool extrasAlone: extra > 0 && tail > room
-        readonly property real where: Math.max(0, oneLine ? Math.min(Math.round(Type.bodyPixels * 16), least + room - needed)
+        readonly property real where: Math.max(0, oneLine ? Math.min(Math.round(Type.bodyPixels * 16), least + room - needed - more)
             : room - beside - (wayAlone ? 0 : wayWidth))
         readonly property real rest: room - button.width - gap - (extrasAlone ? 0 : extra)
-        // In a narrow window the state has a line of its own, or two, once it does not fit beside the button.
+        // In a narrow window the state has a line of its own, or two or three, once it does not fit beside the button.
         readonly property bool stateAlone: !oneLine && metrics.advanceWidth(standing.words) + 2 > rest
         readonly property real said: Math.max(0, oneLine ? room - wayWidth - where - beside - gap - button.width - gap - extra
             : stateAlone ? room : rest)
@@ -658,7 +662,7 @@ ThemedPane {
             textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
             wrapMode: own.stateAlone ? Text.Wrap : Text.NoWrap
-            maximumLineCount: own.stateAlone ? 2 : 1
+            maximumLineCount: own.stateAlone ? 3 : 1
             elide: Text.ElideRight
             color: !own.connected ? Theme.textSecondary : own.missing.length > 0 ? Theme.textPrimary : Theme.success
             // Not each per cent.
