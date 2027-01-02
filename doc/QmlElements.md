@@ -446,7 +446,7 @@ Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: rese
 - What would be refused is refused with nobody asked.
 - **After *Run* exactly that goes which was asked about, or nothing.** With another `path` or `session`, without the device, or with changes locked, the question goes at once: `outcome` is `Telemetry.Refused`, `outcomeText` says
   why, "Not run: the connection was lost while it was asked about.", and `finished()` comes.
-- With a dialog of your own: `onClicked: reset.askText ? sure.open() : reset.execute()`, and `reset.askText` is its text.
+- With a dialog of your own: `onClicked: reset.askText ? sure.open() : reset.execute()`, and `reset.askText` is its text. It is yours then to close it when `available` goes, for another device may be there by the time it is answered.
 
 `press()` and `askText` are new after 1.17.0 and may still change.
 
