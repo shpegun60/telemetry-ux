@@ -13,8 +13,15 @@ export interface PresentationLimits {
 	readonly depth?: number;
 	readonly wireBytes?: number;
 }
+/** What the device wants a person asked before a Command or a Service is sent. May still change. */
+export interface PresentationAsk {
+	/** The device's own sentence; empty where it has none, and the person is asked all the same. */
+	readonly text: string;
+}
 export interface PresentationEndpoint {
 	readonly presentation?: PresentationHints;
+	/** The mounted views ask before they call execute(), call() or executeBatch(); these ask nobody. May still change. */
+	readonly ask?: PresentationAsk;
 	readonly key: string;
 	readonly category: 1|2|3;
 	readonly id: number;
@@ -163,6 +170,8 @@ export interface PresentationBatchItem {
 	readonly name: string;
 	readonly catalog: string;
 	readonly operation: BatchOperation;
+	/** May still change. */
+	readonly ask?: PresentationAsk;
 	readonly status: string;
 	readonly outcome?: PresentationOutcome;
 }

@@ -150,6 +150,31 @@ def main():
                     check('Executed' not in outcome('command').inner_text(), 'Accepted is not Executed')
                     check(state()['commands'] == before['commands'] + 1, 'One explicit Command submission')
                     check(state()['reads'] == before['reads'], 'Command does not trigger hidden Field reads')
+                    # Reset is asked about in the device's own words, and sent at Run alone.
+                    endpoint('Reset')
+                    before = state()
+                    action('execute').click()
+                    question = view.locator('[data-role="question"]')
+                    expect(question).to_contain_text('Run Reset?')
+                    expect(question).to_contain_text('Config goes back to its first values.')
+                    expect(action('question-cancel')).to_be_focused()
+                    for name, size in (('question', dict(width=1280, height=900)), ('question-low', dict(width=360, height=240))):
+                        was = page.viewport_size
+                        page.set_viewport_size(size)
+                        bounds = action('question-run').bounding_box()
+                        check(bounds['y'] + bounds['height'] <= size['height'], 'Run stays in the window: ' + name)
+                        page.screenshot(path=str(output / (mode + '-' + name + '.png')))
+                        page.set_viewport_size(was)
+                    page.keyboard.press('Enter')
+                    expect(question).to_be_hidden()
+                    action('execute').click()
+                    page.keyboard.press('Escape')
+                    expect(question).to_be_hidden()
+                    check(state() == before, 'Enter and Esc send nothing')
+                    action('execute').click()
+                    action('question-run').click()
+                    idle()
+                    check(state()['commands'] == before['commands'] + 1, 'Run sends the Command once')
                     endpoint('SetConfig')
                     edit(['gain'], '1.5')
                     edit(['large'], '18446744073709551615')
@@ -349,6 +374,17 @@ def main():
                 check(state() == before, 'Presentation-only controls perform no device I/O')
                 check(not report['errors'] and not report['warnings'], 'Final browser console must stay clean')
                 report['renderer'] = renderer
+                # And in a low window, where the words are scrolled.
+                for size in (page.viewport_size, dict(width=360, height=240)):
+                    page.set_viewport_size(size)
+                    question = page.evaluate('''async () => {
+                        const test = await import('./Question.js');
+                        return await test.runQuestionChecks();
+                    }''')
+                    check(question.get('passed') and question.get('checks', 0) >= 26, 'What the device wants asked is asked before it is sent')
+                    check(question['scrolled'] == (size['height'] == 240), 'The words are scrolled where they have no room, and there alone')
+                check(state() == before and not report['errors'] and not report['warnings'], 'Asking reaches no device')
+                report['question'] = question
                 page.close()
             except Exception:
                 if 'page' in locals() and not page.is_closed():

@@ -40,6 +40,9 @@ member Telemetry Telemetry/TelemetryCall 1.0 method press() -> bool
 member Telemetry Telemetry/TelemetryCall 1.0 method press(request: QVariant) -> bool
 member Telemetry Telemetry/TelemetryCall 1.0 property askText: QString readonly
 member Telemetry Telemetry/TelemetryCall 1.0 signal askTextChanged()
+dts web/Provider.d.ts export interface PresentationAsk*
+dts web/Provider.d.ts export interface PresentationBatchItem { > readonly ask?: PresentationAsk;
+dts web/Provider.d.ts export interface PresentationEndpoint { > readonly ask?: PresentationAsk;
 
 # What was sent and not answered, and the question before it goes again (with the serial port's release): until somebody has
 # pulled a cable with them. Without a line of their own: `changes` and `why` in

@@ -161,6 +161,7 @@ def main():
         shutil.copyfile(HERE / 'Consumer.ts', public / 'Consumer.ts')
         shutil.copyfile(HERE / 'Provider.mjs', public / 'Provider.mjs')
         shutil.copyfile(HERE / 'Renderer.js', public / 'Renderer.js')
+        shutil.copyfile(HERE / 'Question.js', public / 'Question.js')
         run('strict-installed-types', [tools['node'], args.tsc, '--strict', '--noEmit',
             '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext',
             public / 'Consumer.ts'])

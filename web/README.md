@@ -61,6 +61,11 @@ or patch floating-point bytes itself.
 A NaN-to-NaN edit retains the seed representation; numeric text does not select
 NaN payload bits.
 
+A firmware may want a person asked before a Command or a Service runs (`.ask("...")`). Such an endpoint, and an item of the Batch with one, has `ask: { text }`, its text
+empty where the device has no sentence for it. The mounted views ask before they send it, by *Execute*, *Call* and *Execute Batch*: one dialog, its *Cancel* with the keys, and for
+a Batch one question for all of it, the first five by name. `execute()`, `call()` and `executeBatch()` of a provider ask nobody: a host with buttons of its own asks itself. It guards against
+a slip of the hand and is no lock. This may still change.
+
 Forward each raw input string with its row path and the revision captured when
 that live row was rendered to `setText(path, text, revision)`. Retire old editors
 when the selection or session changes; never attach the latest global revision

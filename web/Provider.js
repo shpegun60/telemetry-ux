@@ -31,6 +31,9 @@ const dispatchNames = {
 	8 : 'InternalError',
 	9 : 'Unavailable'
 };
+// What the device wants a person asked before this is sent, { text }, or nothing. The view asks; no call here does.
+const askOf = (endpoint, asks) => asks && typeof endpoint.ask?.text === 'string'
+    ? {ask : freeze({text : endpoint.ask.text})} : {};
 const pathKey = path => JSON.stringify(path);
 const define = (object, key, value) => Object.defineProperty(
     object, key, {value, writable : true, enumerable : true, configurable : true});
@@ -443,6 +446,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 					    name : item.endpoint.name,
 					    catalog : String(item.endpoint.catalog),
 					    operation : item.operation,
+					    ...askOf(item.endpoint, item.endpoint.category !== 1),
 					    status : valid ? item.status : 'Historical - ' + item.status,
 					    outcome :
 					        item.outcome && freeze({
@@ -573,6 +577,7 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 				                                             id : row.id,
 				                                             catalog : String(row.catalog),
 			                                             name : String(row.name),
+			                                             ...askOf(row, row.category !== 1),
 			                                             presentation : lookup(live.schema.fingerprint, row.category, row.id,
 			                                                 row.category === 1 ? 'value' : 'request', [])
 			                                             })));

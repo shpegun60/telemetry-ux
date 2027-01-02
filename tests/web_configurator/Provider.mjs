@@ -705,6 +705,13 @@ function eq(a, b)
 	eq(p.selectBatch(writeItem), true);
 	eq(p.rows([], {source : 'batchDraft'}).rows.find(row => row.name === 'gain').text, '15');
 	eq(p.rows([], {source : 'batchResponse'}).available, false);
+	// What the device wants a person asked about: with its endpoint and its item, and no call of the provider asks.
+	eq(endpoint('Reset', 2).ask, {text : 'Config goes back to its first values.'});
+	eq([ endpoint('Accepted', 2), endpoint('Echo', 3), endpoint('Wide') ].some(row => 'ask' in row), false);
+	eq(p.clearBatch(), true);
+	eq(p.addBatch('command', endpoint('Reset', 2).key), true);
+	eq(p.addBatch('command', endpoint('Accepted', 2).key), true);
+	eq(p.snapshot().batch.items.map(item => item.ask?.text), [ 'Config goes back to its first values.', undefined ]);
 	eq(p.clearBatch(), true);
 	eq(p.addBatch('read', endpoint('Unavailable').key), true);
 	eq(p.addBatch('service', endpoint('Echo', 3).key), true);

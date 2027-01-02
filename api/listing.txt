@@ -76,6 +76,8 @@ dts web/Provider.d.ts export interface BatchPresentationProvider extends WatchPr
 dts web/Provider.d.ts export interface BatchPresentationProvider extends WatchPresentationProvider { > snapshot(): BatchPresentationState;
 dts web/Provider.d.ts export interface BatchPresentationState extends WatchPresentationState {
 dts web/Provider.d.ts export interface BatchPresentationState extends WatchPresentationState { > readonly batch: PresentationBatch;
+dts web/Provider.d.ts export interface PresentationAsk {
+dts web/Provider.d.ts export interface PresentationAsk { > readonly text: string;
 dts web/Provider.d.ts export interface PresentationBatch {
 dts web/Provider.d.ts export interface PresentationBatch { > readonly active: boolean;
 dts web/Provider.d.ts export interface PresentationBatch { > readonly addOperations: readonly BatchOperation[];
@@ -89,6 +91,7 @@ dts web/Provider.d.ts export interface PresentationBatch { > readonly pending: b
 dts web/Provider.d.ts export interface PresentationBatch { > readonly selectedKey: string;
 dts web/Provider.d.ts export interface PresentationBatch { > readonly status: string;
 dts web/Provider.d.ts export interface PresentationBatchItem {
+dts web/Provider.d.ts export interface PresentationBatchItem { > readonly ask?: PresentationAsk;
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly catalog: string;
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly category: 1|2|3;
 dts web/Provider.d.ts export interface PresentationBatchItem { > readonly endpointKey: string;
@@ -107,6 +110,7 @@ dts web/Provider.d.ts export interface PresentationBatchOutcome { > readonly sta
 dts web/Provider.d.ts export interface PresentationBatchOutcome { > readonly succeeded: boolean;
 dts web/Provider.d.ts export interface PresentationBatchOutcome { > readonly valueStatus: string;
 dts web/Provider.d.ts export interface PresentationEndpoint {
+dts web/Provider.d.ts export interface PresentationEndpoint { > readonly ask?: PresentationAsk;
 dts web/Provider.d.ts export interface PresentationEndpoint { > readonly catalog: string;
 dts web/Provider.d.ts export interface PresentationEndpoint { > readonly category: 1|2|3;
 dts web/Provider.d.ts export interface PresentationEndpoint { > readonly id: number;

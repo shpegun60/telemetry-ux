@@ -25,6 +25,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A button of your own asks with `press()`**: `onClicked: reset.press()` of a `TelemetryCommand` or a `TelemetryService` asks with the same dialog, also when the last one may
   have run already, and then sends ([how](doc/QmlElements.md#telemetrycommand-and-telemetryservice)). `askText` is the device's sentence, for a dialog of your own. `execute()` and `call()`
   ask nobody, as ever.
+- **The browser's Configurator asks, too**, before *Execute*, *Call* and *Execute Batch*. A provider of your own says what with `ask: { text }` in its endpoints and its Batch's
+  items; without it nobody is asked. The calls of a provider ask nobody.
 - A backend of your own for Details or for the Batch may have `question()` in its `CallActions` and its `BatchList`; one that has `repeatWords()` alone is asked with those, as
   before. In C++ they are `callQuestion()` and `batchQuestion()` of the provider. The words that you give to `setUnanswered()` have no question at their end any more: the library adds it where one is needed.
 
