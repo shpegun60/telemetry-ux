@@ -33,7 +33,7 @@ def sources():
     for directory in (ROOT / 'web', ROOT / 'examples/web_demo', HERE):
         result.update({path.relative_to(ROOT).as_posix(): digest(path)
             for path in sorted(directory.rglob('*')) if path.is_file() and '__pycache__' not in path.parts})
-    for name in ('Browser.py', 'Renderer.js'):
+    for name in ('Browser.py', 'Renderer.js', 'Question.js'):
         path = ROOT / 'tests/web_configurator' / name
         result[path.relative_to(ROOT).as_posix()] = digest(path)
     return result
@@ -198,7 +198,8 @@ def main():
             shutil.copyfile(ROOT / 'examples/web_demo' / name, public / name)
         shutil.copyfile(HERE / 'Consumer.ts', public / 'Consumer.ts')
         shutil.copyfile(HERE / 'Port.mjs', public / 'Port.mjs')
-        shutil.copyfile(ROOT / 'tests/web_configurator/Renderer.js', public / 'Renderer.js')
+        for name in ('Renderer.js', 'Question.js'):
+            shutil.copyfile(ROOT / 'tests/web_configurator' / name, public / name)
         run('strict-installed-types', [tools['node'], args.tsc, '--strict', '--noEmit',
             '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext',
             public / 'Consumer.ts'])
