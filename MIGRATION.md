@@ -18,7 +18,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   question before a file is written, and the device's line in Files. A check of your own that compares those words whole has to expect it.
 - **The list of the ports says who was there last:** "Pump 3 was here, 14:20" at the end of the row. Never that it is there, for that is known once it is connected. It is kept with the other settings of the bar.
 - **The history's list of runs says whose each is** where a file has runs of more than one device: a heading for each, and "Today 14:20 · Pump 3" on the button. In `runs` an entry has `device` and `whose`, in C++ `HistoryRun::sourceId`.
-  A `RecordedTraces` of your own may name the devices it knows (`setKnownDevices()`) and the recordings beside its file (`setBeside()`, `openBeside()`).
+  A `RecordedTraces` of your own may name the devices it knows (`setKnownDevices()`) and the recordings beside its file (`setBeside()`, `openBeside()`). To look at many of them use `HistoryRequest::once`: each file is let go with its answer, and no `-wal` or `-shm`
+  stays beside one that has been closed.
 - `Device.calledAll([{ id, name, keeps }])` says what each of these is called now, for a list of your own, and a row of `ChoiceField` may have a `note` at its end.
 - **A name that turns the text after it round is refused** (U+202E and its like), and such a mark in a device's own name is left out where it is shown: the ID beside it read backwards.
 - **The list of names that another program holds is read again beside the window's work.** Its second tries held the window for 45 ms, once a second, for up to 40 s.
